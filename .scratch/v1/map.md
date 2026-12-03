@@ -11,7 +11,7 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - **The user is not a coder.** In every session: one simple action per reply, in plain words. Claude does the technical work itself and asks for a simple go-ahead.
 - **Skills:** grilling tickets call `grilling` + `domain-modeling`; prototype tickets call `prototype`; research tickets call `research`. Anything about Claude models, prompts or cost also calls `claude-api`.
 - **Settled while charting** (these shape the destination):
-  - **Point, don't select.** The user points at a word (hovers the mouse on the PC; the closest equivalent on the phone) and the app itself finds the word, reads the text around it, detects the Expression (idiom, phrasal verb ...) and shows the popup. The user never has to select a sentence.
+  - **Point, don't select.** The user points at a word (hovers the mouse on the PC; the closest equivalent on the phone) and the app itself finds the word, reads the text around it, detects the Expression (idiom, phrasal verb ...) and shows the popup. The user never has to select a sentence. **But pointing alone never opens the popup**: resting the pointer on text is part of reading, so a deliberate action starts each Lookup (decided in "How a lookup starts on the PC"; the phone's comes later).
   - Personal use only: no accounts, no app stores, no other users.
   - Platform order: (1) web pages in Chrome and Edge, (2) PDF, EPUB and Kindle on Windows, (3) Android (Samsung Galaxy S23). No iPhone.
   - Windows readers to support: Adobe Acrobat (64-bit), Foxit PDF Reader, **the Kindle app** ("Amazon Kindle: Reading App" from the Microsoft Store, which replaced Kindle for PC in June 2026), and **Thorium Reader** for EPUB.
@@ -37,7 +37,7 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - Where the Notebook data lives on the PC in part 1, and how it will sync with the phone in part 3. Clears after the Notebook model.
 - Where the Meaning Engine runs during part 1 (on the PC), how the browser extension reaches it, and how repeated lookups are cached.
 - If the Kindle app on Windows blocks screen capture or OCR is too rough: whether Kindle on PC drops out, or Kindle for Web is good enough. Clears after the Windows capture test.
-- How pointing at a word feels on the phone, and what the fallback is if an app (likely Kindle) blocks it. Clears after Android: point at a word without selecting, and checking the phone.
+- How pointing at a word works on the phone, the deliberate action that starts a Lookup there, and the fallback if an app (likely Kindle) blocks it. Clears after Android: point at a word without selecting, and checking the phone.
 - Settings: choosing the Explanation Language, turning the dictionary off on some sites, the keyboard shortcut.
 - What happens with non-English text, very long selections, or a whole sentence selected.
 

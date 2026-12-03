@@ -17,4 +17,4 @@ Each design is checked against:
 - Clicking Examples expands the same popup; it never opens a new one.
 - Closes with Esc or a click outside.
 
-Also settle: how a multi-word Expression is shown (for example, highlighting "turned ... down" in the sentence), where the popup sits relative to the selected word, the Persian font, and **how a lookup starts**. The user wants to point, not select: let them try, on a test web page, resting the pointer on a word for a moment versus pointing and pressing a key (and different pause lengths), and pick what feels right without accidental popups. The choice applies to the PC readers too. Use the "copy this / avoid this" list from the prior-art ticket.
+Also settle: how a multi-word Expression is shown (for example, highlighting "turned ... down" in the sentence), where the popup sits relative to the selected word, the Persian font, and the Persian font. (How a lookup starts is its own ticket: "How a lookup starts on the PC".) Use the "copy this / avoid this" list from the prior-art ticket.
