@@ -11,6 +11,7 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - **The user is not a coder.** In every session: one simple action per reply, in plain words. Claude does the technical work itself and asks for a simple go-ahead.
 - **Skills:** grilling tickets call `grilling` + `domain-modeling`; prototype tickets call `prototype`; research tickets call `research`. Anything about Claude models, prompts or cost also calls `claude-api`.
 - **Settled while charting** (these shape the destination):
+  - **Point, don't select.** The user points at a word (hovers the mouse on the PC; the closest equivalent on the phone) and the app itself finds the word, reads the text around it, detects the Expression (idiom, phrasal verb ...) and shows the popup. The user never has to select a sentence.
   - Personal use only: no accounts, no app stores, no other users.
   - Platform order: (1) web pages in Chrome and Edge, (2) PDF, EPUB and Kindle on Windows, (3) Android (Samsung Galaxy S23). No iPhone.
   - Windows readers to support: Adobe Acrobat (64-bit), Foxit PDF Reader, **the Kindle app** ("Amazon Kindle: Reading App" from the Microsoft Store, which replaced Kindle for PC in June 2026), and **Thorium Reader** for EPUB.
@@ -29,14 +30,14 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - [Prior art: what existing pop-up dictionaries teach us](issues/03-prior-art.md): select then press a shortcut (double-click optional); the card never takes focus; highlight the Expression; save every Lookup with its sentence, source and Explanation; full export.
 - [Meaning Engine options: model, speed and cost](issues/04-meaning-engine-options.md): three setups to test (Opus 5.5 low, Sonnet 5.5 low, Haiku 5.5); all fit $20/month on paper, Opus only just; the model finds multi-word Expressions itself; no dictionary data for now.
 - [Windows capture: Acrobat, Foxit, Kindle for PC and an EPUB reader](issues/01-windows-capture.md): Kindle for PC is gone (the new Kindle app replaced it); OCR is needed for the sentence in every reader; Ctrl+C + OCR for the PDFs, OCR only for Kindle; install Thorium for EPUB; the popup can't take focus, so Esc needs special handling.
-- [Android capture: Kindle, a PDF app and Chrome](issues/02-android-capture.md): no reader sends the sentence or a title; select the whole sentence, then tap the word in our card; Kindle likely only via Share (which brings the title); Chrome via the menu; use ReadEra for PDFs; Active Source stands.
+- [Android capture: Kindle, a PDF app and Chrome](issues/02-android-capture.md): no reader sends the sentence or a title; select the whole sentence, then tap the word in our card; Kindle likely only via Share (which brings the title); Chrome via the menu; use ReadEra for PDFs; Active Source stands. **The user rejected selecting the whole sentence** ("point, don't select"), so pointing on Android went to a new research ticket.
 
 ## Not yet specified
 
 - Where the Notebook data lives on the PC in part 1, and how it will sync with the phone in part 3. Clears after the Notebook model.
 - Where the Meaning Engine runs during part 1 (on the PC), how the browser extension reaches it, and how repeated lookups are cached.
 - If the Kindle app on Windows blocks screen capture or OCR is too rough: whether Kindle on PC drops out, or Kindle for Web is good enough. Clears after the Windows capture test.
-- Android lookups: the user selects the whole sentence, then taps the unknown word inside our card; Kindle probably works only through Share. How that feels, and what to do if Share fails too. Clears after checking the phone's selection menu (details belong to part 3).
+- How pointing at a word feels on the phone, and what the fallback is if an app (likely Kindle) blocks it. Clears after Android: point at a word without selecting, and checking the phone.
 - Settings: choosing the Explanation Language, turning the dictionary off on some sites, the keyboard shortcut.
 - What happens with non-English text, very long selections, or a whole sentence selected.
 
