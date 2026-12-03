@@ -19,8 +19,8 @@ Change `[ ]` to `[x]` as you finish each step.
 **Part B: Project setup** (1 session)
 - [x] B1 Start the git repository
 - [x] B2 Configure the skills
-- [ ] B3 Get an Anthropic API key
-- [ ] B4 Write your input notes
+- [x] B3 Get an Anthropic API key
+- [x] B4 Write your input notes
 
 **Part C: Planning with wayfinder** (many short sessions)
 - [ ] C1 Chart the map
@@ -165,7 +165,7 @@ Wayfinder builds a **map** of open decisions (`.scratch/<name>/map.md`), with on
 
 **Type** (one message):
 ```
-/wayfinder I want to build "Realtime Dictionary". While I read web pages, PDFs and EPUBs on Windows and on my phone, I select or double-click a word and a small popup shows its meaning in context, in English or Persian (my choice), without leaving the reader. It detects idioms, phrasal verbs and other multi-word expressions, not only single words. Examples are optional: the popup ends with an "Examples" link, and clicking it expands the popup with examples of the same meaning. Every lookup is saved automatically under the title of the book, website or article, and I can review them later. Persian explanations must give me the same understanding a native English speaker has.
+/mattpocock-skills:wayfinder I want to build "Realtime Dictionary". While I read web pages, PDFs and EPUBs on Windows and on my phone, I select or double-click a word and a small popup shows its meaning in context, in English or Persian (my choice), without leaving the reader. It detects idioms, phrasal verbs and other multi-word expressions, not only single words. Examples are optional: the popup ends with an "Examples" link, and clicking it expands the popup with examples of the same meaning. Every lookup is saved automatically under the title of the book, website or article, and I can review them later. Persian explanations must give me the same understanding a native English speaker has.
 
 Background: BUILD-GUIDE.md (overview and suggested milestones), notes/my-readers.md, notes/hard-sentences.md.
 
