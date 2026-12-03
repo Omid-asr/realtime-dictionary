@@ -9,8 +9,8 @@ Map: [Realtime Dictionary v1](../map.md)
 
 Before the Windows capture test can run, the readers must be on the PC with something open in each:
 
-- the EPUB reader recommended by the Windows capture research, with one EPUB book;
-- Kindle for PC, signed in, with one book downloaded;
+- Thorium Reader 3.5.1 (the EPUB reader the Windows capture research recommends), with one DRM-free EPUB book;
+- the Kindle app ("Amazon Kindle: Reading App" from the Microsoft Store; it replaced Kindle for PC), signed in, with one book downloaded;
 - Adobe Acrobat and Foxit PDF Reader, each with one PDF.
 
-HITL where it needs the user (installs and sign-ins); Claude checks what's already installed itself. Record which versions are installed.
+HITL where it needs the user (installs and sign-ins); Claude checks what's already installed itself. Record which versions are installed. Also check whether Windows clipboard history (Win+V) is turned on, because the research found every Ctrl+C lookup would land there.

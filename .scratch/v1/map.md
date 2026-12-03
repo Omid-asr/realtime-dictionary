@@ -4,7 +4,7 @@ Label: wayfinder:map
 
 ## Destination
 
-A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meaning Engine and the Notebook), ready for `/to-spec`. The choices that shape all three parts must already be made: what the popup shows, the quality bar for Persian, how lookups are saved, and whether capture actually works in the Windows readers (Acrobat, Foxit, Kindle for PC, an EPUB reader) and on Android.
+A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meaning Engine and the Notebook), ready for `/to-spec`. The choices that shape all three parts must already be made: what the popup shows, the quality bar for Persian, how lookups are saved, and whether capture actually works in the Windows readers (Acrobat, Foxit, the Kindle app, an EPUB reader) and on Android.
 
 ## Notes
 
@@ -13,25 +13,30 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - **Settled while charting** (these shape the destination):
   - Personal use only: no accounts, no app stores, no other users.
   - Platform order: (1) web pages in Chrome and Edge, (2) PDF, EPUB and Kindle on Windows, (3) Android (Samsung Galaxy S23). No iPhone.
-  - Windows readers to support: Adobe Acrobat (64-bit), Foxit PDF Reader, **Kindle for PC**, and one EPUB reader (to be picked).
-  - Phone readers: Kindle, Chrome, and one PDF app (to be picked).
+  - Windows readers to support: Adobe Acrobat (64-bit), Foxit PDF Reader, **the Kindle app** ("Amazon Kindle: Reading App" from the Microsoft Store, which replaced Kindle for PC in June 2026), and **Thorium Reader** for EPUB.
+  - Phone readers: Kindle, Chrome, and **ReadEra** for PDF.
   - API budget: up to **$20 a month**.
   - **One shared Notebook** across PC and phone. Syncing is built in part 3, but the part 1 Notebook must be designed for it.
   - **No bilingual reviewer.** The user's own review is the Persian quality bar. The Persian rules learned so far are in `notes/hard-sentences.md`.
   - Right-to-left applies only to Persian text. English always stays left-to-right and left-aligned.
 - **Background:** `BUILD-GUIDE.md`, `notes/my-readers.md`, `notes/hard-sentences.md`, `GLOSSARY.md`.
-- **Research findings** live on local `research/<name>` branches (the repo has no remote). Each research ticket's Answer summarises them and says where the full file is.
+- **Research findings** live in `.scratch/v1/research/<name>.md` on `master`. Each research ticket's Answer summarises them and links the file. (This differs from wayfinder's default of throwaway branches: git worktrees failed here, and plain files are easier for the user to read.)
 
 ## Decisions so far
 
 <!-- one line per closed ticket: [title](issues/NN-slug.md): gist -->
 
+- [Prior art: what existing pop-up dictionaries teach us](issues/03-prior-art.md): select then press a shortcut (double-click optional); the card never takes focus; highlight the Expression; save every Lookup with its sentence, source and Explanation; full export.
+- [Meaning Engine options: model, speed and cost](issues/04-meaning-engine-options.md): three setups to test (Opus 5.5 low, Sonnet 5.5 low, Haiku 5.5); all fit $20/month on paper, Opus only just; the model finds multi-word Expressions itself; no dictionary data for now.
+- [Windows capture: Acrobat, Foxit, Kindle for PC and an EPUB reader](issues/01-windows-capture.md): Kindle for PC is gone (the new Kindle app replaced it); OCR is needed for the sentence in every reader; Ctrl+C + OCR for the PDFs, OCR only for Kindle; install Thorium for EPUB; the popup can't take focus, so Esc needs special handling.
+- [Android capture: Kindle, a PDF app and Chrome](issues/02-android-capture.md): no reader sends the sentence or a title; select the whole sentence, then tap the word in our card; Kindle likely only via Share (which brings the title); Chrome via the menu; use ReadEra for PDFs; Active Source stands.
+
 ## Not yet specified
 
 - Where the Notebook data lives on the PC in part 1, and how it will sync with the phone in part 3. Clears after the Notebook model.
 - Where the Meaning Engine runs during part 1 (on the PC), how the browser extension reaches it, and how repeated lookups are cached.
-- If Kindle for PC can't be read directly: whether reading the screen (OCR) is good enough, or Kindle on PC drops out. Clears after the Windows capture test.
-- If the phone's selection menu doesn't offer our entry in Kindle: what the Android fallback is. Clears after checking the phone's selection menu.
+- If the Kindle app on Windows blocks screen capture or OCR is too rough: whether Kindle on PC drops out, or Kindle for Web is good enough. Clears after the Windows capture test.
+- Android lookups: the user selects the whole sentence, then taps the unknown word inside our card; Kindle probably works only through Share. How that feels, and what to do if Share fails too. Clears after checking the phone's selection menu (details belong to part 3).
 - Settings: choosing the Explanation Language, turning the dictionary off on some sites, the keyboard shortcut.
 - What happens with non-English text, very long selections, or a whole sentence selected.
 

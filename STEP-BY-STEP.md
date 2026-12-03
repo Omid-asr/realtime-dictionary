@@ -23,7 +23,7 @@ Change `[ ]` to `[x]` as you finish each step.
 - [x] B4 Write your input notes
 
 **Part C: Planning with wayfinder** (many short sessions)
-- [ ] C1 Chart the map
+- [x] C1 Chart the map
 - [ ] C2 Resolve tickets one by one (repeat)
 - [ ] C3 Map finished
 
@@ -190,7 +190,7 @@ If a question confuses you, type `/wait-what`.
 
 **Type** (every time):
 ```
-/wayfinder .scratch/<name>/map.md
+/mattpocock-skills:wayfinder .scratch/v1/map.md
 ```
 Claude picks the next ticket it can work on, tells you its title, and handles it according to its type:
 
@@ -198,7 +198,7 @@ Claude picks the next ticket it can work on, tells you its title, and handles it
 |---|---|
 | **Grilling** | Answer the question rounds until Claude says you've reached a shared understanding, then confirm. Claude records the answer, updates `GLOSSARY.md` and possibly writes an ADR in `docs/adr/`. |
 | **Prototype** | Claude builds a throwaway program and gives you **one command** to run (or a file to double-click). Try it, then reply with your verdict, for example `Variant B, but larger font and the Examples link on its own line`. |
-| **Task** | Claude gives you a checklist of things only you can do. Do them, even if it takes days. When you're done, start a new session with `/wayfinder .scratch/<name>/map.md <ticket file>` and type what you did and what you found. |
+| **Task** | Claude gives you a checklist of things only you can do. Do them, even if it takes days. When you're done, start a new session with `/mattpocock-skills:wayfinder .scratch/v1/map.md <ticket file>` and type what you did and what you found. |
 | **Research** | Usually already resolved in C1. If not, Claude runs it in the background. |
 
 After each ticket is resolved, type `/clear` and start the next.
