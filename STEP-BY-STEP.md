@@ -1,0 +1,485 @@
+# Realtime Dictionary: Step-by-Step Runbook
+
+Follow this from top to bottom. Each step tells you **where** to work, **what to type**, **how to answer** the questions Claude will ask, and **how to know you're done**.
+
+- For *why* things are done this way, see [BUILD-GUIDE.md](BUILD-GUIDE.md).
+- `Type:` blocks are what you paste into the Claude Code chat panel in VS Code.
+- `<...>` means "replace with your own value".
+- **Never paste API keys or passwords into the Claude chat.**
+
+---
+
+## Progress checklist
+
+Change `[ ]` to `[x]` as you finish each step.
+
+**Part A: Machine setup**
+- [ ] A1 Check your tools
+
+**Part B: Project setup** (1 session)
+- [ ] B1 Start the git repository
+- [ ] B2 Configure the skills
+- [ ] B3 Get an Anthropic API key
+- [ ] B4 Write your input notes
+
+**Part C: Planning with wayfinder** (many short sessions)
+- [ ] C1 Chart the map
+- [ ] C2 Resolve tickets one by one (repeat)
+- [ ] C3 Map finished
+
+**Part D: Milestone 1, browser extension + Meaning Engine + Notebook**
+- [ ] D1 Write the spec
+- [ ] D2 Split into tickets
+- [ ] D3 Build tickets one by one (repeat)
+- [ ] D4 Build the quality test (eval)
+- [ ] D5 Tune quality, speed and cost
+- [ ] D6 Use it for a week and fix what bothers you
+- [ ] D7 Retro
+
+**Part E: Milestone 2, Windows helper for PDF/EPUB readers**
+- [ ] E1 Install the .NET SDK
+- [ ] E2 Settle the remaining decisions
+- [ ] E3 Spec + tickets
+- [ ] E4 Build tickets
+- [ ] E5 Test in every reader
+- [ ] E6 Install it for daily use
+- [ ] E7 Retro
+
+**Part F: Milestone 3, mobile + sync**
+- [ ] F1 Prepare the phone and tools
+- [ ] F2 Put the backend online (needed for phone and sync)
+- [ ] F3 Settle decisions, spec + tickets
+- [ ] F4 Build tickets
+- [ ] F5 Test on the phone
+- [ ] F6 Retro
+
+**Part G: Milestone 4, polish**
+- [ ] G1 Polish loop
+
+---
+
+## Part A: Machine setup
+
+### A1: Check your tools
+
+Already on your PC: Git 2.56, Node.js 26, npm, Python 3.12, Chrome, Edge, GitHub CLI.
+
+Missing (installed later, when needed):
+- **.NET SDK**: step E1
+- **Android Studio**: step F1
+
+**Done when:** nothing to do now. Go to Part B.
+
+---
+
+## Part B: Project setup (one session, about 30 minutes)
+
+### B1: Start the git repository
+
+**Where:** VS Code, folder `c:\Omid\Personal\AIs\Realtime dictionary`, Claude Code panel.
+
+**Type:**
+```
+Run git init in this folder. Create a .gitignore that ignores .env files, node_modules, and build output for Node, .NET and Android projects. Then make a first commit containing BUILD-GUIDE.md, STEP-BY-STEP.md and .gitignore.
+```
+
+If git says it doesn't know who you are, run these in the VS Code terminal (Ctrl+`), then ask Claude to retry the commit:
+```
+git config --global user.name "<your name>"
+git config --global user.email "<your email>"
+```
+
+**Done when:** `git log` shows one commit.
+
+### B2: Configure the skills
+
+**Type:**
+```
+/setup-matt-pocock-skills
+```
+
+Claude looks at the folder and then asks questions one section at a time. Answer like this:
+
+| It asks about | Answer | Why |
+|---|---|---|
+| Issue tracker | `Local markdown` | Tickets become files under `.scratch/`. No GitHub login needed. (If you'd rather use GitHub Issues: run `gh auth login`, create a repo, push, and answer `GitHub`.) |
+| Keep the default triage labels? | `yes` | |
+| Which file to create, CLAUDE.md or AGENTS.md | `CLAUDE.md` | |
+| The drafts it shows you | `Looks good, write them` | |
+
+**Done when:** these files exist: `CLAUDE.md` (with an `## Agent skills` section), `docs/agents/issue-tracker.md`, `docs/agents/domain.md`, `docs/agents/triage-labels.md`.
+
+**Then type:** `Commit this setup.` After that, type `/clear`.
+
+### B3: Get an Anthropic API key
+
+**Where:** web browser, then VS Code. Not in the Claude chat.
+
+1. Sign in to the Anthropic Console (console.anthropic.com).
+2. In billing, add a small amount of credit (for example $10–20).
+3. Set a **monthly spend limit** so a bug can never run up a bill.
+4. Create an API key named `realtime-dictionary-dev` and copy it.
+5. In VS Code, create a file named `.env` in the project folder with one line:
+   ```
+   ANTHROPIC_API_KEY=<paste your key here>
+   ```
+6. In the VS Code terminal, run `git status`. `.env` must **not** appear in the list. If it does, stop and ask Claude to fix `.gitignore`.
+
+**Done when:** `.env` exists and git ignores it.
+
+### B4: Write your input notes
+
+These notes make the planning interviews much faster. Create a folder `notes/` with two files.
+
+**`notes/my-readers.md`** lists what you actually read with:
+```
+Windows PDF reader(s): <e.g. Adobe Acrobat Reader, SumatraPDF, Edge>
+Windows EPUB reader(s): <e.g. Calibre viewer, Thorium, Kindle for PC>
+Browser(s): <Chrome / Edge>
+Phone: <model>, <Android or iOS>
+Phone reading apps: <e.g. Kindle, Google Play Books, Moon+ Reader, Chrome>
+```
+
+**`notes/hard-sentences.md`** collects real sentences from your reading that contained a word or expression you didn't fully understand. Start with **10–20**; you'll grow it to 50 during Part C.
+```
+## 1
+Sentence: She finally came around to the idea after a week of arguing.
+I would tap: came
+Expression (if you know it): come around (to something)
+Where I read it: <book / site title>
+
+## 2
+...
+```
+Include different kinds: idioms, phrasal verbs, words with several meanings, slang, sarcasm, cultural references.
+
+**Done when:** both files exist. Type `Commit the notes folder.`, then `/clear`.
+
+---
+
+## Part C: Planning with wayfinder
+
+Wayfinder builds a **map** of open decisions (`.scratch/<name>/map.md`), with one ticket file per decision (`.scratch/<name>/issues/NN-....md`). It resolves **one ticket per session**.
+
+### C1: Chart the map (one session)
+
+**Type** (one message):
+```
+/wayfinder I want to build "Realtime Dictionary". While I read web pages, PDFs and EPUBs on Windows and on my phone, I select or double-click a word and a small popup shows its meaning in context, in English or Persian (my choice), without leaving the reader. It detects idioms, phrasal verbs and other multi-word expressions, not only single words. Examples are optional: the popup ends with an "Examples" link, and clicking it expands the popup with examples of the same meaning. Every lookup is saved automatically under the title of the book, website or article, and I can review them later. Persian explanations must give me the same understanding a native English speaker has.
+
+Background: BUILD-GUIDE.md (overview and suggested milestones), notes/my-readers.md, notes/hard-sentences.md.
+
+Suggested destination: a v1 spec ready for /to-spec, covering which platforms come first, how capture works on each, the Meaning Engine's explanation contract and quality bar, and the Notebook model.
+```
+
+**What happens and how to answer:**
+1. **Destination questions.** Claude asks numbered questions (Q1, Q2, …), each with a recommended answer (➡️). Reply in one message, for example:
+   `Q1 yes. Q2 no: Android only, I have a Samsung. Q3 yes.`
+   "yes" accepts the recommendation.
+2. **Wider rounds.** More questions across the whole project. Answer the same way. If you don't know an answer, say `I don't know, recommend one` or `make it a ticket`.
+3. **Map creation.** Claude writes `map.md` and the ticket files.
+4. **Research.** Claude starts background agents for the research tickets. Wait until it reports they've finished. This can take a while; you don't need to type anything.
+
+If a question confuses you, type `/wait-what`.
+
+**Done when:** `.scratch/<name>/map.md` exists, the `issues/` folder has tickets, and the research tickets show `Status: resolved`.
+
+**Then:** open `map.md` and read it (five minutes). Type `/clear`.
+
+### C2: Resolve tickets, one per session (repeat until none are left)
+
+**Type** (every time):
+```
+/wayfinder .scratch/<name>/map.md
+```
+Claude picks the next ticket it can work on, tells you its title, and handles it according to its type:
+
+| Ticket type | What you do |
+|---|---|
+| **Grilling** | Answer the question rounds until Claude says you've reached a shared understanding, then confirm. Claude records the answer, updates `GLOSSARY.md` and possibly writes an ADR in `docs/adr/`. |
+| **Prototype** | Claude builds a throwaway program and gives you **one command** to run (or a file to double-click). Try it, then reply with your verdict, for example `Variant B, but larger font and the Examples link on its own line`. |
+| **Task** | Claude gives you a checklist of things only you can do. Do them, even if it takes days. When you're done, start a new session with `/wayfinder .scratch/<name>/map.md <ticket file>` and type what you did and what you found. |
+| **Research** | Usually already resolved in C1. If not, Claude runs it in the background. |
+
+After each ticket is resolved, type `/clear` and start the next.
+
+**Tickets you will likely meet, and how to handle them:**
+
+**① Scope of v1 (grilling).** Have these answers ready: Android, iOS or both; personal use only or public later; monthly API budget. Suggested answers: Windows first (browser extension, then the Windows helper), then your phone; personal use.
+
+**② Popup design (prototype).** Check each variant against this list:
+- [ ] Readable at a glance, without moving your eyes far from the text
+- [ ] Only Persian text is right-to-left and right-aligned. English text (the word itself, English sentences and examples) stays left-to-right and left-aligned, even inside a Persian explanation.
+- [ ] The meaning comes first, and the **Examples** link sits at the end of the meaning
+- [ ] Clicking Examples expands the same popup and doesn't open a new one
+- [ ] Closes with Esc or a click outside
+
+**③ Windows capture test (prototype or task).** Claude builds a small test app. Try it in each reader from `notes/my-readers.md` and fill in this table (Claude will ask for it):
+
+| Reader | Selected word captured? | Whole sentence captured? | Title correct? | Reader kept focus (scrolling still works)? |
+|---|---|---|---|---|
+| <reader 1> | | | | |
+| <reader 2> | | | | |
+
+This test may live in its own folder. If Claude asks to move there, it will use `/handoff`. Follow what it says.
+
+**④ Meaning quality test (prototype).** Claude runs your hard sentences through the model in English and Persian modes. Rate each answer: **3** = what a native speaker understands, **2** = close but loses nuance, **1** = wrong. Tell Claude your ratings and what was missing.
+
+**⑤ Bilingual reviewer (task).** In that ticket's session, type `/to-questionnaire`. Answer its two questions:
+- *Who is it going to?* `A bilingual friend, native Persian, fluent English (describe their background).`
+- *What do you need back?* `For each sentence in notes/hard-sentences.md: what the expression means here, the best natural Persian equivalent, and any nuance the Persian loses.`
+
+Claude writes `to-questionnaire-<name>.md`. Email it to your reviewer. When it comes back, save it as `notes/reviewer-answers.md` and tell wayfinder the task is done. **Keep working on other tickets while you wait.**
+
+**⑥ Explanation contract (grilling).** Decides exactly what the popup shows when it opens, and what Examples adds. **⑦ Notebook model (grilling).** Decides what a Reading Source is, what each saved lookup contains, how you review and export. For both: answer the rounds. These are the most important product decisions, so take your time.
+
+### C3: Map finished
+
+**Signs:** wayfinder reports no open tickets, and `map.md`'s **Decisions so far** covers the whole destination.
+
+**Don't `/clear` yet.** Go straight to D1 in the same session.
+
+---
+
+## Part D: Milestone 1: browser extension + Meaning Engine + Notebook
+
+### D1: Write the spec
+
+**Type** (in the same session as C3):
+```
+/to-spec Milestone 1 only: the Meaning Engine service, the browser extension for Chrome and Edge, and the Notebook. Use the decisions in .scratch/<name>/map.md and its resolved tickets. The Windows helper app and mobile are out of scope for this spec.
+```
+
+Claude first proposes **test seams** (the places where automated tests check behaviour). Accept them if they look like this:
+- Meaning Engine: *sentence + selected word + language → Explanation*, and *the chosen meaning → Examples*
+- Notebook: *save a lookup → list lookups by Reading Source*
+
+Reply `yes`. Claude writes `.scratch/<m1-name>/spec.md`.
+
+**Then:** read the spec (about 10 minutes), mainly the **User Stories** list. Anything missing or wrong? Say so in chat and Claude edits it.
+
+**Done when:** you agree with the spec.
+
+### D2: Split into tickets
+
+**Type** (same session):
+```
+/to-tickets
+```
+Claude shows a numbered list of tickets. Check:
+- [ ] Ticket 01 works **end to end** and is small, for example "Double-click a word on a web page and see its meaning in English".
+- [ ] Each ticket is a feature you could try, not a technical layer such as "database".
+- [ ] "Blocked by" makes sense.
+
+Ask for changes if needed, then say `Approved, publish them`.
+
+**Done when:** `.scratch/<m1-name>/issues/01-....md`, `02-....md` … exist. Type `/clear`.
+
+### D3: Build tickets, one per session (repeat)
+
+**Type:**
+```
+/implement .scratch/<m1-name>/issues/01-<name>.md
+```
+1. The first time, Claude asks you to confirm the test seams. Reply `yes`.
+2. Claude writes the tests and code, runs a code review on its own work, and commits.
+3. **You try it.** Claude tells you how. For the browser extension it is usually:
+   - In the VS Code terminal: `npm install` then `npm run build` (the exact commands come from Claude).
+   - Start the backend in a second terminal (Claude gives the command, often `npm run dev`).
+   - In Chrome, open `chrome://extensions` (in Edge, `edge://extensions`), turn on **Developer mode**, click **Load unpacked**, and choose the build folder Claude names.
+   - Open a real article and try the ticket's feature.
+4. Open the ticket file and check every acceptance criterion against what you saw. If something is wrong, say so **in the same session** so Claude fixes it with full context.
+
+**Done when:** all criteria work. Type `/clear`, then do the next ticket: the lowest number whose "Blocked by" tickets are all done.
+
+> Once you trust the flow, you can build all the remaining tickets in one go with `/implement-spec .scratch/<m1-name>/spec.md`.
+
+### D4: Build the quality test (eval)
+
+**When:** as soon as a ticket makes the Meaning Engine answer real lookups (usually ticket 01 or 02).
+
+**Type** (fresh session):
+```
+/claude-api build-eval Build an eval for the Meaning Engine. Inputs: the sentences in notes/hard-sentences.md, with notes/reviewer-answers.md as reference answers. Test both English and Persian explanation modes, and the Examples request.
+```
+Claude asks you to approve three things: the test inputs, how answers are graded, and the cost of one run. Read each one and approve.
+
+**Done when:** there is one command that runs the eval and prints a score. Write down the first score (the **baseline**). Type `/clear`.
+
+### D5: Tune quality, speed and cost
+
+Run each in its own session, with `/clear` between them:
+```
+/claude-api hillclimb Improve the Meaning Engine prompt against the eval. Persian explanations matter most.
+```
+When it asks for a budget and stopping point, give a money limit (for example `$5`) and `stop when the score stops improving`.
+```
+/claude-api latency-optimize The meaning should start appearing in the popup as fast as possible.
+```
+```
+/claude-api cost-optimize
+```
+Each one tells you its plan and asks before spending money. A cheaper model is only adopted if the eval shows the quality holds.
+
+**Done when:** the eval score is where you want it and the popup feels fast.
+
+### D6: Use it for a week and fix what bothers you
+
+Read normally with the extension on. Keep `notes/m1-feedback.md` with one line per problem.
+
+- **Something broken** (for example "on Wikipedia the popup appears off-screen"): new session, type
+  `/diagnosing-bugs <what you did, what you expected, what happened, which site>`
+- **Small change** (for example "make the font bigger"): new session, just ask for it.
+- **Bigger new idea**: `/grill-with-docs <idea>`, then `/to-spec`, then `/to-tickets` in the same session.
+
+### D7: Retro
+
+In the last session of the milestone, before `/clear`:
+```
+/retro
+```
+Accept the improvements you agree with. Then type `Commit everything.` and `/clear`.
+
+**Milestone 1 is done.**
+
+---
+
+## Part E: Milestone 2: Windows helper for PDF/EPUB readers
+
+### E1: Install the .NET SDK
+
+**Where:** VS Code terminal.
+```
+winget install Microsoft.DotNet.SDK.10
+```
+Close and reopen VS Code, then check `dotnet --list-sdks` shows a 10.x version.
+
+### E2: Settle the remaining decisions
+
+**Type:**
+```
+/grill-with-docs Milestone 2: a Windows helper app that gives the same popup in my PDF and EPUB readers. Start from the Windows capture test results in .scratch/<name>/ and the Milestone 1 code. Only ask about what is still undecided: hotkey, how the popup is positioned, what happens in readers where text can't be read directly, start with Windows, tray icon.
+```
+Answer the rounds until Claude confirms shared understanding.
+
+### E3: Spec + tickets (same session)
+
+```
+/to-spec Milestone 2 only: the Windows helper app. It reuses the Meaning Engine and Notebook from Milestone 1.
+```
+Review the spec, then:
+```
+/to-tickets
+```
+Approve the tickets, then `/clear`.
+
+### E4: Build tickets
+
+Same loop as D3: `/implement <ticket file>`, try it, check criteria, `/clear`.
+
+To try the app, Claude gives you a command, usually `dotnet run --project <folder>`. A tray icon appears near the clock.
+
+### E5: Test in every reader
+
+When all tickets are done, fill in this table for every reader you use:
+
+| Reader | Hotkey shows popup | Correct word/expression | Sentence used (meaning fits context) | Reader kept focus | Saved under correct title | Examples link works |
+|---|---|---|---|---|---|---|
+| <reader 1> | | | | | | |
+| <reader 2> | | | | | | |
+
+For every failing cell: new session, `/diagnosing-bugs <reader name>: <what failed>`.
+
+### E6: Install it for daily use
+
+**Type:**
+```
+Make the Windows helper start automatically when I sign in, and give me an installer or a published folder I can keep outside the source code.
+```
+Follow Claude's instructions. Windows may warn about an unknown publisher. That's expected for an unsigned personal app: click **More info → Run anyway**.
+
+### E7: Retro
+
+Same as D7: `/retro`, then `Commit everything.` and `/clear`.
+
+---
+
+## Part F: Milestone 3: mobile + sync
+
+### F1: Prepare the phone and tools
+
+**If Android:**
+1. VS Code terminal: `winget install Google.AndroidStudio`
+2. Open Android Studio once and let it finish downloading the Android SDK (accept the defaults).
+3. On the phone: **Settings → About phone → Software information → tap "Build number" 7 times** (the path differs slightly between brands). Then go to **Settings → Developer options → turn on USB debugging**.
+4. Connect the phone with a USB cable and tap **Allow** on the phone's prompt.
+
+**If iOS:**
+1. You need a **Mac with Xcode** (from the Mac App Store) and an Apple ID. With a free Apple ID, apps you install expire after 7 days. The paid Apple Developer Program ($99/year) removes that limit.
+2. Push this repo somewhere the Mac can reach (GitHub is easiest: `gh auth login`, then ask Claude to create a private repo and push).
+3. In your Windows Claude session, type `/handoff Building the iOS app for Milestone 3 on a Mac`. Copy the file it writes to the Mac, clone the repo there, open Claude Code, and start with: `Read <handoff file> and continue from it.`
+
+### F2: Put the backend online (needed for the phone and for sync)
+
+So far the backend has run on your PC. The phone needs it on the internet.
+
+**Type:**
+```
+/wizard Deploy the Meaning Engine backend to the hosting service we chose, store the Anthropic API key there as a secret, and give the apps the backend address.
+```
+If no hosting service was chosen yet, Claude asks first. Then it writes a script that walks you through each website step by step. Run it as it tells you.
+
+**Done when:** a browser can reach the backend's health-check address, and the browser extension still works when pointed at the online backend.
+
+### F3: Settle decisions, spec + tickets (one session)
+
+```
+/grill-with-docs Milestone 3: the <Android / iOS> app and syncing the Notebook between PC and phone. Use the mobile research and decisions in .scratch/<name>/map.md.
+```
+Then in the same session: `/to-spec Milestone 3 only: ...`, then `/to-tickets`. Approve, then `/clear`.
+
+### F4: Build tickets
+
+Same loop as D3. Claude tells you how to install the app on your phone (Android: usually a run command with the phone connected by USB).
+
+### F5: Test on the phone
+
+For each reading app on your phone:
+- [ ] Select a word → **Define** (or your app's name) appears in the selection menu. It may be under **⋮** or "More". On iOS it is under **Share**.
+- [ ] The popup appears over the reader, and the reader stays where you were
+- [ ] The meaning fits the sentence; Examples expands the popup
+- [ ] The lookup is saved under the right book. On Android, set the **Active Source** if the app doesn't send the title.
+- [ ] The same lookup appears in the Notebook on your PC after sync
+
+Failures go to `/diagnosing-bugs`.
+
+### F6: Retro
+
+`/retro`, then `Commit everything.` and `/clear`.
+
+---
+
+## Part G: Milestone 4: polish
+
+### G1: Polish loop
+
+Pick what daily use showed you need. Typical items: an offline dictionary for when there's no internet, export to Anki/CSV, a review screen. For each one:
+```
+/grill-with-docs <the feature>
+```
+then `/to-spec`, then `/to-tickets` (same session), `/clear`, then `/implement` each ticket, then `/retro`.
+
+---
+
+## Quick reference
+
+| Situation | Do this |
+|---|---|
+| Starting a work session | Open VS Code in the project folder, open Claude Code, look at the progress checklist at the top of this file |
+| Claude's message didn't make sense | `/wait-what` |
+| Claude says the conversation is getting long | Finish the current step, then `/compact <what comes next>` |
+| Something is broken | New session: `/diagnosing-bugs <what happened>` |
+| Want to understand a technology yourself | `/teach <topic>`, in a separate folder such as `c:\Omid\Personal\AIs\learning` |
+| Finished a step | `Commit this.` (`/implement` commits by itself) |
+| Need to type a key or password | Put it in `.env` yourself, or let `/wizard` ask for it. Never paste it in chat. |
+| Lost track of where you are | `Read STEP-BY-STEP.md and the files in .scratch/ and tell me which step I'm on.` |
