@@ -17,4 +17,4 @@ Each design is checked against:
 - Clicking Examples expands the same popup; it never opens a new one.
 - Closes with Esc or a click outside.
 
-Also settle: how a multi-word Expression is shown (for example, highlighting "turned ... down" in the sentence), where the popup sits relative to the selected word, the Persian font, and the Persian font. (How a lookup starts is its own ticket: "How a lookup starts on the PC".) Use the "copy this / avoid this" list from the prior-art ticket.
+Also settle: how a multi-word Expression is shown (for example, highlighting "turned ... down" in the sentence), where the popup sits relative to the word pointed at, and the Persian font. (How a lookup starts is its own ticket: "How a lookup starts on the PC".) Use the "copy this / avoid this" list from the prior-art ticket.
