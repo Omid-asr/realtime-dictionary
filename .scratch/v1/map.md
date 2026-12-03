@@ -31,13 +31,14 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - [Meaning Engine options: model, speed and cost](issues/04-meaning-engine-options.md): three setups to test (Opus 5.5 low, Sonnet 5.5 low, Haiku 5.5); all fit $20/month on paper, Opus only just; the model finds multi-word Expressions itself; no dictionary data for now.
 - [Windows capture: Acrobat, Foxit, Kindle for PC and an EPUB reader](issues/01-windows-capture.md): Kindle for PC is gone (the new Kindle app replaced it); OCR is needed for the sentence in every reader; Ctrl+C + OCR for the PDFs, OCR only for Kindle; install Thorium for EPUB; the popup can't take focus, so Esc needs special handling.
 - [Android capture: Kindle, a PDF app and Chrome](issues/02-android-capture.md): no reader sends the sentence or a title; select the whole sentence, then tap the word in our card; Kindle likely only via Share (which brings the title); Chrome via the menu; use ReadEra for PDFs; Active Source stands. **The user rejected selecting the whole sentence** ("point, don't select"), so pointing on Android went to a new research ticket.
+- [Android: point at a word without selecting](issues/14-android-point-at-a-word.md): one accessibility service, two taps (floating button, then the word); accessibility text first, on-device OCR as backup; Chrome high confidence, Kindle and ReadEra medium; screen-capture permission is the safer route if sold on Google Play.
 
 ## Not yet specified
 
 - Where the Notebook data lives on the PC in part 1, and how it will sync with the phone in part 3. Clears after the Notebook model.
 - Where the Meaning Engine runs during part 1 (on the PC), how the browser extension reaches it, and how repeated lookups are cached.
 - If the Kindle app on Windows blocks screen capture or OCR is too rough: whether Kindle on PC drops out, or Kindle for Web is good enough. Clears after the Windows capture test.
-- How pointing at a word works on the phone, the deliberate action that starts a Lookup there, and the fallback if an app (likely Kindle) blocks it. Clears after Android: point at a word without selecting, and checking the phone.
+- Whether Kindle on the phone really gives its text or allows screenshots, and the fallback if not (Share). Clears after checking the phone; details belong to part 3. Clears after Android: point at a word without selecting, and checking the phone.
 - Settings: choosing the Explanation Language, turning the dictionary off on some sites, the keyboard shortcut.
 - What happens with non-English text, very long selections, or a whole sentence selected.
 
