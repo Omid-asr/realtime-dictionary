@@ -14,11 +14,11 @@ Follow this from top to bottom. Each step tells you **where** to work, **what to
 Change `[ ]` to `[x]` as you finish each step.
 
 **Part A: Machine setup**
-- [ ] A1 Check your tools
+- [x] A1 Check your tools
 
 **Part B: Project setup** (1 session)
-- [ ] B1 Start the git repository
-- [ ] B2 Configure the skills
+- [x] B1 Start the git repository
+- [x] B2 Configure the skills
 - [ ] B3 Get an Anthropic API key
 - [ ] B4 Write your input notes
 
