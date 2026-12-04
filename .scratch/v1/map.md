@@ -28,7 +28,7 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
   - **No bilingual reviewer.** The user's own review is the Persian quality bar. The Persian rules learned so far are in `notes/hard-sentences.md`.
   - Right-to-left applies only to Persian text. English always stays left-to-right and left-aligned.
 - **Background:** `BUILD-GUIDE.md`, `notes/my-readers.md`, `notes/hard-sentences.md`, `GLOSSARY.md`.
-- **Research findings** live in `.scratch/v1/research/<name>.md` on `master`. Each research ticket's Answer summarises them and links the file. (This differs from wayfinder's default of throwaway branches: git worktrees failed here, and plain files are easier for the user to read.)
+- **Research findings** live in `.scratch/v1/research/<name>.md` on `master`. Each research ticket's Answer summarises them and links the file. (This differs from wayfinder's default of throwaway branches: git worktrees failed here, and plain files are easier for the user to read.) **Prototypes** follow the same rule: `.scratch/v1/prototypes/` on `master`.
 
 ## Decisions so far
 
@@ -40,6 +40,7 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - [Android capture: Kindle, a PDF app and Chrome](issues/02-android-capture.md): no reader sends the sentence or a title; select the whole sentence, then tap the word in our card; Kindle likely only via Share (which brings the title); Chrome via the menu; use ReadEra for PDFs; Active Source stands. **The user rejected selecting the whole sentence** ("point, don't select"), so pointing on Android went to a new research ticket.
 - [Android: point at a word without selecting](issues/14-android-point-at-a-word.md): one accessibility service, two taps (floating button, then the word); accessibility text first, on-device OCR as backup; Chrome high confidence, Kindle and ReadEra medium; screen-capture permission is the safer route if sold on Google Play.
 - [English–Persian dictionary data: sources and licences](issues/16-dictionary-data.md): no good Persian dictionary is both licensable and proven; test Wiktionary (open, English) and Lexicala Password (Farsi per sense, paid-app use needs consent) as an A/B in the Meaning quality test; entries help top models little and wrong ones mislead.
+- [Popup design](issues/05-popup-design.md): a side panel at the right edge that never covers the text; the Expression is highlighted in the page and in the sentence repeated at the top; Examples open in the same panel; Esc or a click outside closes it and clears the highlight; Persian font Vazirmatn. On Windows the highlight likely needs a click-through overlay.
 
 ## Not yet specified
 
@@ -47,6 +48,7 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - Where the Meaning Engine runs during part 1 (on the PC), how the browser extension reaches it, and how repeated lookups are cached.
 - If the Kindle app on Windows blocks screen capture or OCR is too rough: whether Kindle on PC drops out, or Kindle for Web is good enough. Clears after the Windows capture test.
 - Whether Kindle on the phone really gives its text or allows screenshots, and the fallback if not (Share). Clears after checking the phone; details belong to part 3. Clears after Android: point at a word without selecting, and checking the phone.
+- The phone's form of the side panel (a panel at the right edge doesn't fit a phone screen) and how the Expression is highlighted there. Details belong to part 3; the shape should be known before the part 1 spec only if it changes what the Meaning Engine or the Notebook store.
 - Settings: choosing the Explanation Language, turning the dictionary off on some sites, the keyboard shortcut.
 - What happens with non-English text, very long selections, or a whole sentence selected.
 
