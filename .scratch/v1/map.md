@@ -42,6 +42,7 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - [English–Persian dictionary data: sources and licences](issues/16-dictionary-data.md): no good Persian dictionary is both licensable and proven; test Wiktionary (open, English) and Lexicala Password (Farsi per sense, paid-app use needs consent) as an A/B in the Meaning quality test; entries help top models little and wrong ones mislead.
 - [Popup design](issues/05-popup-design.md): a side panel at the right edge that never covers the text; the Expression is highlighted in the page and in the sentence repeated at the top; Examples open in the same panel; Esc or a click outside closes it and clears the highlight; Persian font Vazirmatn. On Windows the highlight likely needs a click-through overlay.
 - [Collect 20 more real sentences](issues/06-collect-more-sentences.md): 22 sentences from the user's reading added, so the test set now has 54 reviewed sentences; two new Persian rules: name the attitude (a pinch of salt means "with some doubt") and keep the word's built-in condition (oblivious).
+- [Install the Windows test readers](issues/07-install-test-readers.md): all four readers are ready (Thorium 3.5.1 and the Kindle app installed); one public-domain book as PDF and EPUB in `test-books/`, plus a Kindle book; Win+V clipboard history is on; the new Kindle app is built on WebView2, so UIA is worth testing there too.
 
 ## Not yet specified
 

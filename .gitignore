@@ -29,3 +29,6 @@ captures/
 # OS / editor
 .DS_Store
 Thumbs.db
+
+# Test books for the capture tests (downloaded, not ours to commit)
+test-books/
