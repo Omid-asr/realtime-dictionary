@@ -39,6 +39,7 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - [Windows capture: Acrobat, Foxit, Kindle for PC and an EPUB reader](issues/01-windows-capture.md): Kindle for PC is gone (the new Kindle app replaced it); OCR is needed for the sentence in every reader; Ctrl+C + OCR for the PDFs, OCR only for Kindle; install Thorium for EPUB; the popup can't take focus, so Esc needs special handling.
 - [Android capture: Kindle, a PDF app and Chrome](issues/02-android-capture.md): no reader sends the sentence or a title; select the whole sentence, then tap the word in our card; Kindle likely only via Share (which brings the title); Chrome via the menu; use ReadEra for PDFs; Active Source stands. **The user rejected selecting the whole sentence** ("point, don't select"), so pointing on Android went to a new research ticket.
 - [Android: point at a word without selecting](issues/14-android-point-at-a-word.md): one accessibility service, two taps (floating button, then the word); accessibility text first, on-device OCR as backup; Chrome high confidence, Kindle and ReadEra medium; screen-capture permission is the safer route if sold on Google Play.
+- [English–Persian dictionary data: sources and licences](issues/16-dictionary-data.md): no good Persian dictionary is both licensable and proven; test Wiktionary (open, English) and Lexicala Password (Farsi per sense, paid-app use needs consent) as an A/B in the Meaning quality test; entries help top models little and wrong ones mislead.
 
 ## Not yet specified
 
