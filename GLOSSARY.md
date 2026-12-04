@@ -8,6 +8,10 @@ A personal in-context dictionary: while reading in someone else's app, the reade
 One act of pointing at a word while reading, started on purpose, and getting the meaning of its Expression in that sentence. Every Lookup is saved automatically. Looking up the same Expression in the same sentence again is a repeat of that Lookup, not a new one.
 _Avoid_: search, query, translation
 
+**Dictionary Mode**:
+A switch the reader turns on when they want Lookups without clicking. While it is on, resting the pointer on a word for a moment starts a Lookup. It is off unless the reader turns it on, so pointing alone never starts a Lookup otherwise.
+_Avoid_: hover mode, scan mode, auto mode
+
 **Expression**:
 The unit that gets explained: a single word, a phrasal verb, an idiom, a collocation or another fixed phrase. It can be larger than the word pointed at ("turned it down" when the reader pointed at "down"), or split by other words.
 _Avoid_: term, phrase (for the unit itself)

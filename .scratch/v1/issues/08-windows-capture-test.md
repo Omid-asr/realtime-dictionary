@@ -21,3 +21,7 @@ Facts from "Install the Windows test readers" ([07](07-install-test-readers.md))
 ## Comments
 
 **2026-12-04, from [Notebook model](13-notebook-model.md):** a reader whose title isn't found sends its Lookups to **General**, with the reader's name beside them ([ADR 0002](../../../docs/adr/0002-untitled-lookups-go-to-general.md)). Nothing is picked while reading, so the "Title correct?" column only decides whether that reader gets its own Reading Source or uses General.
+
+**2026-12-04, from [Part 1 architecture](18-part-1-architecture.md):** if [ticket 19](19-part-1-setup-decisions.md) accepts the tray app as the part 1 backend, this test's throwaway tray app is the same kind of program, and part 2's capture will call the same engine inside it. Two cheap extra checks: a single `.exe` starts at sign-in, and listening on `127.0.0.1` raises no Windows Firewall prompt.
+
+**2026-12-04, from [How a lookup starts on the PC](15-how-a-lookup-starts.md):** the trigger to test is **Ctrl+click**: a low-level mouse hook swallows the click so the reader never sees it, and the reader keeps focus. Also try the two opt-in triggers: **double-click** (the reader should still select the word as usual) and **Dictionary Mode** (resting on a word for ~0.7 s; check whether OCR on every rest is fast enough). Note anything a reader does on Ctrl+click itself, for example Thorium or the Kindle app on links.

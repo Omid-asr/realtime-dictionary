@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE · How a Lookup starts</title>
+<!--
+  PROTOTYPE: throwaway. Not production code.
+  Question (ticket .scratch/v1/issues/15-how-a-lookup-starts.md): which deliberate action starts a Lookup on the PC?
+  Plan: five triggers on one mock web page, switchable with ?variant=A|B|C|D|E and the black bar at the bottom.
+    A Ctrl+click · B plain click · C point + a key (Ctrl twice, or right Ctrl once) · D middle or side mouse button · E dictionary mode (rest on a word)
+  Left out on purpose: "hold a key while pointing" (prior art: modifier-hover gives random popups, and every word passed over would be a paid Lookup).
+  The text is the user-reviewed sentences from notes/hard-sentences.md. The panel copies the chosen side panel (ticket 05) but shows no meaning.
+  Arrow keys do NOT switch variants here: they scroll the page, which is part of what is being tested.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700&family=Source+Serif+4:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --fa: "Vazirmatn", Tahoma, sans-serif;
+    --ui: "Segoe UI", system-ui, sans-serif;
+    --serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+    --bg: #fbfaf7; --fg: #1f1f1f; --muted: #6d6a64; --rule: #e7e3da;
+    --card: #fff; --card-border: #e2ded4; --hl: #ffe68f; --accent: #2b65d9;
+    --shadow: 0 10px 30px rgba(0,0,0,.13), 0 2px 6px rgba(0,0,0,.07);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--fg); font-family: var(--serif); }
+  ::highlight(lookup) { background-color: var(--hl); color: inherit; }
+  body.dict-on .readable { cursor: help; }
+
+  /* ---------- prototype notice and guide (not part of the design) ---------- */
+  .proto-note { font-family: var(--fa); font-size: 14px; line-height: 1.8; background: #fff7d1; color: #4a3d00;
+    border-bottom: 2px dashed #d9b800; padding: 8px 16px; direction: rtl; text-align: right; }
+  #guide { font-family: var(--fa); direction: rtl; text-align: right; font-size: 14px; line-height: 1.85;
+    background: #fffdf3; border: 2px dashed #d9b800; border-radius: 10px; padding: 12px 14px; margin: 16px; }
+  @media (min-width: 1240px) {
+    #guide { position: fixed; left: 16px; top: 16px; bottom: 76px; width: 310px; margin: 0; overflow-y: auto; z-index: 20; }
+    .wrap { padding-left: 330px; padding-right: 360px; } /* the panel must never cover the text (ticket 05) */
+  }
+  #guide h3 { margin: 0 0 6px; font-size: 16.5px; }
+  #guide h4 { margin: 12px 0 2px; font-size: 14px; color: #6b5a00; }
+  #guide p { margin: 0 0 4px; }
+  #guide ul { margin: 0; padding-right: 18px; padding-left: 0; }
+  #guide .opts label { display: inline-block; margin-left: 10px; cursor: pointer; }
+  #guide .count { margin-top: 10px; padding: 6px 8px; background: #fff3b0; border-radius: 6px; font-weight: 500; }
+  #guide .count button { font-family: var(--fa); font-size: 12px; margin-right: 6px; cursor: pointer; }
+  #log { list-style: none; padding: 0 !important; margin: 4px 0 0 !important; font-size: 13px; line-height: 1.6; }
+  #log li { border-top: 1px solid #efe6bf; padding: 3px 0; }
+  #log li .tm { color: #9a8f63; font-size: 11.5px; margin-left: 4px; }
+  #log li.yes { color: #0d5c2e; font-weight: 500; }
+  #log li.no { color: #6b6346; }
+  #log li.close { color: #7a3d00; }
+  .ltr { direction: ltr; unicode-bidi: isolate; font-family: var(--ui); }
+
+  /* ---------- mock web page (someone else's site) ---------- */
+  .site { font-family: var(--ui); display: flex; align-items: center; gap: 24px; padding: 14px 32px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
+  .site .logo { font-weight: 700; letter-spacing: .02em; }
+  .site nav { display: flex; gap: 16px; font-size: 14px; }
+  .site nav a { color: var(--muted); text-decoration: none; }
+  .site input { margin-left: auto; font: 14px var(--ui); padding: 5px 10px; border: 1px solid var(--rule); border-radius: 6px; width: 200px; }
+  .article { max-width: 660px; margin: 0 auto; padding: 36px 24px 140px; }
+  .article h1 { font-size: 38px; line-height: 1.15; margin: 0 0 10px; font-weight: 600; }
+  .article h2 { font-size: 24px; margin: 34px 0 12px; font-weight: 600; }
+  .byline { font-family: var(--ui); font-size: 14px; color: var(--muted); margin-bottom: 28px; }
+  .article p { font-size: 19.5px; line-height: 1.7; margin: 0 0 20px; }
+  .article a { color: var(--accent); }
+  .comments { font-family: var(--ui); border-top: 1px solid var(--rule); margin-top: 40px; padding-top: 18px; }
+  .comments label { display: block; font-size: 14px; color: var(--muted); margin: 10px 0 4px; }
+  .comments input, .comments textarea { width: 100%; font: 16px var(--ui); padding: 8px 10px; border: 1px solid var(--rule); border-radius: 6px; }
+  .comments textarea { height: 90px; }
+
+  /* ---------- the side panel (from ticket 05), meaning left out ---------- */
+  #panel { position: fixed; top: 16px; right: 16px; width: 340px; z-index: 40; font-family: var(--ui); font-size: 14.5px; line-height: 1.55;
+    background: var(--card); border: 1px solid var(--card-border); border-radius: 10px; box-shadow: var(--shadow); padding: 14px 16px 12px;
+    animation: fade .18s ease-out; }
+  #panel[hidden] { display: none; }
+  @keyframes fade { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: none; } }
+  #panel .head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  #panel .word { font-weight: 650; font-size: 17px; }
+  #panel .chip { font-family: var(--fa); font-size: 12px; padding: 1px 9px; border-radius: 99px; background: #edf2fc; color: #2c4d8f; }
+  #panel .sent { font-family: var(--serif); font-size: 16.5px; line-height: 1.5; color: #555; margin: 0 0 10px; }
+  #panel .sent mark { background: var(--hl); color: #111; border-radius: 3px; padding: 0 1px; }
+  #panel .ph { font-family: var(--fa); direction: rtl; text-align: right; color: #8a857b; font-size: 14px; border-top: 1px solid var(--card-border); padding-top: 8px; margin: 0; }
+  #panel .foot { font-family: var(--fa); direction: rtl; text-align: right; font-size: 12.5px; color: #8a857b; margin-top: 6px; }
+
+  /* ---------- the "tray icon" for dictionary mode (variant E only) ---------- */
+  #tray { position: fixed; right: 16px; bottom: 16px; z-index: 30; font-family: var(--fa); font-size: 13.5px; direction: rtl;
+    border: 1px solid #bbb; border-radius: 999px; padding: 6px 14px; background: #f1f1f1; color: #333; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  #tray.on { background: #0d5c2e; color: #fff; border-color: #0d5c2e; }
+  #tray[hidden] { display: none; }
+
+  /* ---------- prototype switcher (not part of the design) ---------- */
+  #proto-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px;
+    background: #000; color: #fff; font-family: var(--fa); font-size: 14px; padding: 6px 10px; border-radius: 999px;
+    box-shadow: 0 6px 24px rgba(0,0,0,.35); outline: 2px solid #ff3d7f; user-select: none; }
+  #proto-bar button { background: #222; color: #fff; border: 0; border-radius: 999px; width: 30px; height: 30px; font-size: 15px; cursor: pointer; }
+  #proto-bar button:hover { background: #444; }
+  #proto-bar #vlabel { min-width: 230px; text-align: center; font-weight: 600; direction: rtl; }
+</style>
+</head>
+<body>
+
+<div class="proto-note">
+  <b>نمونهٔ آزمایشی، دورریختنی.</b> سؤال: روی کامپیوتر، با چه کاری جست‌وجوی یک کلمه شروع شود؟
+  پنج روش را با فلش‌های نوار سیاه پایین صفحه عوض کنید. این صفحه فقط «شروع» را آزمایش می‌کند؛ معنی واقعی نمی‌آید.
+</div>
+
+<aside id="guide" aria-label="Prototype guide"></aside>
+
+<div class="wrap">
+  <header class="site">
+    <span class="logo">The Weekly Reader</span>
+    <nav><a href="https://example.com/news">News</a><a href="https://example.com/life">Life</a><a href="https://example.com/food">Food</a></nav>
+    <input type="search" placeholder="Search the site…" aria-label="Search">
+  </header>
+
+  <main class="article readable">
+    <h1>A week of small surprises</h1>
+    <div class="byline">By our readers · 4 December 2026 · 6 min read</div>
+
+    <h2>At work</h2>
+    <p>She was against the plan at first, but after a week of arguing she finally came around. Sales were slow in January but picked up in the spring. Can you look these figures over before the meeting? The deal fell through at the last minute.</p>
+    <p>The new manager is cutting corners to save money. I know he's annoying, but you'll have to bite the bullet and work with him. Oh great, another meeting that could have been an email. Losing the whole team's data was not ideal.</p>
+    <p>The manager was held up at the airport, so the meeting started late. They offered him the job, but he turned it down. I've been flat out all week, so I'm staying in tonight.</p>
+
+    <h2>At home</h2>
+    <p>Mum was over the moon when I told her I'd got the job. Grandad was chuffed to bits to see the whole family together. As soon as the theme tune started, the whole family sat down in front of the TV.</p>
+    <p>Tom let the cat out of the bag about the surprise party. He seemed completely oblivious to the noise his dog was making. Her heart sank as she realised she'd left her phone on the train. A frank chat over coffee helped to clear the air.</p>
+    <p>"How was the talk?" "Quite good, I suppose." Rainy Mondays always leave me feeling down in the dumps. I don't know how she puts up with his constant complaining.</p>
+
+    <h2>Out and about</h2>
+    <p>Is the orange juice freshly squeezed, or is it from a carton? This curry will really wake up your taste buds! Some people love coffee, but I can take it or leave it.</p>
+    <p>The square was jam-packed with fans waiting for the fireworks. At the party, I felt like the odd one out – everyone else knew each other. I carried on chatting in blissful ignorance, with spinach stuck in my teeth.</p>
+    <p>The thief jumped into a van and drove off at top speed. He swims in the sea in January. He must have a screw loose! "The shop is closed because it's Sunday." "Nice work, Sherlock."</p>
+
+    <h2>Advice and news</h2>
+    <p>Take online diet tips with a pinch of salt, especially if they promise quick results. Buying a house now would be jumping the gun; prices are still falling. Don't count your chickens before they hatch; the contract isn't signed yet.</p>
+    <p>To get a job you need experience, but to get experience you need a job; it's a catch-22. As things stand, I won't be able to come, but I'll let you know if anything changes. The election turned out to be <a href="https://example.com/waterloo">his Waterloo</a>.</p>
+    <p>You think nobody reads the newsletter? As a matter of fact, it has over two thousand readers. Online shopping is cheap, but it has no personal touch. Don't let the long introduction put you off; the book gets much better. <a href="https://example.com/full-story">Read the full story</a></p>
+
+    <section class="comments">
+      <b>Leave a comment</b>
+      <label for="cname">Name</label>
+      <input id="cname" type="text">
+      <label for="ctext">Comment</label>
+      <textarea id="ctext"></textarea>
+    </section>
+  </main>
+</div>
+
+<aside id="panel" hidden></aside>
+<button id="tray" hidden tabindex="-1"></button>
+
+<div id="proto-bar">
+  <button id="prev" tabindex="-1" title="Previous">◀</button>
+  <span id="vlabel"></span>
+  <button id="next" tabindex="-1" title="Next">▶</button>
+</div>
+
+<script>
+// ---------------- variants ----------------
+const VARIANTS = [
+  { key: "A", name: "Ctrl + کلیک" },
+  { key: "B", name: "کلیک ساده" },
+  { key: "C", name: "اشاره + یک کلید" },
+  { key: "D", name: "دکمهٔ وسط یا کناری ماوس" },
+  { key: "E", name: "حالت دیکشنری (مکث روی کلمه)" },
+];
+const FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
+const fa = n => String(n).replace(/\d/g, d => FA_DIGITS[d]);
+const COST_PER_LOOKUP = 0.0026; // ticket 17 estimate
+
+let variant = (new URLSearchParams(location.search).get("variant") || "A").toUpperCase();
+if (!VARIANTS.some(v => v.key === variant)) variant = "A";
+
+// settings inside variants
+let keyMode = "double";   // C: "double" (Ctrl twice) or "right" (right Ctrl once)
+let restMs = 700;         // E: how long the pointer must rest
+let dictOn = false;       // E: dictionary mode
+
+// ---------------- state ----------------
+let lastX = -1, lastY = -1;
+let current = null;       // the open Lookup's hit
+let lookups = 0;
+const events = [];
+
+const $ = id => document.getElementById(id);
+const panel = $("panel"), guide = $("guide"), tray = $("tray");
+const CHROME = "#panel, #guide, #proto-bar, #tray, .proto-note";
+const inChrome = el => !!(el && el.closest && el.closest(CHROME));
+const isTyping = el => !!(el && el.closest && el.closest("input, textarea, [contenteditable]"));
+
+// ---------------- the word under the pointer ----------------
+function wordAt(x, y) {
+  if (x < 0) return null;
+  let node, offset;
+  if (document.caretPositionFromPoint) {
+    const p = document.caretPositionFromPoint(x, y);
+    if (!p) return null; node = p.offsetNode; offset = p.offset;
+  } else if (document.caretRangeFromPoint) {
+    const r = document.caretRangeFromPoint(x, y);
+    if (!r) return null; node = r.startContainer; offset = r.startOffset;
+  }
+  if (!node || node.nodeType !== 3) return null;
+  const host = node.parentElement;
+  if (!host || !host.closest(".readable") || isTyping(host) || host.closest(".comments")) return null;
+  const text = node.data;
+  const isW = ch => ch !== undefined && /[A-Za-z0-9'’\-]/.test(ch);
+  let s = offset, e = offset;
+  while (s > 0 && isW(text[s - 1])) s--;
+  while (e < text.length && isW(text[e])) e++;
+  while (s < e && /['’\-]/.test(text[s])) s++;
+  while (e > s && /['’\-]/.test(text[e - 1])) e--;
+  if (s >= e) return null;
+  const range = document.createRange();
+  range.setStart(node, s); range.setEnd(node, e);
+  // caret APIs snap to the nearest letter even in margins and gaps: keep only real hits
+  const hit = [...range.getClientRects()].some(r => x >= r.left - 1 && x <= r.right + 1 && y >= r.top - 2 && y <= r.bottom + 2);
+  if (!hit) return null;
+  return { node, s, e, range, word: text.slice(s, e), link: !!host.closest("a") };
+}
+const sameHit = (a, b) => a && b && a.node === b.node && a.s === b.s;
+
+function sentenceOf(hit) {
+  const para = hit.node.parentElement.closest("p, h1, h2, li") || hit.node.parentElement;
+  const walker = document.createTreeWalker(para, NodeFilter.SHOW_TEXT);
+  let idx = 0, n;
+  while ((n = walker.nextNode())) { if (n === hit.node) break; idx += n.data.length; }
+  idx += hit.s;
+  const t = para.textContent;
+  let start = 0, end = t.length;
+  for (let k = idx - 1; k >= 0; k--) {
+    if (/[.!?]/.test(t[k]) && /\s/.test(t[k + 1] || " ")) { start = k + 1; break; }
+    if (/[.!?]/.test(t[k]) && /["”]/.test(t[k + 1] || "")) { start = k + 2; break; }
+  }
+  for (let k = idx + hit.word.length; k < t.length; k++) {
+    if (/[.!?]/.test(t[k])) { end = k + 1; if (/["”]/.test(t[k + 1] || "")) end++; break; }
+  }
+  const raw = t.slice(start, end);
+  const lead = raw.length - raw.trimStart().length;
+  const sentence = raw.trim();
+  const at = idx - start - lead;
+  return { before: sentence.slice(0, at), word: sentence.slice(at, at + hit.word.length), after: sentence.slice(at + hit.word.length) };
+}
+
+// ---------------- open / close ----------------
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function openLookup(hit, how) {
+  const again = sameHit(hit, current);
+  current = hit;
+  lookups++;
+  if (window.Highlight && CSS.highlights) CSS.highlights.set("lookup", new Highlight(hit.range));
+  const s = sentenceOf(hit);
+  panel.innerHTML = `
+    <div class="head"><span class="word">${esc(hit.word)}</span><span class="chip">شروع با: ${how}</span></div>
+    <p class="sent">${esc(s.before)}<mark>${esc(s.word)}</mark>${esc(s.after)}</p>
+    <p class="ph">اینجا معنی می‌آمد. (این صفحه فقط شروع جست‌وجو را آزمایش می‌کند.)</p>
+    <div class="foot">بستن: ${closeHint()}</div>`;
+  panel.hidden = false;
+  log("yes", `✅ جست‌وجو: <span class="ltr">${esc(hit.word)}</span> — ${how}${again ? " (همان کلمه، دوباره)" : ""}`);
+  renderCount();
+}
+
+function closePanel(why) {
+  if (panel.hidden) return;
+  panel.hidden = true;
+  current = null;
+  if (window.Highlight && CSS.highlights) CSS.highlights.delete("lookup");
+  log("close", `✖ پنل بسته شد — ${why}`);
+}
+
+function closeHint() {
+  return variant === "B" ? "Esc، یا کلیک روی جای خالی (نه روی کلمه)" : "Esc، یا یک کلیک بیرون از پنل";
+}
+
+// ---------------- the event log (surface the state) ----------------
+function log(kind, html) {
+  const d = new Date();
+  const tm = [d.getHours(), d.getMinutes(), d.getSeconds()].map(x => String(x).padStart(2, "0")).join(":");
+  events.unshift({ kind, html, tm: fa(tm) });
+  events.length = Math.min(events.length, 10);
+  const ul = $("log");
+  if (ul) ul.innerHTML = events.map(e => `<li class="${e.kind}"><span class="tm">${e.tm}</span>${e.html}</li>`).join("");
+}
+function renderCount() {
+  const c = $("count");
+  if (c) c.innerHTML = `جست‌وجوها: ${fa(lookups)} · هزینهٔ تقریبی: <span class="ltr">$${(lookups * COST_PER_LOOKUP).toFixed(3)}</span>
+    <button id="reset" tabindex="-1">صفر کن</button>`;
+  const r = $("reset");
+  if (r) r.onclick = () => { lookups = 0; events.length = 0; log("no", "شمارنده صفر شد"); renderCount(); };
+}
+
+// ---------------- the guide, per variant ----------------
+const TRY = `
+  <h4>امتحان کنید (پنل نباید بی‌دلیل باز شود)</h4>
+  <ul>
+    <li>مثل همیشه بخوانید؛ ماوس را روی متن حرکت دهید و نگه دارید.</li>
+    <li>با چرخ ماوس اسکرول کنید.</li>
+    <li>یک جمله را با کشیدن ماوس انتخاب کنید و <span class="ltr">Ctrl+C</span> بزنید.</li>
+    <li>روی یک کلمه دابل‌کلیک کنید.</li>
+    <li>روی لینک <span class="ltr">his Waterloo</span> کلیک کنید.</li>
+    <li>در کادر نظرِ پایین صفحه چیزی بنویسید.</li>
+  </ul>`;
+
+function guideHtml() {
+  const n = VARIANTS.findIndex(v => v.key === variant);
+  const title = `<h3>${variant} · ${VARIANTS[n].name}</h3>`;
+  const tail = `${TRY}<div class="count" id="count"></div><h4>آخرین اتفاق‌ها</h4><ul id="log"></ul>`;
+  switch (variant) {
+    case "A": return title + `
+      <p><b>چطور:</b> کلید <span class="ltr">Ctrl</span> را نگه دارید و روی کلمه کلیک کنید.</p>
+      <p><b>بستن:</b> ${closeHint()}.</p>
+      <p><b>دست‌ها:</b> دو دست (یکی روی صفحه‌کلید، یکی روی ماوس).</p>
+      <p><b>دقت کنید:</b> <span class="ltr">Ctrl</span>+کلیک روی لینک معمولاً لینک را در زبانهٔ تازه باز می‌کند؛ اینجا به‌جایش جست‌وجو می‌شود.</p>` + tail;
+    case "B": return title + `
+      <p><b>چطور:</b> فقط روی کلمه کلیک کنید.</p>
+      <p><b>جست‌وجو نمی‌شود وقتی:</b> ماوس را برای انتخاب می‌کشید، دابل‌کلیک می‌کنید، روی لینک یا داخل کادر نوشتن کلیک می‌کنید، یا کلیک فقط یک انتخاب قبلی را پاک می‌کند.</p>
+      <p><b>بستن:</b> ${closeHint()}.</p>
+      <p><b>دست‌ها:</b> یک دست.</p>
+      <p><b>بها:</b> برای اینکه با دابل‌کلیک اشتباه نشود، پنل حدود ${fa("۰٫۳")} ثانیه دیرتر باز می‌شود.</p>` + tail;
+    case "C": return title + `
+      <p><b>چطور:</b> ماوس را روی کلمه بگذارید (کلیک نکنید) و کلید را بزنید.</p>
+      <p class="opts"><b>کلید:</b>
+        <label><input type="radio" name="km" value="double" ${keyMode === "double" ? "checked" : ""}> <span class="ltr">Ctrl</span> دو بار پشت سر هم</label>
+        <label><input type="radio" name="km" value="right" ${keyMode === "right" ? "checked" : ""}> <span class="ltr">Ctrl</span> سمت راست، یک بار</label></p>
+      <p><b>بستن:</b> ${closeHint()}.</p>
+      <p><b>دست‌ها:</b> دو دست.</p>
+      <p><b>دقت کنید:</b> <span class="ltr">Ctrl+C</span>، <span class="ltr">Ctrl+V</span> و <span class="ltr">Ctrl</span>+چرخ ماوس (بزرگ‌نمایی) نباید جست‌وجو را شروع کنند.</p>` + tail;
+    case "D": return title + `
+      <p><b>چطور:</b> ماوس را روی کلمه ببرید و چرخ ماوس را فشار دهید (کلیک وسط)، یا یکی از دکمه‌های کناری ماوس را بزنید.</p>
+      <p><b>فقط با ماوس:</b> تاچ‌پد لپ‌تاپ معمولاً این دکمه‌ها را ندارد.</p>
+      <p><b>بستن:</b> ${closeHint()}.</p>
+      <p><b>دست‌ها:</b> یک دست.</p>
+      <p><b>از دست می‌رود:</b> کلیک وسط روی لینک (باز کردن در زبانهٔ تازه)، اسکرول خودکار با کلیک وسط، و دکمهٔ کناری «برگشت».</p>` + tail;
+    case "E": return title + `
+      <p><b>چطور:</b> حالت دیکشنری را روشن کنید (دکمهٔ گوشهٔ پایین راست، یا <span class="ltr">Ctrl</span> دو بار). بعد ماوس را لحظه‌ای روی کلمه نگه دارید.</p>
+      <p class="opts"><b>مکث:</b>
+        <label><input type="radio" name="rm" value="400" ${restMs === 400 ? "checked" : ""}> ${fa("۰٫۴")} ثانیه</label>
+        <label><input type="radio" name="rm" value="700" ${restMs === 700 ? "checked" : ""}> ${fa("۰٫۷")}</label>
+        <label><input type="radio" name="rm" value="1000" ${restMs === 1000 ? "checked" : ""}> ${fa("۱")}</label></p>
+      <p><b>خاموش کردن:</b> همان دکمه، یا <span class="ltr">Ctrl</span> دو بار. <b>بستن پنل:</b> ${closeHint()}.</p>
+      <p><b>دست‌ها:</b> یک دست.</p>
+      <p><b>دقت کنید:</b> وقتی روشن است، هر مکث روی یک کلمه یک جست‌وجوست و هزینه دارد. شمارندهٔ پایین را ببینید.</p>` + tail;
+  }
+}
+
+function setVariant(key, push) {
+  variant = key;
+  if (push) history.replaceState(null, "", `?variant=${key}`);
+  closePanel("روش عوض شد");
+  clearTimeout(clickTimer); clearTimeout(restTimer);
+  dictOn = false;
+  document.body.classList.remove("dict-on");
+  const n = VARIANTS.findIndex(v => v.key === key);
+  $("vlabel").textContent = `${key} · ${VARIANTS[n].name} · ${fa(n + 1)} از ${fa(VARIANTS.length)}`;
+  guide.innerHTML = guideHtml();
+  guide.querySelectorAll('input[name="km"]').forEach(r => r.onchange = () => { keyMode = r.value; r.blur(); log("no", "کلید عوض شد"); });
+  guide.querySelectorAll('input[name="rm"]').forEach(r => r.onchange = () => { restMs = +r.value; r.blur(); log("no", "زمان مکث عوض شد"); });
+  tray.hidden = key !== "E";
+  renderTray();
+  renderCount();
+  log("no", `روش ${key} انتخاب شد`);
+}
+function step(d) {
+  const i = VARIANTS.findIndex(v => v.key === variant);
+  setVariant(VARIANTS[(i + d + VARIANTS.length) % VARIANTS.length].key, true);
+}
+$("prev").onclick = () => step(-1);
+$("next").onclick = () => step(1);
+document.querySelectorAll("#proto-bar button, #tray").forEach(b => b.addEventListener("mousedown", e => e.preventDefault()));
+
+// ---------------- dictionary mode (E) ----------------
+function renderTray() { tray.textContent = `📖 حالت دیکشنری: ${dictOn ? "روشن" : "خاموش"}`; tray.classList.toggle("on", dictOn); }
+function toggleDict(how) {
+  dictOn = !dictOn;
+  document.body.classList.toggle("dict-on", dictOn);
+  clearTimeout(restTimer);
+  if (!dictOn) closePanel("حالت دیکشنری خاموش شد");
+  renderTray();
+  log("no", `حالت دیکشنری ${dictOn ? "روشن" : "خاموش"} شد (${how})`);
+}
+tray.onclick = () => toggleDict("دکمه");
+
+// ---------------- pointer tracking ----------------
+let restTimer = 0, restX = -1, restY = -1;
+document.addEventListener("mousemove", e => {
+  lastX = e.clientX; lastY = e.clientY;
+  if (variant !== "E" || !dictOn) return;
+  if (e.buttons) { clearTimeout(restTimer); return; }
+  if (Math.abs(e.clientX - restX) > 4 || Math.abs(e.clientY - restY) > 4) {
+    restX = e.clientX; restY = e.clientY;
+    clearTimeout(restTimer);
+    restTimer = setTimeout(() => {
+      const hit = wordAt(restX, restY);
+      if (hit && !sameHit(hit, current)) openLookup(hit, "مکث روی کلمه");
+    }, restMs);
+  }
+}, true);
+addEventListener("wheel", () => clearTimeout(restTimer), { passive: true });
+addEventListener("scroll", () => clearTimeout(restTimer), { passive: true });
+
+// ---------------- keys ----------------
+let ctrlDownAt = 0, ctrlClean = false, lastTapAt = 0;
+document.addEventListener("keydown", e => {
+  clearTimeout(restTimer);
+  if (e.key === "Escape") { closePanel("Esc"); return; }
+  if (e.key === "Control") {
+    if (!e.repeat) { ctrlDownAt = performance.now(); ctrlClean = true; }
+    return;
+  }
+  ctrlClean = false; lastTapAt = 0;        // any other key breaks a Ctrl tap (Ctrl+C, Ctrl+V ...)
+}, true);
+document.addEventListener("keyup", e => {
+  if (e.key !== "Control") return;
+  const held = performance.now() - ctrlDownAt;
+  if (!ctrlClean || held > 350) { lastTapAt = 0; return; }
+  ctrlClean = false;
+  onCtrlTap(e.code);
+}, true);
+addEventListener("wheel", e => { if (e.ctrlKey) { ctrlClean = false; lastTapAt = 0; } }, { passive: true });
+
+function onCtrlTap(code) {
+  if (variant !== "C" && variant !== "E") return;
+  if (isTyping(document.activeElement)) { log("no", "<span class=\"ltr\">Ctrl</span> در کادر نوشتن — جست‌وجو نشد"); return; }
+  const now = performance.now();
+  if (variant === "C" && keyMode === "right") {
+    if (code === "ControlRight") keyTrigger("<span class=\"ltr\">Ctrl</span> راست");
+    return;
+  }
+  if (now - lastTapAt < 450) {
+    lastTapAt = 0;
+    if (variant === "C") keyTrigger("<span class=\"ltr\">Ctrl</span> دو بار");
+    else toggleDict("<span class=\"ltr\">Ctrl</span> دو بار");
+  } else lastTapAt = now;
+}
+function keyTrigger(how) {
+  const hit = wordAt(lastX, lastY);
+  if (hit) openLookup(hit, how);
+  else log("no", `${how}، اما ماوس روی کلمه نبود — چیزی نشد`);
+}
+
+// ---------------- mouse ----------------
+let downX = 0, downY = 0, hadSelection = false, clickTimer = 0;
+
+document.addEventListener("mousedown", e => {
+  ctrlClean = false; lastTapAt = 0;
+  clearTimeout(restTimer);
+  if (inChrome(e.target)) return;
+  // D: middle (1) or side buttons (3, 4)
+  if (variant === "D" && (e.button === 1 || e.button === 3 || e.button === 4)) {
+    e.preventDefault();                                   // no auto-scroll, no back/forward
+    const how = e.button === 1 ? "کلیک وسط" : "دکمهٔ کناری";
+    const hit = wordAt(e.clientX, e.clientY);
+    if (hit) openLookup(hit, how);
+    else log("no", `${how} روی جای خالی — چیزی نشد`);
+    return;
+  }
+  if (e.button !== 0) return;
+  downX = e.clientX; downY = e.clientY;
+  hadSelection = !getSelection().isCollapsed;
+  if (variant === "A" && e.ctrlKey) return;               // the trigger itself
+  if (variant === "B") return;                            // B decides on click
+  closePanel("کلیک بیرون از پنل");
+}, true);
+
+document.addEventListener("mouseup", e => {
+  if (variant === "D" && (e.button === 3 || e.button === 4)) e.preventDefault();
+  if (e.button !== 0 || inChrome(e.target)) return;
+  setTimeout(() => {
+    const sel = getSelection();
+    const moved = Math.abs(e.clientX - downX) > 4 || Math.abs(e.clientY - downY) > 4;
+    if (moved && !sel.isCollapsed && sel.toString().trim()) {
+      log("no", "متن انتخاب شد — جست‌وجو نشد");
+      if (variant === "B") closePanel("انتخاب متن");
+    }
+  }, 0);
+}, true);
+
+document.addEventListener("auxclick", e => {
+  if (variant === "D" && !inChrome(e.target)) e.preventDefault();   // middle-click on a link opens no tab
+}, true);
+
+document.addEventListener("click", e => {
+  if (inChrome(e.target) || e.button !== 0) return;
+  const link = e.target.closest && e.target.closest("a");
+
+  if (variant === "A" && e.ctrlKey) {
+    e.preventDefault();
+    const hit = wordAt(e.clientX, e.clientY);
+    if (hit) { openLookup(hit, "<span class=\"ltr\">Ctrl</span>+کلیک"); if (link) log("no", "لینک در زبانهٔ تازه باز نشد"); }
+    else log("no", "<span class=\"ltr\">Ctrl</span>+کلیک روی جای خالی — چیزی نشد");
+    return;
+  }
+  if (link) {
+    e.preventDefault();
+    log("no", `🔗 لینک «<span class="ltr">${esc(link.textContent.trim())}</span>» باز می‌شد — جست‌وجو نشد`);
+    return;
+  }
+  if (variant !== "B" || e.ctrlKey || e.shiftKey || e.altKey) return;
+
+  // B: plain click
+  if (e.detail > 1) { clearTimeout(clickTimer); if (e.detail === 2) { log("no", "دابل‌کلیک — جست‌وجو نشد"); closePanel("دابل‌کلیک"); } return; }
+  if (isTyping(e.target)) return;
+  if (Math.abs(e.clientX - downX) > 4 || Math.abs(e.clientY - downY) > 4) return;   // a drag (selection)
+  if (hadSelection) { log("no", "کلیک فقط انتخاب قبلی را پاک کرد — جست‌وجو نشد"); return; }
+  const hit = wordAt(e.clientX, e.clientY);
+  if (!hit) { closePanel("کلیک روی جای خالی"); return; }
+  clearTimeout(clickTimer);
+  clickTimer = setTimeout(() => openLookup(hit, "کلیک"), 300);
+}, true);
+
+document.addEventListener("dblclick", e => {
+  if (variant !== "B" && !inChrome(e.target)) log("no", "دابل‌کلیک — جست‌وجو نشد");
+}, true);
+document.addEventListener("copy", () => log("no", "<span class=\"ltr\">Ctrl+C</span>: متن کپی شد — جست‌وجو نشد"));
+document.addEventListener("focusin", e => { if (isTyping(e.target) && !inChrome(e.target)) log("no", "داخل کادر نوشتن — جست‌وجو نمی‌شود"); });
+
+// a Back press (keyboard, side button) stays on this test page
+history.replaceState(null, "", `?variant=${variant}`);
+history.pushState(null, "", `?variant=${variant}`);
+addEventListener("popstate", () => {
+  history.pushState(null, "", `?variant=${variant}`);
+  log("no", "دکمهٔ «برگشت»: صفحه به عقب می‌رفت");
+});
+
+setVariant(variant, false);
+</script>
+</body>
+</html>
