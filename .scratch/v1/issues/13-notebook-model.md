@@ -17,3 +17,5 @@ How does the Notebook save and group lookups?
 - What it needs now so it can sync between PC and phone in part 3 without converting old lookups.
 
 Hard to change once data exists: likely an ADR.
+
+Phone facts that bear on the Reading Source: [Check the phone: selection menu, Share and pointing](09-check-phone-selection-menu.md). On the phone, Kindle and ReadEra are read by OCR, which brings no title. Kindle's Share text carries the full title, the author and a short Amazon link to the exact book.

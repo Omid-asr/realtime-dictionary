@@ -43,13 +43,13 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - [Popup design](issues/05-popup-design.md): a side panel at the right edge that never covers the text; the Expression is highlighted in the page and in the sentence repeated at the top; Examples open in the same panel; Esc or a click outside closes it and clears the highlight; Persian font Vazirmatn. On Windows the highlight likely needs a click-through overlay.
 - [Collect 20 more real sentences](issues/06-collect-more-sentences.md): 22 sentences from the user's reading added, so the test set now has 54 reviewed sentences; two new Persian rules: name the attitude (a pinch of salt means "with some doubt") and keep the word's built-in condition (oblivious).
 - [Install the Windows test readers](issues/07-install-test-readers.md): all four readers are ready (Thorium 3.5.1 and the Kindle app installed); one public-domain book as PDF and EPUB in `test-books/`, plus a Kindle book; Win+V clipboard history is on; the new Kindle app is built on WebView2, so UIA is worth testing there too.
+- [Check the phone: selection menu, Share and pointing](issues/09-check-phone-selection-menu.md): One UI 9 / Android 17; Chrome gives its text to accessibility, while Kindle and ReadEra hide it but allow screenshots, and OCR found their text, so OCR is the route for both; Kindle's Share lists only Chrome, Gemini and Bluetooth (a weak backup) but carries title, author and a book link; ReadEra's "Look up by" list can include our app; Active Source stands on the phone.
 
 ## Not yet specified
 
 - Where the Notebook data lives on the PC in part 1, and how it will sync with the phone in part 3. Clears after the Notebook model.
 - Where the Meaning Engine runs during part 1 (on the PC), how the browser extension reaches it, and how repeated lookups are cached.
 - If the Kindle app on Windows blocks screen capture or OCR is too rough: whether Kindle on PC drops out, or Kindle for Web is good enough. Clears after the Windows capture test.
-- Whether Kindle on the phone really gives its text or allows screenshots, and the fallback if not (Share). Clears after checking the phone; details belong to part 3. Clears after Android: point at a word without selecting, and checking the phone.
 - The phone's form of the side panel (a panel at the right edge doesn't fit a phone screen) and how the Expression is highlighted there. Details belong to part 3; the shape should be known before the part 1 spec only if it changes what the Meaning Engine or the Notebook store.
 - Settings: choosing the Explanation Language, turning the dictionary off on some sites, the keyboard shortcut.
 - What happens with non-English text, very long selections, or a whole sentence selected.
