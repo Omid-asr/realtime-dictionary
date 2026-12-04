@@ -12,7 +12,14 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - **Skills:** grilling tickets call `grilling` + `domain-modeling`; prototype tickets call `prototype`; research tickets call `research`. Anything about Claude models, prompts or cost also calls `claude-api`.
 - **Settled while charting** (these shape the destination):
   - **Point, don't select.** The user points at a word (hovers the mouse on the PC; the closest equivalent on the phone) and the app itself finds the word, reads the text around it, detects the Expression (idiom, phrasal verb ...) and shows the popup. The user never has to select a sentence. **But pointing alone never opens the popup**: resting the pointer on text is part of reading, so a deliberate action starts each Lookup (decided in "How a lookup starts on the PC"; the phone's comes later).
-  - Personal use only: no accounts, no app stores, no other users.
+  - **Personal first, sale later.** v1 is for the user only: no accounts, no app stores, no other users. Selling the app is a separate, later effort, but v1 must not close that door:
+    - the API key stays on a backend, never inside an app;
+    - no tricks an app store forbids (for example Google Play's rules on accessibility services);
+    - only data and libraries whose licences allow a paid app;
+    - the cost of every Lookup is tracked;
+    - Lookups are stored so they can later belong to a user account.
+
+    Any choice that only works for personal use is flagged in its ticket.
   - Platform order: (1) web pages in Chrome and Edge, (2) PDF, EPUB and Kindle on Windows, (3) Android (Samsung Galaxy S23). No iPhone.
   - Windows readers to support: Adobe Acrobat (64-bit), Foxit PDF Reader, **the Kindle app** ("Amazon Kindle: Reading App" from the Microsoft Store, which replaced Kindle for PC in June 2026), and **Thorium Reader** for EPUB.
   - Phone readers: Kindle, Chrome, and **ReadEra** for PDF.
@@ -28,7 +35,7 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 <!-- one line per closed ticket: [title](issues/NN-slug.md): gist -->
 
 - [Prior art: what existing pop-up dictionaries teach us](issues/03-prior-art.md): select then press a shortcut (double-click optional); the card never takes focus; highlight the Expression; save every Lookup with its sentence, source and Explanation; full export.
-- [Meaning Engine options: model, speed and cost](issues/04-meaning-engine-options.md): three setups to test (Opus 5.5 low, Sonnet 5.5 low, Haiku 5.5); all fit $20/month on paper, Opus only just; the model finds multi-word Expressions itself; no dictionary data for now.
+- [Meaning Engine options: model, speed and cost](issues/04-meaning-engine-options.md): three setups to test (Opus 5.5 low, Sonnet 5.5 low, Haiku 5.5); all fit $20/month on paper, Opus only just; the model finds multi-word Expressions itself; no dictionary data needed on paper, but the user wants a setup with dictionary entries tested too (see the Meaning quality test).
 - [Windows capture: Acrobat, Foxit, Kindle for PC and an EPUB reader](issues/01-windows-capture.md): Kindle for PC is gone (the new Kindle app replaced it); OCR is needed for the sentence in every reader; Ctrl+C + OCR for the PDFs, OCR only for Kindle; install Thorium for EPUB; the popup can't take focus, so Esc needs special handling.
 - [Android capture: Kindle, a PDF app and Chrome](issues/02-android-capture.md): no reader sends the sentence or a title; select the whole sentence, then tap the word in our card; Kindle likely only via Share (which brings the title); Chrome via the menu; use ReadEra for PDFs; Active Source stands. **The user rejected selecting the whole sentence** ("point, don't select"), so pointing on Android went to a new research ticket.
 - [Android: point at a word without selecting](issues/14-android-point-at-a-word.md): one accessibility service, two taps (floating button, then the word); accessibility text first, on-device OCR as backup; Chrome high confidence, Kindle and ReadEra medium; screen-capture permission is the safer route if sold on Google Play.
@@ -47,6 +54,6 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - Languages other than English. Only English words, explained in English or Persian.
 - iPhone / iOS.
 - Mac and Linux.
-- Going public: user accounts, app-store listings, other users.
+- Selling the app: user accounts, payments, app-store listings, other users. A later, separate effort; v1 only keeps the door open (see Notes).
 - Built-in flashcards (export to Anki instead), pronunciation audio, sharing the Notebook with others.
 - Detailed plans for part 2 (Windows) and part 3 (Android), including where the backend is hosted online. These are written later, at steps E2 and F3 of `STEP-BY-STEP.md`.
