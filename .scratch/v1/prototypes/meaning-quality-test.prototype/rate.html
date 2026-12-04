@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meaning quality test: rating (PROTOTYPE)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600&display=swap">
+<style>
+  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#dcdce0; --bg:#f6f6f4; --card:#fff; --accent:#2457c5; --mark:#ffe58a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 16px/1.55 system-ui, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  [dir="rtl"], .fa { font-family: Vazirmatn, Tahoma, sans-serif; }
+  header { position:sticky; top:0; z-index:2; background:var(--card); border-bottom:1px solid var(--line);
+           display:flex; gap:16px; align-items:center; padding:10px 24px; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0 12px 0 0; }
+  .tab { border:1px solid var(--line); background:var(--bg); border-radius:999px; padding:5px 14px; cursor:pointer; font:inherit; }
+  .tab.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  #saved { margin-left:auto; color:var(--muted); font-size:14px; }
+  main { max-width:1500px; margin:0 auto; padding:16px 24px 60px; }
+  .help { color:var(--muted); font-size:14px; margin:0 0 14px; }
+  .sentence { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 18px; }
+  .meta { color:var(--muted); font-size:13px; }
+  .text { font-size:21px; margin:4px 0 6px; }
+  mark { background:var(--mark); padding:0 2px; border-radius:3px; }
+  details { font-size:14px; color:#333; }
+  details summary { cursor:pointer; color:var(--accent); }
+  details .ref { margin-top:8px; padding:10px 12px; background:var(--bg); border-radius:8px; }
+  .bulk { margin:14px 0 8px; display:flex; gap:10px; align-items:center; }
+  .answers { display:grid; grid-template-columns:repeat(auto-fit, minmax(330px, 1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 16px; display:flex; flex-direction:column; }
+  .card.r3 { border-color:#2e8b57; box-shadow:0 0 0 2px #2e8b5733; }
+  .card.r2 { border-color:#c98a00; box-shadow:0 0 0 2px #c98a0033; }
+  .card.r1 { border-color:#c0392b; box-shadow:0 0 0 2px #c0392b33; }
+  .card h3 { margin:0 0 6px; font-size:14px; color:var(--muted); font-weight:600; }
+  dl { margin:0 0 10px; flex:1; }
+  dt { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin-top:8px; }
+  dd { margin:1px 0 0; }
+  dd[dir="rtl"] { text-align:right; font-size:17px; line-height:1.8; }
+  .problem { color:#c0392b; }
+  .rate { display:flex; gap:6px; margin-bottom:8px; }
+  .rate button, .bulk button, nav button { font:inherit; font-size:14px; border:1px solid var(--line); background:var(--bg);
+           border-radius:8px; padding:6px 10px; cursor:pointer; }
+  .rate button { flex:1; }
+  .rate button.on[data-r="3"] { background:#2e8b57; color:#fff; border-color:#2e8b57; }
+  .rate button.on[data-r="2"] { background:#c98a00; color:#fff; border-color:#c98a00; }
+  .rate button.on[data-r="1"] { background:#c0392b; color:#fff; border-color:#c0392b; }
+  textarea { width:100%; min-height:52px; font:inherit; font-size:14px; border:1px solid var(--line); border-radius:8px; padding:6px 8px; resize:vertical; }
+  nav { display:flex; gap:10px; justify-content:center; margin-top:18px; }
+  nav button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  bdi.nb { white-space:nowrap; }
+  .done { background:#e6f4ea; border:1px solid #2e8b57; border-radius:10px; padding:12px 16px; margin-bottom:14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Meaning quality test</h1>
+  <button class="tab" data-lang="English">English <span></span></button>
+  <button class="tab" data-lang="Persian"><span class="fa">فارسی</span> Persian <span></span></button>
+  <span id="saved"></span>
+</header>
+<main>
+  <p class="help">Rate every answer: <b>3</b> = what a native speaker understands, <b>2</b> = close but loses nuance, <b>1</b> = wrong.
+    The answers come from different setups, in a mixed order. If something is missing or wrong, say what in the box (optional).<br>
+    <b>Each answer gets its own score, and more than one can be 3.</b> <span class="fa" dir="rtl">به هر جواب جداگانه نمره بدهید؛ چند جواب می‌توانند ۳ بگیرند.</span></p>
+  <div id="done"></div>
+  <section class="sentence">
+    <div class="meta" id="meta"></div>
+    <p class="text" id="text"></p>
+    <details id="refbox"><summary>Your reviewed answer</summary><div class="ref" id="ref"></div></details>
+  </section>
+  <div class="bulk"><button id="all3">All of them are 3</button></div>
+  <section class="answers" id="answers"></section>
+  <nav>
+    <button id="prev">&larr; Previous</button>
+    <button id="nextUnrated" class="primary">Next unrated</button>
+    <button id="next">Next &rarr;</button>
+  </nav>
+</main>
+<script>
+const LABELS = { "EXPRESSION":"Expression", "KIND":"Kind", "MEANING":"Meaning", "DETAIL":"Detail",
+  "EQUIVALENTS":"Equivalents", "DIFFERENCE":"Difference", "IN THIS SENTENCE":"In this sentence", "WATCH OUT":"Watch out" };
+let data, ratings = {}, lang = localStorage.getItem("mq-lang") || "English";
+const pos = JSON.parse(localStorage.getItem("mq-pos") || '{"English":0,"Persian":0}');
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function sentencesFor(l) { return data.sentences.filter(s => data.answers.some(a => a.id === s.id && a.lang === l)); }
+function answersFor(id, l) { return data.answers.filter(a => a.id === id && a.lang === l); }
+function isRated(s, l) { return answersFor(s.id, l).every(a => ratings[a.key] && ratings[a.key].rating); }
+
+function save(update) {
+  for (const k in update) ratings[k] = { ...(ratings[k] || {}), ...update[k] };
+  $("saved").textContent = "Saving…";
+  fetch("/save", { method:"POST", body: JSON.stringify(update) })
+    .then(r => { $("saved").textContent = r.ok ? "Saved" : "Not saved: is the rating server still running?"; })
+    .catch(() => { $("saved").textContent = "Not saved: is the rating server still running?"; });
+  counts();
+}
+
+function parseAnswer(text) {
+  const rows = [];
+  for (const line of text.split(/\n+/)) {
+    const m = line.match(/^([A-Z][A-Z ]+?):\s*(.*)$/);
+    if (m && LABELS[m[1]]) rows.push([LABELS[m[1]], m[2]]);
+    else if (line.trim()) rows.length ? rows[rows.length-1][1] += " " + line.trim() : rows.push(["", line.trim()]);
+  }
+  return rows;
+}
+
+// A line with any Persian in it reads right-to-left; English runs inside it are isolated so they stay intact.
+function dd(v) {
+  if (!/[؀-ۿ]/.test(v)) return `<dd dir="ltr">${esc(v)}</dd>`;
+  const parts = v.split(/([A-Za-z][A-Za-z0-9'’\- ]*[A-Za-z0-9]|[A-Za-z])/);
+  return `<dd dir="rtl">${parts.map((p, i) => i % 2 ? `<bdi${p.length <= 30 ? ' class="nb"' : ""}>${esc(p)}</bdi>` : esc(p)).join("")}</dd>`;
+}
+
+function counts() {
+  let all = 0, rated = 0;
+  document.querySelectorAll(".tab").forEach(t => {
+    const l = t.dataset.lang, list = sentencesFor(l), n = list.filter(s => isRated(s, l)).length;
+    all += list.length; rated += n;
+    t.querySelector("span:last-child").textContent = `${n}/${list.length}`;
+    t.classList.toggle("on", l === lang);
+  });
+  $("done").innerHTML = all && rated === all
+    ? `<div class="done"><b>All done.</b> Every answer in both languages is rated. Tell Claude you've finished.</div>` : "";
+}
+
+function render() {
+  const list = sentencesFor(lang);
+  if (!list.length) { $("text").textContent = "No answers yet."; return; }
+  const i = Math.min(Math.max(pos[lang] || 0, 0), list.length - 1);
+  pos[lang] = i; localStorage.setItem("mq-pos", JSON.stringify(pos)); localStorage.setItem("mq-lang", lang);
+  const s = list[i];
+  $("meta").textContent = `Sentence ${s.id} · ${i+1} of ${list.length} · ${s.category}`;
+  $("text").innerHTML = esc(s.marked).replace(/\[\[(.+?)\]\]/, "<mark>$1</mark>");
+  let ref = `<div><b>Expression:</b> ${esc(s.expected_expression)}</div><div><b>Meaning here:</b> ${esc(s.expected_meaning)}</div>`;
+  if (lang === "Persian")
+    ref += `<div dir="rtl" style="margin-top:8px">${esc(s.reference_persian).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n\s*\n/g, "<br><br>")}</div>`;
+  $("ref").innerHTML = ref;
+
+  const box = $("answers"); box.innerHTML = "";
+  answersFor(s.id, lang).forEach((a, n) => {
+    const r = ratings[a.key] || {};
+    const card = document.createElement("article");
+    card.className = "card" + (r.rating ? " r" + r.rating : "");
+    const body = a.problem ? `<p class="problem">No answer (${esc(a.problem)}). Rate it 1.</p>`
+      : "<dl>" + parseAnswer(a.text).map(([k, v]) => `<dt>${esc(k)}</dt>${dd(v)}`).join("") + "</dl>";
+    card.innerHTML = `<h3>Answer ${n+1}</h3>${body}
+      <div class="rate">${[3,2,1].map(x => `<button data-r="${x}" class="${r.rating===x?"on":""}">${x} · ${{3:"Native",2:"Close",1:"Wrong"}[x]}</button>`).join("")}</div>
+      <textarea placeholder="What was missing or wrong? (optional)">${esc(r.note || "")}</textarea>`;
+    card.querySelectorAll(".rate button").forEach(b => b.onclick = () => { save({ [a.key]: { rating: +b.dataset.r } }); render(); });
+    const ta = card.querySelector("textarea"); let timer;
+    ta.oninput = () => { clearTimeout(timer); timer = setTimeout(() => save({ [a.key]: { note: ta.value } }), 700); };
+    box.appendChild(card);
+  });
+  counts();
+}
+
+function go(step) { pos[lang] = (pos[lang] || 0) + step; render(); window.scrollTo(0, 0); }
+$("prev").onclick = () => go(-1);
+$("next").onclick = () => go(1);
+$("nextUnrated").onclick = () => {
+  const list = sentencesFor(lang), start = pos[lang] || 0;
+  for (let k = 1; k <= list.length; k++) {
+    const j = (start + k) % list.length;
+    if (!isRated(list[j], lang)) { pos[lang] = j; render(); window.scrollTo(0, 0); return; }
+  }
+  const other = lang === "English" ? "Persian" : "English";
+  if (sentencesFor(other).some(s => !isRated(s, other))) { lang = other; render(); }
+};
+$("all3").onclick = () => {
+  const s = sentencesFor(lang)[pos[lang]], u = {};
+  answersFor(s.id, lang).forEach(a => u[a.key] = { rating: 3 });
+  save(u); render();
+};
+document.querySelectorAll(".tab").forEach(t => t.onclick = () => { lang = t.dataset.lang; render(); });
+
+fetch("/data").then(r => r.json()).then(d => { data = d; ratings = d.ratings || {}; render(); });
+</script>
+</body>
+</html>

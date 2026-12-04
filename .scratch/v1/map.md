@@ -26,6 +26,7 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
   - API budget: up to **$20 a month**.
   - **One shared Notebook** across PC and phone. Syncing is built in part 3, but the part 1 Notebook must be designed for it.
   - **No bilingual reviewer.** The user's own review is the Persian quality bar. The Persian rules learned so far are in `notes/hard-sentences.md`.
+  - **Persian is the measure of quality.** Quality decisions rest on the user's ratings of Persian answers. English answers are not rated (decided in the Meaning quality test).
   - Right-to-left applies only to Persian text. English always stays left-to-right and left-aligned.
 - **Background:** `BUILD-GUIDE.md`, `notes/my-readers.md`, `notes/hard-sentences.md`, `GLOSSARY.md`.
 - **Research findings** live in `.scratch/v1/research/<name>.md` on `master`. Each research ticket's Answer summarises them and links the file. (This differs from wayfinder's default of throwaway branches: git worktrees failed here, and plain files are easier for the user to read.) **Prototypes** follow the same rule: `.scratch/v1/prototypes/` on `master`.
@@ -44,6 +45,7 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - [Collect 20 more real sentences](issues/06-collect-more-sentences.md): 22 sentences from the user's reading added, so the test set now has 54 reviewed sentences; two new Persian rules: name the attitude (a pinch of salt means "with some doubt") and keep the word's built-in condition (oblivious).
 - [Install the Windows test readers](issues/07-install-test-readers.md): all four readers are ready (Thorium 3.5.1 and the Kindle app installed); one public-domain book as PDF and EPUB in `test-books/`, plus a Kindle book; Win+V clipboard history is on; the new Kindle app is built on WebView2, so UIA is worth testing there too.
 - [Check the phone: selection menu, Share and pointing](issues/09-check-phone-selection-menu.md): One UI 9 / Android 17; Chrome gives its text to accessibility, while Kindle and ReadEra hide it but allow screenshots, and OCR found their text, so OCR is the route for both; Kindle's Share lists only Chrome, Gemini and Bluetooth (a weak backup) but carries title, author and a book link; ReadEra's "Look up by" list can include our app; Active Source stands on the phone.
+- [Meaning quality test](issues/10-meaning-quality-test.md): **Sonnet 5.5, effort low** wins (Persian, rated blind: 42/54 native, 2 wrong; Opus 44/54 at twice the cost; Haiku 29/54); first words in ~0.7 s; ~$5 a month; the draft prompt is in the prototype folder; **no dictionary data in part 1** (the user dropped the dictionary A/B).
 
 ## Not yet specified
 

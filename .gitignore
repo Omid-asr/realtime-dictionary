@@ -32,3 +32,10 @@ Thumbs.db
 
 # Test books for the capture tests (downloaded, not ours to commit)
 test-books/
+
+# Python (prototype tooling)
+.venv/
+__pycache__/
+
+# Browser-testing screenshots
+.playwright-mcp/

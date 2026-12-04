@@ -15,4 +15,11 @@ Exactly what does the popup show when it opens, and what does Examples add?
 - What the popup says when there is no special expression, or when it isn't sure.
 - The two Meaning Engine operations: (sentence, selection, Explanation Language) → Explanation, and (the chosen Sense) → Examples.
 
+Starting point: the labelled lines of the draft prompt from the [Meaning quality test](10-meaning-quality-test.md):
+- EXPRESSION, KIND, MEANING;
+- then DETAIL in English, or EQUIVALENTS and DIFFERENCE in Persian;
+- then IN THIS SENTENCE and WATCH OUT.
+
+The user rated these 42/54 native in Persian. That test also showed one model ignoring an Explanation Language given only in the system prompt.
+
 Hard to reverse once lookups are saved: likely an ADR.
