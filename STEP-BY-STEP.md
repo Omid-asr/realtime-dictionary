@@ -448,7 +448,7 @@ For each reading app on your phone:
 - [ ] Select a word → **Define** (or your app's name) appears in the selection menu. It may be under **⋮** or "More". On iOS it is under **Share**.
 - [ ] The popup appears over the reader, and the reader stays where you were
 - [ ] The meaning fits the sentence; Examples expands the popup
-- [ ] The lookup is saved under the right book. On Android, set the **Active Source** if the app doesn't send the title.
+- [ ] The lookup is saved under the right book, or under **General** if the app doesn't send the title (Kindle, ReadEra).
 - [ ] The same lookup appears in the Notebook on your PC after sync
 
 Failures go to `/diagnosing-bugs`.

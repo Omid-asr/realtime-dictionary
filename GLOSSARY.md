@@ -5,7 +5,7 @@ A personal in-context dictionary: while reading in someone else's app, the reade
 ## Language
 
 **Lookup**:
-One act of pointing at a word while reading, started on purpose, and getting the meaning of its Expression in that sentence. Every Lookup is saved automatically.
+One act of pointing at a word while reading, started on purpose, and getting the meaning of its Expression in that sentence. Every Lookup is saved automatically. Looking up the same Expression in the same sentence again is a repeat of that Lookup, not a new one.
 _Avoid_: search, query, translation
 
 **Expression**:
@@ -32,9 +32,17 @@ _Avoid_: usage sample
 Notes shown with the Example, each only when it really matters: how the closest Persian equivalent differs, the nuance or tone, a warning about a misreading, or a second possible reading of the sentence.
 _Avoid_: extras, notes
 
+**Reading Source**:
+What a Lookup was read in: one web page (one article), or one book or document (a PDF, an EPUB, a Kindle book), however many chapters it has. A web page's Reading Source also names its website, so all the pages read on one site can be seen together. When the reading app gives no title (as the Kindle app and ReadEra don't), the Lookup goes to **General**, one shared Reading Source for every untitled Lookup, with the app's name kept beside it; the reader may later move such Lookups to a named book.
+_Avoid_: document, site (for the source itself), book (when it may be a web page), Active Source (dropped: the reader never picks a source while reading)
+
 **Notebook**:
-The collection of all saved Lookups, kept for later review. There is one Notebook across all of the reader's devices.
+The archive of all saved Lookups: the Expressions the reader had trouble with, kept for review so they can be learned. It is not a way back into the texts read. There is one Notebook across all of the reader's devices.
 _Avoid_: history, word list, vocabulary list
+
+**Known**:
+The reader's mark on an Expression saying it has been learned. A Known Expression leaves the Notebook's main list but stays saved and can be shown again with a filter. Looking it up again clears the mark.
+_Avoid_: learned, mastered, status
 
 **Flag**:
 The reader's mark on a saved Lookup saying its Explanation was poor even though the Sense was right (for example, Persian that isn't natural), with an optional short note. It is different from rejecting an answer with "Not this meaning?", which asks for another Sense.

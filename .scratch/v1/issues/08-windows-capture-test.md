@@ -17,3 +17,7 @@ The user tries it in Acrobat, Foxit, the Kindle app and Thorium, and fills in th
 Decide, per reader, which capture method part 2 will use, and whether the Kindle app is supported through screen reading (OCR), through Kindle for Web, or not at all. Also settle how the panel closes on Windows, since it can't receive Esc by itself (a click outside it should close it, as on web pages), and what happens to the highlight when the reader scrolls. Use the 19-point checklist in [research/windows-capture.md](../research/windows-capture.md).
 
 Facts from "Install the Windows test readers" ([07](07-install-test-readers.md)): the test books are in `test-books/` (the same book as PDF and EPUB) plus a downloaded Kindle book. **The Kindle app is built on WebView2 (Chromium)**, so try UI Automation there too, not only OCR. **Win+V clipboard history is on**, so check whether Ctrl+C lookups show up in it and decide whether that's acceptable. The test may live in its own folder; use `/handoff` if the session moves there.
+
+## Comments
+
+**2026-12-04, from [Notebook model](13-notebook-model.md):** a reader whose title isn't found sends its Lookups to **General**, with the reader's name beside them ([ADR 0002](../../../docs/adr/0002-untitled-lookups-go-to-general.md)). Nothing is picked while reading, so the "Title correct?" column only decides whether that reader gets its own Reading Source or uses General.
