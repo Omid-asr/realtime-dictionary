@@ -41,6 +41,7 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - [Android: point at a word without selecting](issues/14-android-point-at-a-word.md): one accessibility service, two taps (floating button, then the word); accessibility text first, on-device OCR as backup; Chrome high confidence, Kindle and ReadEra medium; screen-capture permission is the safer route if sold on Google Play.
 - [English–Persian dictionary data: sources and licences](issues/16-dictionary-data.md): no good Persian dictionary is both licensable and proven; test Wiktionary (open, English) and Lexicala Password (Farsi per sense, paid-app use needs consent) as an A/B in the Meaning quality test; entries help top models little and wrong ones mislead.
 - [Popup design](issues/05-popup-design.md): a side panel at the right edge that never covers the text; the Expression is highlighted in the page and in the sentence repeated at the top; Examples open in the same panel; Esc or a click outside closes it and clears the highlight; Persian font Vazirmatn. On Windows the highlight likely needs a click-through overlay.
+- [Collect 20 more real sentences](issues/06-collect-more-sentences.md): 22 sentences from the user's reading added, so the test set now has 54 reviewed sentences; two new Persian rules: name the attitude (a pinch of salt means "with some doubt") and keep the word's built-in condition (oblivious).
 
 ## Not yet specified
 

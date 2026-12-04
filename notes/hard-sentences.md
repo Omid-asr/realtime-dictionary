@@ -2,7 +2,7 @@
 
 These sentences will become the quality test for the dictionary. Each entry shows:
 
-- **Tap**: the word you would double-click or select
+- **Tap**: the word you would point at
 - **Expression**: what the app should recognise (often bigger than the tapped word)
 - **Meaning here**: the meaning in *this* sentence
 - **Why it's tricky**: what a weak dictionary would get wrong
@@ -12,13 +12,15 @@ These sentences will become the quality test for the dictionary. Each entry show
 
 ## Rules learned from your review
 
-These came out of your first review (sentences 9, 10, 23, 27, 28). They're rules for how the app should write Persian explanations:
+These came out of your reviews (sentences 9, 10, 23, 27, 28, then 36, 44, 45, 46). They're rules for how the app should write Persian explanations:
 
 1. **Match the nuance, not just the general meaning.** "Let the cat out of the bag" is usually accidental, so «از دهانش در رفت» beats a neutral «لو داد» (sentence 9).
 2. **When a Persian idiom is only close, say how it differs.** «از حول حلیم توی دیگ افتادن» is near "jump the gun" but adds greed, mockery and a bad outcome (sentence 10).
 3. **Fit the Persian to the sentence.** The same expression can need different Persian in different contexts (sentences 23 and 31).
-4. **Offer more than one natural equivalent when several fit,** from neutral to slangy (sentence 27).
+4. **Offer more than one natural equivalent when several fit,** from neutral to slangy (sentences 27, 44, 45).
 5. **Give a short definition, then a natural Persian rendering of the reader's actual sentence** (sentences 23, 28, 31, 32).
+6. **Name the attitude, not only the action.** "Take with a pinch of salt" is first "look at it with some doubt", then "don't accept it whole"; "a pinch" means a little doubt, not rejection (sentence 36).
+7. **Keep the condition built into the word.** "Oblivious" is not just "unaware": it means unaware of what you would be expected to notice (sentence 46).
 
 ---
 
@@ -479,5 +481,295 @@ These came out of your first review (sentences 9, 10, 23, 27, 28). They're rules
 <div dir="rtl">
 
 **فارسی:** «حرفش رو دربست قبول نمی‌کردم.»
+
+</div>
+
+---
+
+## L. From your own reading
+
+### 33. freshly squeezed
+- **Sentence:** Is the orange juice freshly squeezed, or is it from a carton?
+- **Tap:** squeezed
+- **Expression:** freshly squeezed (fixed phrase, about juice)
+- **Meaning here:** made just now by pressing fresh fruit, not bought ready-made.
+- **Why it's tricky:** "squeeze" alone means press hard, squash or hug; "from a carton" is the contrast (packaged juice).
+
+<div dir="rtl">
+
+**فارسی:** «تازه‌گرفته» یا «طبیعی»؛ یعنی آب‌میوه را همان موقع از میوه‌ی تازه گرفته‌اند، نه اینکه آماده و پاکتی باشد. در این جمله: «آب‌پرتقالش طبیعیه (همین الان گرفتین) یا پاکتیه؟»
+
+</div>
+
+### 34. taste buds
+- **Sentence:** This curry will really wake up your taste buds!
+- **Tap:** buds
+- **Expression:** taste buds (compound noun); "wake up your taste buds" (informal)
+- **Meaning here:** the curry has such a strong, spicy flavour that your mouth comes alive.
+- **Why it's tricky:** "bud" usually means a flower bud (or "buddy" in American slang), and "wake up" is figurative.
+
+<div dir="rtl">
+
+**فارسی:** taste buds یعنی «جوانه‌های چشایی»، همان گیرنده‌های مزه روی زبان. «بیدار کردن جوانه‌های چشایی» یعنی غذا آن‌قدر تند و پرادویه است که دهان آدم را سرِ حال می‌آورد. در این جمله: «این کاری حسابی تند و پرطعمه و دهنت رو سرِ حال میاره!» (کاری اینجا همان خوراک هندی curry است.)
+
+</div>
+
+### 35. can take it or leave it
+- **Sentence:** Some people love coffee, but I can take it or leave it.
+- **Tap:** leave
+- **Expression:** can take it or leave it (idiom)
+- **Meaning here:** I don't feel strongly about coffee; I neither love it nor dislike it.
+- **Why it's tricky:** said to someone else, "take it or leave it" means "this is my final offer"; a different meaning.
+
+<div dir="rtl">
+
+**فارسی:** «برایم فرقی نمی‌کند»؛ نه عاشقش هستم و نه بدم می‌آید. در این جمله: «بعضی‌ها عاشق قهوه‌ان، ولی من این‌طوری نیستم؛ باشه می‌خورم، نباشه هم نباشه.» اگر کسی به دیگری بگوید take it or leave it، معنایش فرق می‌کند: «همینه که هست؛ می‌خوای قبول کن، نمی‌خوای نکن.»
+
+</div>
+
+### 36. take with a pinch of salt (diet tips)
+- **Sentence:** Take online diet tips with a pinch of salt, especially if they promise quick results.
+- **Tap:** pinch
+- **Expression:** take (something) with a pinch of salt (idiom)
+- **Meaning here:** a warning: look at diet tips you find online with some doubt, and don't fully trust them. Merriam-Webster: "a skeptical attitude"; Cambridge: "to not completely believe something … because you think it is unlikely to be true".
+- **Why it's tricky:** same idiom as sentences 28 and 32, but the tapped word is "pinch", and the food context makes a literal "salt" reading tempting.
+
+<div dir="rtl">
+
+**فارسی:** «با کمی شک و تردید نگاه کن» و «دربست قبول نکن»؛ یعنی ممکن است درست باشد، ممکن است نه، پس با احتیاط بپذیر. «یک ذره (pinch)» یعنی کمی شک، نه رد کامل. در این جمله: «توصیه‌های رژیمیِ اینترنتی رو با شک و تردید نگاه کن و دربست قبول نکن، مخصوصاً اگه قول نتیجه‌ی سریع می‌دن.» با اینکه جمله درباره‌ی رژیم غذایی است، این اصطلاح ربطی به نمکِ غذا ندارد.
+
+</div>
+
+### 37. have a screw loose
+- **Sentence:** He swims in the sea in January. He must have a screw loose!
+- **Tap:** screw
+- **Expression:** have a screw loose (informal idiom)
+- **Meaning here:** he must be a bit crazy; said jokingly about strange behaviour.
+- **Why it's tricky:** the literal meaning is about a machine; the tone is a joke, not a serious claim about mental illness.
+
+<div dir="rtl">
+
+**فارسی:** «یه تخته‌ش کمه»، «عقلش پاره‌سنگ برمی‌داره» یا «خُل‌وضعه»؛ به شوخی می‌گوید طرف کمی عقلش را از دست داده. در این جمله: «وسط زمستون می‌ره تو دریا شنا! حتماً یه تخته‌ش کمه!» لحنش شوخی است، نه توهین جدی.
+
+</div>
+
+### 38. someone's heart sinks
+- **Sentence:** Her heart sank as she realised she'd left her phone on the train.
+- **Tap:** sank
+- **Expression:** someone's heart sinks (idiom)
+- **Meaning here:** at the moment she realised, she suddenly felt shock and dismay.
+- **Why it's tricky:** "sink" usually means go under water; the feeling is sudden, at the moment of realising.
+
+<div dir="rtl">
+
+**فارسی:** «دلش هُرّی ریخت» یا «وا رفت»؛ یعنی ناگهان، همان لحظه‌ای که چیزی را فهمید، نگران یا ناامید شد. در این جمله: «تا فهمید گوشی‌اش را توی قطار جا گذاشته، دلش هُرّی ریخت.» «دلش هری ریخت» بیشتر ترسِ ناگهانی است و «وا رفت» بیشتر ناامیدی؛ heart sank هر دو را دارد، و اینجا، با گوشیِ جامانده، «دلش هری ریخت» به جمله نزدیک‌تر است.
+
+</div>
+
+### 39. as pleased as Punch
+- **Sentence:** He passed his driving test first time, and he's as pleased as Punch.
+- **Tap:** Punch
+- **Expression:** (as) pleased as Punch (British idiom)
+- **Meaning here:** extremely happy and proud of himself.
+- **Why it's tricky:** "Punch" is not a hit or a drink; it's Mr Punch, the always-grinning puppet of the old "Punch and Judy" shows.
+
+<div dir="rtl">
+
+**فارسی:** «حسابی کیفش کوک است» و «به خودش می‌بالد»؛ یعنی خیلی خوشحال و از خودش راضی است. در این جمله: «امتحان رانندگی‌اش را دفعه‌ی اول قبول شد و حسابی کیفش کوک است.» Punch عروسکِ نمایش خیمه‌شب‌بازی قدیمی انگلیسی است که همیشه لبخندی پهن و راضی به لب دارد.
+
+</div>
+
+### 40. down in the dumps
+- **Sentence:** Rainy Mondays always leave me feeling down in the dumps.
+- **Tap:** dumps
+- **Expression:** (feel) down in the dumps (informal idiom)
+- **Meaning here:** sad and low in spirits, in a mild way.
+- **Why it's tricky:** "dump" usually means a rubbish tip; the feeling is light and passing, not real depression.
+
+<div dir="rtl">
+
+**فارسی:** «دمغ» یا «پکر»؛ یعنی دل‌ودماغ نداشتن و کمی غمگین بودن. در این جمله: «دوشنبه‌های بارونی همیشه پکرم می‌کنه.» حالتی سبک و گذراست، نه «افسردگی» به معنای جدی.
+
+</div>
+
+### 41. drive off
+- **Sentence:** The thief jumped into a van and drove off at top speed.
+- **Tap:** drove
+- **Expression:** drive off (phrasal verb)
+- **Meaning here:** left the place in a vehicle; here, escaped.
+- **Why it's tricky:** "drive someone off" means "chase someone away"; a different meaning.
+
+<div dir="rtl">
+
+**فارسی:** «سوار شد و رفت» یا «گازش را گرفت و رفت»؛ یعنی با ماشین از آنجا دور شد. در این جمله: «دزد پرید توی یه ون و با تمام سرعت گازش رو گرفت و رفت.» drive someone off معنای دیگری دارد: «کسی را فراری دادن یا دور کردن».
+
+</div>
+
+### 42. in blissful ignorance
+- **Sentence:** I carried on chatting in blissful ignorance, with spinach stuck in my teeth.
+- **Tap:** blissful
+- **Expression:** in blissful ignorance (fixed phrase)
+- **Meaning here:** happily unaware of something embarrassing that everyone else could see; said as a joke against oneself.
+- **Why it's tricky:** "ignorance" sounds like an insult, but here it only means "not knowing".
+
+<div dir="rtl">
+
+**فارسی:** «بی‌خبر از همه‌جا»؛ یعنی خوش و راحت، بی‌آنکه بداند همه چه چیز خجالت‌آوری را می‌بینند. لحنش شوخی با خود است. در این جمله: «بی‌خبر از همه‌جا، با خیال راحت گپ می‌زدم و اسفناج لای دندان‌هایم گیر کرده بود.» ignorance اینجا یعنی «بی‌خبری»، نه «نادانی» یا «جهل».
+
+</div>
+
+### 43. theme tune
+- **Sentence:** As soon as the theme tune started, the whole family sat down in front of the TV.
+- **Tap:** theme
+- **Expression:** theme tune (compound noun; American: theme song)
+- **Meaning here:** the familiar music played at the start of a TV programme.
+- **Why it's tricky:** "theme" usually means "topic"; together the two words are one fixed noun.
+
+<div dir="rtl">
+
+**فارسی:** «آهنگ تیتراژ»؛ همان موسیقی آشنایی که اول یک برنامه‌ی تلویزیونی پخش می‌شود. در این جمله: «همین که آهنگ تیتراژ شروع شد، همه‌ی خانواده جلوی تلویزیون نشستند.» یعنی برنامه‌ای بود که همه منتظرش بودند.
+
+</div>
+
+### 44. the odd one out
+- **Sentence:** At the party, I felt like the odd one out – everyone else knew each other.
+- **Tap:** odd
+- **Expression:** the odd one out (idiom)
+- **Meaning here:** the only person who is different from the others and doesn't belong; here, the only stranger.
+- **Why it's tricky:** "odd" usually means "strange" or "not even"; in quizzes, "the odd one out" is the item that doesn't belong.
+
+<div dir="rtl">
+
+**فارسی:** «وصله‌ی ناجور»، «غریبه» یا «تک‌افتاده»؛ یعنی تنها کسی که با بقیه جور نیست و جزو جمعشان نیست. در این جمله: «توی مهمونی حس می‌کردم وصله‌ی ناجورم؛ بقیه همه همدیگه رو می‌شناختن.» در تست‌ها، which is the odd one out? یعنی «کدام با بقیه جور نیست؟».
+
+</div>
+
+### 45. the personal touch
+- **Sentence:** Online shopping is cheap, but it has no personal touch.
+- **Tap:** touch
+- **Expression:** the personal touch (fixed phrase)
+- **Meaning here:** the warm, human attention you get from a real person, such as a shop assistant who knows you.
+- **Why it's tricky:** "touch" is not physical; "a personal touch" can also mean an individual detail you add, for example to a gift.
+
+<div dir="rtl">
+
+**فارسی:** «توجه و صمیمیت در برخورد»، «رنگ‌وبوی شخصی» یا «حس‌وحال انسانی»؛ یعنی توجه و گرمایی که از یک آدم واقعی می‌گیری، یا ردّی از سلیقه و شخصیت کسی که کار را انجام داده. در این جمله: «خرید اینترنتی ارزونه، ولی اون توجه و صمیمیتِ خرید از یه آدم واقعی رو نداره.» وقتی کسی چیزی از خودش به کاری اضافه می‌کند، مثلاً به یک هدیه، «رنگ‌وبوی شخصی» بهتر جا می‌افتد.
+
+</div>
+
+### 46. oblivious
+- **Sentence:** He seemed completely oblivious to the noise his dog was making.
+- **Tap:** oblivious
+- **Expression:** oblivious (to/of something) (adjective)
+- **Meaning here:** not at all aware of what is happening around him (here, his dog's noise), especially when he would be expected to notice it; so it carries a mild criticism.
+- **Why it's tricky:** easily confused with "obvious", which sounds similar.
+
+<div dir="rtl">
+
+**فارسی:** «اصلاً متوجه نبود» یا «انگار نه انگار»؛ یعنی کسی اصلاً متوجه اتفاقی در اطرافش، واکنش دیگران یا وضعیت موجود نیست، به‌خصوص وقتی انتظار می‌رود متوجه آن بشود. برای همین کمی انتقاد در آن هست. در این جمله: «انگار نه انگار که سگش داشت این‌همه سروصدا می‌کرد.» با obvious (یعنی «واضح») اشتباه نشود.
+
+</div>
+
+### 47. clear the air
+- **Sentence:** A frank chat over coffee helped to clear the air.
+- **Tap:** air
+- **Expression:** clear the air (idiom)
+- **Meaning here:** remove tension or bad feeling between people by talking openly.
+- **Why it's tricky:** the literal meaning is making a room's air fresh.
+
+<div dir="rtl">
+
+**فارسی:** «کدورت‌ها را برطرف کرد» یا «دل‌ها را صاف کرد»؛ یعنی با حرف زدنِ رک، دلخوری یا تنش بین آدم‌ها را از بین برد. در این جمله: «یه گپ رک و رو‌راست سر یه فنجون قهوه، دلخوری‌ها رو از بین برد.» ربطی به هوای اتاق ندارد.
+
+</div>
+
+### 48. as a matter of fact
+- **Sentence:** You think nobody reads the newsletter? As a matter of fact, it has over two thousand readers.
+- **Tap:** matter
+- **Expression:** as a matter of fact (fixed phrase)
+- **Meaning here:** used to correct what someone believes with a surprising fact: "actually, the truth is…".
+- **Why it's tricky:** "matter" usually means "subject" or "problem"; the phrase signals a contradiction.
+
+<div dir="rtl">
+
+**فارسی:** «اتفاقاً» یا «در واقع»؛ وقتی آدم تصور کسی را رد می‌کند و یک واقعیت غیرمنتظره می‌گوید. در این جمله: «فکر می‌کنی کسی خبرنامه رو نمی‌خونه؟ اتفاقاً بیشتر از دو هزار تا خواننده داره.» «اتفاقاً» اینجا یعنی «برعکسِ تصور تو»، نه «به‌طور تصادفی».
+
+</div>
+
+### 49. be held up
+- **Sentence:** The manager was held up at the airport, so the meeting started late.
+- **Tap:** held
+- **Expression:** be/get held up (phrasal verb)
+- **Meaning here:** was delayed and couldn't arrive on time.
+- **Why it's tricky:** "hold up" also means "rob with a gun" (a hold-up) or "support"; at an airport, robbery is a plausible wrong reading.
+
+<div dir="rtl">
+
+**فارسی:** «معطل شد» یا «گیر کرد»؛ یعنی چیزی جلویش را گرفت و نتوانست سر وقت برسد. در این جمله: «مدیر توی فرودگاه معطل شد، برای همین جلسه دیر شروع شد.» hold up معنای «دزدی مسلحانه» هم دارد، که اینجا منظور نیست.
+
+</div>
+
+### 50. as things stand
+- **Sentence:** As things stand, I won't be able to come, but I'll let you know if anything changes.
+- **Tap:** stand
+- **Expression:** as things stand (fixed phrase)
+- **Meaning here:** in the present situation, which may still change.
+- **Why it's tricky:** "stand" usually means stand on your feet; the phrase hints that things could change.
+
+<div dir="rtl">
+
+**فارسی:** «فعلاً که این‌طوره» یا «با وضع فعلی»؛ یعنی بر اساس شرایطِ الان، که ممکن است عوض شود. در این جمله: «با این وضعی که الان هست، نمی‌تونم بیام؛ ولی اگه چیزی عوض شد خبرت می‌کنم.»
+
+</div>
+
+### 51. be flat out
+- **Sentence:** I've been flat out all week, so I'm staying in tonight.
+- **Tap:** flat
+- **Expression:** be flat out (British, informal)
+- **Meaning here:** extremely busy, working as hard as possible without a break.
+- **Why it's tricky:** "flat out" also means "at top speed" and, in American English, "completely, directly" ("he flat out refused").
+
+<div dir="rtl">
+
+**فارسی:** «سرم خیلی شلوغ بوده» یا خودمانی‌تر «یه‌سره سگ‌دو زدم»؛ یعنی بی‌وقفه و با تمام توان کار کرده‌ام. در این جمله: «کل هفته سرم حسابی شلوغ بوده، برای همین امشب خونه می‌مونم.» flat out جای دیگر می‌تواند یعنی «با حداکثر سرعت» یا «رک و صاف» (he flat out refused: «صاف گفت نه»).
+
+</div>
+
+### 52. jam-packed
+- **Sentence:** The square was jam-packed with fans waiting for the fireworks.
+- **Tap:** jam
+- **Expression:** jam-packed (informal adjective)
+- **Meaning here:** completely full, extremely crowded.
+- **Why it's tricky:** "jam" alone means fruit jam or a traffic jam.
+
+<div dir="rtl">
+
+**فارسی:** «جای سوزن انداختن نبود» یا «غلغله بود»؛ یعنی پرِ پر از آدم. در این جمله: «میدان پر از طرفدارهایی بود که منتظر آتش‌بازی بودند؛ جای سوزن انداختن نبود.» jam اینجا ربطی به «مربا» ندارد.
+
+</div>
+
+### 53. chuffed to bits
+- **Sentence:** Grandad was chuffed to bits to see the whole family together.
+- **Tap:** chuffed
+- **Expression:** chuffed to bits (British, informal)
+- **Meaning here:** very pleased and happy.
+- **Why it's tricky:** very British; "to bits" sounds like "broken into pieces" but here just means "very".
+
+<div dir="rtl">
+
+**فارسی:** «گل از گلش شکفت» یا «کلی ذوق کرد»؛ یعنی خیلی خوشحال و راضی شد. در این جمله: «پدربزرگ از دیدن همه‌ی خانواده دور هم، گل از گلش شکفت.» to bits اینجا یعنی «خیلی»، نه «تکه‌تکه».
+
+</div>
+
+### 54. be over the moon
+- **Sentence:** Mum was over the moon when I told her I'd got the job.
+- **Tap:** moon
+- **Expression:** be over the moon (informal idiom)
+- **Meaning here:** extremely happy, delighted.
+- **Why it's tricky:** the literal meaning is about the moon. Compare sentences 39 and 53: three idioms for "very happy" with different shades (proud of yourself, warmly pleased, overjoyed); the Persian should fit each one.
+
+<div dir="rtl">
+
+**فارسی:** «از خوشحالی بال درآورد» یا «سر از پا نمی‌شناخت»؛ یعنی فوق‌العاده خوشحال شد. در این جمله: «وقتی به مامان گفتم کار رو گرفتم، از خوشحالی بال درآورد.»
 
 </div>
