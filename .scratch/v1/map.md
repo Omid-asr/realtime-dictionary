@@ -46,6 +46,7 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - [Install the Windows test readers](issues/07-install-test-readers.md): all four readers are ready (Thorium 3.5.1 and the Kindle app installed); one public-domain book as PDF and EPUB in `test-books/`, plus a Kindle book; Win+V clipboard history is on; the new Kindle app is built on WebView2, so UIA is worth testing there too.
 - [Check the phone: selection menu, Share and pointing](issues/09-check-phone-selection-menu.md): One UI 9 / Android 17; Chrome gives its text to accessibility, while Kindle and ReadEra hide it but allow screenshots, and OCR found their text, so OCR is the route for both; Kindle's Share lists only Chrome, Gemini and Bluetooth (a weak backup) but carries title, author and a book link; ReadEra's "Look up by" list can include our app; Active Source stands on the phone.
 - [Meaning quality test](issues/10-meaning-quality-test.md): **Sonnet 5.5, effort low** wins (Persian, rated blind: 42/54 native, 2 wrong; Opus 44/54 at twice the cost; Haiku 29/54); first words in ~0.7 s; ~$5 a month; the draft prompt is in the prototype folder; **no dictionary data in part 1** (the user dropped the dictionary A/B).
+- [Explanation contract](issues/11-explanation-contract.md): a minimal first view (British IPA, the Expression and its kind, the sentence, the meaning, 1–3 Persian equivalents without register notes, the sentence in Persian). One Example plus Details (difference, warning, second reading) only on click, from a second call. One language setting, Persian. "Not this meaning?" gives the next Sense and marks the first rejected. About $3 a month. Must be re-tested ([ADR 0001](../../docs/adr/0001-minimal-explanation.md)).
 
 ## Not yet specified
 
@@ -53,7 +54,7 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - Where the Meaning Engine runs during part 1 (on the PC), how the browser extension reaches it, and how repeated lookups are cached.
 - If the Kindle app on Windows blocks screen capture or OCR is too rough: whether Kindle on PC drops out, or Kindle for Web is good enough. Clears after the Windows capture test.
 - The phone's form of the side panel (a panel at the right edge doesn't fit a phone screen) and how the Expression is highlighted there. Details belong to part 3; the shape should be known before the part 1 spec only if it changes what the Meaning Engine or the Notebook store.
-- Settings: choosing the Explanation Language, turning the dictionary off on some sites, the keyboard shortcut.
+- Settings and where the app lives. The user wants the app to start once and run in the background, in the system tray, with nothing on screen while reading. Clicking the tray icon opens the app's own window, where the settings are: the Explanation Language (one setting, Persian by default), the trigger (for example Ctrl+click or a plain click), and turning the dictionary off on some sites. Still open: how this fits part 1, where a browser extension does the work in Chrome and Edge, and whether the Notebook also opens from the tray.
 - What happens with non-English text, very long selections, or a whole sentence selected.
 
 ## Out of scope

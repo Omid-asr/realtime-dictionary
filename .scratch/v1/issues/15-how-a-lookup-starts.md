@@ -18,3 +18,7 @@ Build a throwaway test web page with real text (sentences from `notes/hard-sente
 Check each trigger for: no accidental popups while reading, scrolling, selecting or typing; no clash with the readers' own shortcuts or with Ctrl+C; one hand; and how it closes again. The popup on Windows can't receive keys (see [research/windows-capture.md](../research/windows-capture.md)), so a key-based trigger may also be the way to close it. Prior art: [research/prior-art.md](../research/prior-art.md) ("explicit triggers win over hover", and don't use Shift).
 
 The trigger on the phone is decided separately, once "Android: point at a word without selecting" is resolved.
+
+## Comments
+
+**2026-12-04, the user's wish (raised during "Explanation contract"):** while reading, nothing of the app is on screen. The app starts once and runs in the background, in the system tray. A Lookup starts with a mouse action the user picks in the app's settings, for example **Ctrl+click** or a **plain click**. Test both. A plain click is also how a reader places the cursor, follows a link or starts a selection, so check it carefully for accidental Lookups.
