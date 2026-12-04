@@ -19,3 +19,12 @@ How does the Notebook save and group lookups?
 Hard to change once data exists: likely an ADR.
 
 Phone facts that bear on the Reading Source: [Check the phone: selection menu, Share and pointing](09-check-phone-selection-menu.md). On the phone, Kindle and ReadEra are read by OCR, which brings no title. Kindle's Share text carries the full title, the author and a short Amazon link to the exact book.
+
+## Comments
+
+**2026-12-04, from [Quality bar](12-quality-bar.md):** each saved Lookup also needs:
+- a **Flag** («جواب خوب نبود») the user can set while reviewing, with an optional short note;
+- the **rejected** mark from «معنی دیگری؟» (already in the Explanation contract);
+- its **cost** and its **time to answer**, so the app's window can show the month's totals.
+
+Flagged and rejected Lookups are later copied into the Test Set, so they must be easy to find and export.

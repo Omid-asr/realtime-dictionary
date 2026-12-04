@@ -35,3 +35,11 @@ _Avoid_: extras, notes
 **Notebook**:
 The collection of all saved Lookups, kept for later review. There is one Notebook across all of the reader's devices.
 _Avoid_: history, word list, vocabulary list
+
+**Flag**:
+The reader's mark on a saved Lookup saying its Explanation was poor even though the Sense was right (for example, Persian that isn't natural), with an optional short note. It is different from rejecting an answer with "Not this meaning?", which asks for another Sense.
+_Avoid_: report, thumbs down
+
+**Test Set**:
+The sentences, each with an Explanation the reader has approved, that the Meaning Engine is checked against when something changes. It grows from Flagged and rejected Lookups.
+_Avoid_: benchmark, eval, test sentences (for the whole set)
