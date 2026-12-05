@@ -38,6 +38,29 @@ export const TURNED_DOWN_MORE = [
 ];
 
 /**
+ * The reply the tray app streams to Another meaning for that Lookup: the next most
+ * likely reading, "down" by itself. The Lookup keeps its id.
+ */
+export const DOWN_ALONE = [
+  { type: 'start', repeat: false },
+  { type: 'line', label: 'EXPRESSION', text: 'down — down' },
+  { type: 'line', label: 'HIGHLIGHT', text: 'down', spans: [[43, 4]] },
+  { type: 'line', label: 'PRONUNCIATION', text: '/daʊn/' },
+  { type: 'line', label: 'KIND', text: 'word', shown: 'کلمه' },
+  { type: 'line', label: 'MEANING', text: 'به سمتِ' },
+  { type: 'line', label: 'MEANING', text: ' پایین.' },
+  { type: 'line', label: 'EQUIVALENTS', text: '«پایین»' },
+  { type: 'end', saved: true, lookupId: TURNED_DOWN_ID },
+];
+
+/** The reply the tray app streams to Another meaning when the sentence allows no other reading. */
+export const NO_OTHER_READING = [
+  { type: 'start', repeat: false },
+  { type: 'line', label: 'NO OTHER READING', text: 'در این جمله فقط همین معنی ممکن است.' },
+  { type: 'end', saved: true, lookupId: TURNED_DOWN_ID },
+];
+
+/**
  * A reply to play back: its events, the one before which it waits to be released, and
  * whether the connection breaks after the last one in place of a proper end.
  * @typedef {{ events: object[], holdBefore: number, released: Promise<void>, breaksOff?: boolean }} Script
@@ -63,8 +86,8 @@ function held(events, holdBefore) {
 
 /**
  * A small stand-in for the tray app. It answers the health check with the app's name,
- * records what the extension sends, and plays back a scripted reply to Explain and to
- * More. The replies are as the tray app sends them: a saved Lookup ends with its id.
+ * records what the extension sends, and plays back a scripted reply to Explain, to More
+ * and to Another meaning. The replies are as the tray app sends them: a saved Lookup ends with its id.
  *
  * @param {{ port?: number }} [options]
  */
@@ -73,12 +96,15 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
   const explains = [];
   /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */
   const mores = [];
+  /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */
+  const anothers = [];
   /** @type {http.IncomingHttpHeaders[]} */
   const healthChecks = [];
   /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */
   const timings = [];
   let explainScript = whole(TURNED_DOWN);
   let moreScript = whole(TURNED_DOWN_MORE);
+  let anotherScript = whole(DOWN_ALONE);
 
   /** Reads the request, notes it, and plays the script back as the reply. */
   const play = async (
@@ -107,6 +133,7 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
     }
     if (request.method === 'POST' && request.url === '/explain') return play(request, response, explains, explainScript);
     if (request.method === 'POST' && request.url === '/more') return play(request, response, mores, moreScript);
+    if (request.method === 'POST' && request.url === '/another-meaning') return play(request, response, anothers, anotherScript);
     if (request.method === 'POST' && request.url === '/timing') {
       let text = '';
       for await (const chunk of request) text += chunk;
@@ -127,6 +154,8 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
     explains,
     /** Every More the extension sent, in order. */
     mores,
+    /** Every Another meaning the extension sent, in order. */
+    anothers,
     healthChecks,
     /** Every timing report the extension sent, in order. */
     timings,
@@ -158,6 +187,16 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
     replyMoreAndHold(/** @type {object[]} */ events, /** @type {number} */ holdBefore) {
       const [script, release] = held(events, holdBefore);
       moreScript = script;
+      return release;
+    },
+    /** Sets the reply to the next Another meaning. */
+    replyAnother(/** @type {object[]} */ events) {
+      anotherScript = whole(events);
+    },
+    /** Sets the reply to the next Another meaning, held back like `replyAndHold`. */
+    replyAnotherAndHold(/** @type {object[]} */ events, /** @type {number} */ holdBefore) {
+      const [script, release] = held(events, holdBefore);
+      anotherScript = script;
       return release;
     },
     async close() {

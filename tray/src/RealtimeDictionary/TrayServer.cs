@@ -139,20 +139,8 @@ public sealed class TrayServer : IAsyncDisposable
             await StreamAsync(context, lookups.ExplainAsync(request, context.RequestAborted));
         });
 
-        app.MapPost("/more", async (HttpContext context) =>
-        {
-            if (await ReadAsync<MoreRequest>(context) is not { LookupId: { } lookupId })
-            {
-                context.Response.StatusCode = StatusCodes.Status400BadRequest;
-                return;
-            }
-            if (lookups.MoreAsync(lookupId, context.RequestAborted) is not { } reply)
-            {
-                context.Response.StatusCode = StatusCodes.Status404NotFound;
-                return;
-            }
-            await StreamAsync(context, reply);
-        });
+        app.MapPost("/more", context => AnswerForSavedLookupAsync(context, lookups.MoreAsync));
+        app.MapPost("/another-meaning", context => AnswerForSavedLookupAsync(context, lookups.AnotherMeaningAsync));
 
         app.MapPost("/timing", async (HttpContext context) =>
         {
@@ -163,6 +151,26 @@ public sealed class TrayServer : IAsyncDisposable
         });
 
         return app;
+    }
+
+    /// <summary>
+    /// Answers a request about one saved Lookup: 400 when it names no Lookup, 404 when no
+    /// such Lookup is saved, and otherwise the reply as it is written.
+    /// </summary>
+    private static async Task AnswerForSavedLookupAsync(
+        HttpContext context, Func<Guid, CancellationToken, IAsyncEnumerable<ExplainEvent>?> answer)
+    {
+        if (await ReadAsync<SavedLookupRequest>(context) is not { LookupId: { } lookupId })
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+        if (answer(lookupId, context.RequestAborted) is not { } reply)
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        await StreamAsync(context, reply);
     }
 
     /// <summary>Sends a reply as it is written: one event per line, the moment it exists.</summary>

@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 namespace RealtimeDictionary.MeaningEngine;
 
 /// <summary>
-/// One event of the reply to Explain or to More, sent to the extension as one line of
-/// JSON. A reply is a start event, the answer's labelled lines as they arrive, then an
+/// One event of the reply to Explain, to More or to Another meaning, sent to the
+/// extension as one line of JSON. A reply is a start event, the answer's labelled lines as they arrive, then an
 /// end event; or a notice saying why no answer came. A restart event between the lines
 /// says that the lines before it are void.
 /// </summary>
@@ -40,7 +40,10 @@ public sealed record ExplainEvent
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Shown { get; init; }
 
-    /// <summary>On end: whether the Lookup, or the More asked for, is saved in the Notebook.</summary>
+    /// <summary>
+    /// On end: whether the Notebook has what the reply was about: the Lookup, the More
+    /// asked for, or the Lookup that another meaning was asked of.
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Saved { get; init; }
 

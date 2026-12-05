@@ -82,6 +82,10 @@ public sealed class TrayUnderTest : IAsyncDisposable
     public IAsyncEnumerable<JsonElement> MoreAsync(string lookupId, CancellationToken cancel = default) =>
         StreamAsync("/more", new { lookupId }, cancel);
 
+    /// <summary>Sends Another meaning for a saved Lookup and returns the reply's events as they arrive.</summary>
+    public IAsyncEnumerable<JsonElement> AnotherMeaningAsync(string lookupId, CancellationToken cancel = default) =>
+        StreamAsync("/another-meaning", new { lookupId }, cancel);
+
     private async IAsyncEnumerable<JsonElement> StreamAsync(
         string path, object request, [EnumeratorCancellation] CancellationToken cancel)
     {

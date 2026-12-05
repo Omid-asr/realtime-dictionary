@@ -39,6 +39,11 @@ public sealed record SavedLookup(
 public sealed record LookupForMore(
     Guid LookupId, Guid AnswerId, string SentText, string ExplanationLanguage, Explanation Explanation, LabelledAnswer? More);
 
+/// <summary>What Another meaning needs of a saved Lookup.</summary>
+/// <param name="Key">The sentence and the pointed word, as they were when the Lookup was saved.</param>
+/// <param name="Answers">Every answer the Lookup has got, the first one first, rejected or not.</param>
+public sealed record LookupForAnotherMeaning(Guid LookupId, LookupKey Key, string SentText, IReadOnlyList<Explanation> Answers);
+
 /// <summary>
 /// The Notebook: one SQLite file in the app's data folder, opened only by the tray app.
 /// It holds the saved Lookups with their answers and any More, the Reading Sources, the
@@ -183,11 +188,14 @@ public sealed class Notebook : IDisposable
         PRAGMA user_version = 2;
         """;
 
-    /// <summary>The id of the answer of Lookup "l" that is shown: the last one not rejected.</summary>
+    /// <summary>
+    /// The id of the answer of Lookup "l" that is shown: the last one not rejected. When
+    /// the reader rejected every one and no other came, the last one is still shown.
+    /// </summary>
     private const string AnswerOnShow = """
         (SELECT shown.id FROM answer shown
-          WHERE shown.lookup_id = l.id AND shown.rejected = 0 AND shown.deleted = 0
-          ORDER BY shown.position DESC LIMIT 1)
+          WHERE shown.lookup_id = l.id AND shown.deleted = 0
+          ORDER BY shown.rejected, shown.position DESC LIMIT 1)
         """;
 
     /// <summary>The lines of the More saved for answer "a", or null.</summary>
@@ -251,7 +259,8 @@ public sealed class Notebook : IDisposable
     /// <summary>
     /// The saved Lookup this would repeat, with the answer to show: a Lookup of the same
     /// sentence in the same Explanation Language, not deleted, where the pointed word is
-    /// one of its HIGHLIGHT words or was answered with it before. Null when there is none.
+    /// one of its HIGHLIGHT words or was answered with the answer it shows now. Null when
+    /// there is none.
     /// </summary>
     public SavedLookup? FindSaved(LookupKey key)
     {
@@ -260,13 +269,14 @@ public sealed class Notebook : IDisposable
             using var command = Command($"""
                 SELECT l.id, l.highlight_spans, a.lines, {SavedMore},
                        EXISTS (SELECT 1 FROM repeat r
-                                WHERE r.lookup_id = l.id AND r.pointed_word_start = $start AND r.deleted = 0)
+                                WHERE r.lookup_id = l.id AND r.pointed_word_start = $start AND r.deleted = 0
+                                  AND r.created_at >= a.created_at)   -- not a repeat of an answer rejected since
                   FROM lookup l JOIN answer a ON a.id = {AnswerOnShow}
                  WHERE l.sentence_key = $sentence AND l.explanation_language = $language AND l.deleted = 0
                  ORDER BY l.created_at DESC, l.rowid DESC
                 """, ("$sentence", key.SentenceKey), ("$language", key.ExplanationLanguage), ("$start", key.WordStart));
             using var rows = command.ExecuteReader();
-            while (rows.Read())   // a Lookup whose every answer was rejected is not among them
+            while (rows.Read())
             {
                 var pointedBefore = rows.GetBoolean(4);
                 var spans = SentenceText.SpansFromText(rows.GetString(1));
@@ -293,6 +303,35 @@ public sealed class Notebook : IDisposable
                 ? new(lookupId, Guid.Parse(rows.GetString(0)), rows.GetString(1), rows.GetString(2),
                     ExplanationFrom(rows.GetString(3)), MoreFrom(rows, 4))
                 : null;
+        }
+    }
+
+    /// <summary>What Another meaning needs of this Lookup. Null when it isn't saved.</summary>
+    public LookupForAnotherMeaning? FindForAnotherMeaning(Guid lookupId)
+    {
+        lock (_oneAtATime)
+        {
+            LookupKey key;
+            string sentText;
+            using (var command = Command("""
+                SELECT sentence_key, explanation_language, pointed_word_start, pointed_word, sent_text
+                  FROM lookup WHERE id = $id AND deleted = 0
+                """, ("$id", Text(lookupId))))
+            {
+                using var rows = command.ExecuteReader();
+                if (!rows.Read()) return null;
+                key = new(rows.GetString(0), rows.GetString(1), rows.GetInt32(2), rows.GetString(3).Length);
+                sentText = rows.GetString(4);
+            }
+
+            var answers = new List<Explanation>();
+            using (var command = Command(
+                "SELECT lines FROM answer WHERE lookup_id = $id AND deleted = 0 ORDER BY position", ("$id", Text(lookupId))))
+            {
+                using var rows = command.ExecuteReader();
+                while (rows.Read()) answers.Add(ExplanationFrom(rows.GetString(0)));
+            }
+            return new(lookupId, key, sentText, answers);
         }
     }
 
@@ -332,6 +371,48 @@ public sealed class Notebook : IDisposable
             AddModelCall(call, id);
             all.Commit();
             return id.Value;
+        }
+    }
+
+    /// <summary>
+    /// Marks the answer a Lookup shows as rejected: the reader clicked "Not this meaning?".
+    /// The answer is kept, so bad answers can be reviewed. A Lookup never has two answers
+    /// that are not rejected: another one is saved only after this.
+    /// </summary>
+    public void RejectAnswerOnShow(Guid lookupId)
+    {
+        lock (_oneAtATime)
+        {
+            Run("""
+                UPDATE answer SET rejected = 1, changed_at = $now
+                 WHERE lookup_id = $lookup AND rejected = 0 AND deleted = 0
+                """, ("$lookup", Text(lookupId)), ("$now", Now()));
+        }
+    }
+
+    /// <summary>
+    /// Saves the answer that takes the place of a Lookup's rejected ones, with the model
+    /// call that paid for it. From now on it is the answer the Lookup shows, and the Lookup
+    /// names its Expression and where that is in the sentence.
+    /// </summary>
+    /// <param name="key">The Lookup's sentence and pointed word.</param>
+    public void SaveAnotherAnswer(Guid lookupId, LookupKey key, Explanation explanation, ModelCall call)
+    {
+        lock (_oneAtATime)
+        {
+            using var all = _file.BeginTransaction();
+            var spans = SentenceText.HighlightSpans(key.SentenceKey, explanation.Highlight, key.WordStart, key.WordLength);
+            Run("""
+                UPDATE lookup SET expression = $expression, dictionary_form = $form, highlight = $highlight,
+                                  highlight_spans = $spans, changed_at = $now
+                 WHERE id = $id
+                """,
+                ("$id", Text(lookupId)), ("$now", Now()),
+                ("$expression", explanation.Expression), ("$form", explanation.DictionaryForm),
+                ("$highlight", explanation.Highlight), ("$spans", SentenceText.SpansAsText(spans)));
+            AddAnswerRow(lookupId, explanation, call);
+            AddModelCall(call, lookupId);
+            all.Commit();
         }
     }
 
@@ -426,15 +507,20 @@ public sealed class Notebook : IDisposable
             ("$expression", explanation.Expression), ("$form", explanation.DictionaryForm),
             ("$highlight", explanation.Highlight), ("$spans", SentenceText.SpansAsText(spans)),
             ("$sentence", lookup.Sentence), ("$sentenceKey", lookup.Key.SentenceKey), ("$sentText", lookup.SentText));
-        Run("""
-            INSERT INTO answer (id, created_at, changed_at, device_id, lookup_id, position, lines, prompt_version, model, effort)
-            VALUES ($id, $now, $now, $device, $lookup, 1, $lines, $prompt, $model, $effort)
-            """,
-            ("$id", NewId()), ("$now", Now()), ("$device", _device), ("$lookup", Text(id)),
-            ("$lines", explanation.AsText()), ("$prompt", MeaningEngineSetup.PromptVersion),
-            ("$model", call.Model), ("$effort", call.Effort));
+        AddAnswerRow(id, explanation, call);
         return id;
     }
+
+    /// <summary>Adds an answer after those the Lookup already has.</summary>
+    private void AddAnswerRow(Guid lookupId, Explanation explanation, ModelCall call) => Run("""
+        INSERT INTO answer (id, created_at, changed_at, device_id, lookup_id, position, lines, prompt_version, model, effort)
+        VALUES ($id, $now, $now, $device, $lookup,
+                (SELECT COALESCE(MAX(position), 0) + 1 FROM answer WHERE lookup_id = $lookup),
+                $lines, $prompt, $model, $effort)
+        """,
+        ("$id", NewId()), ("$now", Now()), ("$device", _device), ("$lookup", Text(lookupId)),
+        ("$lines", explanation.AsText()), ("$prompt", MeaningEngineSetup.PromptVersion),
+        ("$model", call.Model), ("$effort", call.Effort));
 
     /// <summary>The id of the page's Reading Source, made now when this is the first Lookup on the page.</summary>
     private string ReadingSourceFor(NewLookup lookup)

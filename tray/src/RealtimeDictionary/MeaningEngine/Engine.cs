@@ -27,13 +27,21 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
     /// The reader's turn for More: what Explain was sent for this Lookup, the Explanation
     /// it got, and the one-line reminder More was tested with.
     /// </summary>
-    private static string MoreTextFor(string explainSentText, string explanationLanguage, LabelledAnswer explanation)
-    {
-        var asked = explainSentText.StartsWith(ExplainOperation, StringComparison.Ordinal)
+    private static string MoreTextFor(string explainSentText, string explanationLanguage, LabelledAnswer explanation) =>
+        $"Operation: More\n{WithoutOperation(explainSentText)}\n<explanation>\n{explanation.AsText()}\n</explanation>\n{MeaningEngineSetup.MoreReminder(explanationLanguage)}";
+
+    /// <summary>
+    /// The reader's turn for Another meaning: what Explain was sent for this Lookup, and
+    /// every answer the reader has rejected for it, the first one first.
+    /// </summary>
+    private static string AnotherMeaningTextFor(string explainSentText, IEnumerable<LabelledAnswer> rejected) =>
+        $"Operation: Another meaning\n{WithoutOperation(explainSentText)}\n<rejected>\n{string.Join("\n\n", rejected.Select(answer => answer.AsText()))}\n</rejected>";
+
+    /// <summary>What Explain was sent, from its second line on: the Explanation Language and the sentence.</summary>
+    private static string WithoutOperation(string explainSentText) =>
+        explainSentText.StartsWith(ExplainOperation, StringComparison.Ordinal)
             ? explainSentText[ExplainOperation.Length..]
             : explainSentText;
-        return $"Operation: More\n{asked}\n<explanation>\n{explanation.AsText()}\n</explanation>\n{MeaningEngineSetup.MoreReminder(explanationLanguage)}";
-    }
 
     /// <summary>
     /// The Explanation's lines as they arrive, then one <see cref="AnswerEnded"/>. Cancelling
@@ -52,6 +60,18 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
         string explainSentText, string explanationLanguage, LabelledAnswer explanation, CancellationToken cancel) =>
         AskAsync("more", MoreTextFor(explainSentText, explanationLanguage, explanation), explanationLanguage,
             AnswerShape.More(explanationLanguage), cancel);
+
+    /// <summary>
+    /// The next most likely reading for a Lookup whose answers so far the reader rejected:
+    /// the lines of a new Explanation as they arrive, or the one line saying the sentence
+    /// allows no other reading; then one <see cref="AnswerEnded"/>.
+    /// </summary>
+    /// <param name="explainSentText">The text Explain was sent for this Lookup.</param>
+    /// <param name="rejected">The rejected answers, the first one first.</param>
+    public IAsyncEnumerable<EngineOutput> AnotherMeaningAsync(
+        string explainSentText, string explanationLanguage, IEnumerable<LabelledAnswer> rejected, CancellationToken cancel) =>
+        AskAsync("another-meaning", AnotherMeaningTextFor(explainSentText, rejected), explanationLanguage,
+            AnswerShape.AnotherMeaning(explanationLanguage), cancel);
 
     private async IAsyncEnumerable<EngineOutput> AskAsync(
         string operation, string readersTurn, string explanationLanguage, AnswerShape shape,

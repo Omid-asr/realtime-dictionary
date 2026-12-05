@@ -128,6 +128,9 @@ export function panelOn(page) {
     difference: panel.locator('[data-field="difference"]'),
     watchOut: panel.locator('[data-field="watch-out"]'),
     moreStatus: panel.locator('[data-field="more-status"]'),
+    /** «این معنی نیست؟» in the bottom line, and the one line that can stand under it. */
+    notThisMeaningLink: panel.locator('[data-action="not-this-meaning"]'),
+    anotherMeaningStatus: panel.locator('[data-field="another-meaning-status"]'),
     notice: panel.locator('[data-field="notice"]'),
     saved: panel.locator('[data-field="saved"]'),
     close: panel.locator('[data-action="close"]'),

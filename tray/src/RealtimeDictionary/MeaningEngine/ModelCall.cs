@@ -16,7 +16,7 @@ public sealed record ModelCall
     public const string Error = "error";
     public const string Cancelled = "cancelled";
 
-    /// <summary>What the call was for: "explain" or "more".</summary>
+    /// <summary>What the call was for: "explain", "more" or "another-meaning".</summary>
     public required string Operation { get; init; }
 
     /// <summary>The model that answered; the one that was asked when no answer began.</summary>

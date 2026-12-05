@@ -1,14 +1,26 @@
 // @ts-check
 // Starts a Lookup when the reader holds Ctrl and clicks a word, shows the answer in the
 // panel as the background script passes it on, lights up the Expression in the page, asks
-// for More when the reader clicks the link, and closes all of it again on Esc, a click
-// outside, or the panel's ✕.
+// for More or for another meaning when the reader clicks their links, and closes all of
+// it again on Esc, a click outside, or the panel's ✕.
+
+/** The label of the one line that answers Another meaning when the sentence allows no other reading. */
+const NO_OTHER_READING = 'NO OTHER READING';
 
 /**
- * The Lookup on screen, if any, with the channel its Explanation arrives on and the one
- * its More arrives on.
- * @type {{ panel: ReturnType<typeof openPanel>, port: chrome.runtime.Port | null, morePort: chrome.runtime.Port | null } | null}
+ * A Lookup on screen: its panel, the word the reader pointed at and the look of the page
+ * around it, the channel its Explanation arrives on, the channels for what the reader
+ * asked of it once it was saved, and where the page is lit up now (stretches of the
+ * reader's sentence, as [start, length]).
+ * @typedef {{
+ *   panel: ReturnType<typeof openPanel>, pointed: PointedWord, look: Look,
+ *   port: chrome.runtime.Port | null,
+ *   asked: { more: chrome.runtime.Port | null, 'another-meaning': chrome.runtime.Port | null },
+ *   lit: [number, number][],
+ * }} LookupOnScreen
  */
+
+/** The Lookup on screen, if any. @type {LookupOnScreen | null} */
 let current = null;
 
 document.addEventListener('click', (event) => {
@@ -82,8 +94,8 @@ function startLookup(pointed) {
     onRetry: () => startLookup(pointed),
     onMoved: rememberPanelPosition,
   });
-  /** @type {NonNullable<typeof current>} */
-  const lookup = { panel, port: null, morePort: null };
+  /** @type {LookupOnScreen} */
+  const lookup = { panel, pointed, look, port: null, asked: { more: null, 'another-meaning': null }, lit: [] };
   current = lookup;
 
   /** @type {chrome.runtime.Port} */
@@ -113,19 +125,16 @@ function startLookup(pointed) {
     } else if (event.type === 'line') {
       firstWordsMs ??= since();
       panel.host.dataset.firstWordsMs = String(firstWordsMs);
-      showLine(panel, event);
-      if (event.label === 'HIGHLIGHT') lightUp(spansIn(event.spans, pointed.sentence));
+      showExplanationLine(lookup, event);
     } else if (event.type === 'restart') {
       // The model wrote its answer a second time; the later one is the one that counts.
       panel.startOver();
-      clearPageHighlight();
+      lightUp(lookup, []);
     } else if (event.type === 'end') {
       answered = true;
       const firstViewMs = since();
       panel.host.dataset.allMs = String(firstViewMs);
-      if (event.saved) panel.showSaved();
-      // More is asked for by the id of the saved Lookup.
-      if (event.saved && typeof event.lookupId === 'string') panel.offerMore(() => askForMore(lookup, event.lookupId));
+      showEnd(lookup, event);
       // Only this script saw both the click and the words on screen. A repeat was no wait
       // for Claude, so it says nothing about speed.
       if (event.saved && event.lookupId && !repeat && firstWordsMs !== null) {
@@ -141,19 +150,9 @@ function startLookup(pointed) {
     if (current?.port === port && !answered) noAnswer('failed');
   });
 
-  /**
-   * Lights up the Expression's words in the page.
-   *
-   * @param {[number, number][]} spans
-   */
-  function lightUp(spans) {
-    const places = spans.map(([start, length]) => pointed.placeOf(start, length));
-    showPageHighlight(places.filter((place) => place !== null), look);
-  }
-
   /** @param {string} kind */
   function noAnswer(kind) {
-    clearPageHighlight();
+    lightUp(lookup, []);
     panel.showNotice(kind);
   }
 
@@ -172,46 +171,154 @@ function startLookup(pointed) {
 }
 
 /**
- * Asks for More of the Lookup on screen and shows it under the meaning as it arrives.
- * It goes over a channel of its own: the one the Explanation came on may be closed by
- * now, with the background script asleep.
+ * Lights up these stretches of the reader's sentence in the page, in place of what was
+ * lit up before. None of them: the page is as it was.
  *
- * @param {NonNullable<typeof current>} lookup
+ * @param {LookupOnScreen} lookup
+ * @param {[number, number][]} spans
+ */
+function lightUp(lookup, spans) {
+  lookup.lit = spans;
+  const places = spans.map(([start, length]) => lookup.pointed.placeOf(start, length));
+  showPageHighlight(places.filter((place) => place !== null), lookup.look);
+}
+
+/**
+ * Puts a line of an Explanation into the panel, and lights up the Expression in the
+ * page when the line says where it is.
+ *
+ * @param {LookupOnScreen} lookup
+ * @param {{ label: string, text: string, shown?: string, spans?: unknown }} line
+ */
+function showExplanationLine(lookup, line) {
+  showLine(lookup.panel, line);
+  if (line.label === 'HIGHLIGHT') lightUp(lookup, spansIn(line.spans, lookup.pointed.sentence));
+}
+
+/**
+ * Shows how an Explanation ended. A saved one gets the saved line and the two links;
+ * what they ask for is asked by the id of the saved Lookup.
+ *
+ * @param {LookupOnScreen} lookup
+ * @param {{ saved?: boolean, lookupId?: unknown }} end
+ */
+function showEnd(lookup, { saved, lookupId }) {
+  if (!saved) return;
+  lookup.panel.showSaved();
+  if (typeof lookupId !== 'string') return;
+  lookup.panel.offerMore(() => askForMore(lookup, lookupId));
+  lookup.panel.offerAnotherMeaning(() => askForAnotherMeaning(lookup, lookupId));
+}
+
+/**
+ * Asks something of the saved Lookup on screen, over a channel of its own: the one the
+ * Explanation came on may be closed by now, with the background script asleep.
+ *
+ * @param {LookupOnScreen} lookup
+ * @param {'more' | 'another-meaning'} what
+ * @param {string} lookupId
+ * @param {(event: any) => void} onEvent  Called with each event of the reply, up to and with its end.
+ * @param {(kind: string) => void} onNoAnswer  Called once, in place of an end, when no whole answer came.
+ */
+function askOfSavedLookup(lookup, what, lookupId, onEvent, onNoAnswer) {
+  /** @type {chrome.runtime.Port} */
+  let port;
+  try {
+    port = chrome.runtime.connect({ name: what });
+  } catch {
+    // The extension was reloaded or removed; this page's copy can no longer reach it.
+    onNoAnswer('failed');
+    return;
+  }
+  lookup.asked[what] = port;
+
+  port.onMessage.addListener((event) => {
+    if (lookup.asked[what] !== port) return;
+    const isLast = event.type === 'end' || event.type === 'notice';
+    if (isLast) {
+      lookup.asked[what] = null;
+      port.disconnect();
+    }
+    if (event.type === 'notice') onNoAnswer(event.kind);
+    else onEvent(event);
+  });
+  port.onDisconnect.addListener(() => {
+    // The background script went away before the answer was whole.
+    if (lookup.asked[what] !== port) return;
+    lookup.asked[what] = null;
+    onNoAnswer('failed');
+  });
+  port.postMessage({ type: what, lookupId });
+}
+
+/**
+ * Asks for More of the Lookup on screen and shows it under the meaning as it arrives.
+ *
+ * @param {LookupOnScreen} lookup
  * @param {string} lookupId
  */
 function askForMore(lookup, lookupId) {
   const { panel } = lookup;
-  /** @type {chrome.runtime.Port} */
-  let port;
-  try {
-    port = chrome.runtime.connect({ name: 'more' });
-  } catch {
-    // The extension was reloaded or removed; this page's copy can no longer reach it.
-    panel.moreFailed('failed');
-    return;
-  }
-  lookup.morePort = port;
+  askOfSavedLookup(lookup, 'more', lookupId, (event) => {
+    if (event.type === 'line') showLine(panel, event);
+    else if (event.type === 'restart') panel.moreStartsOver();
+  }, (kind) => panel.moreFailed(kind));
+}
 
-  let answered = false;
-  port.onMessage.addListener((event) => {
-    if (lookup.morePort !== port) return;
-    if (event.type === 'line') {
-      showLine(panel, event);
+/**
+ * Asks for another meaning of the Lookup on screen: the reader says the answer on show
+ * is not it. The new Explanation takes its place, line by line as it arrives, in the
+ * panel and in the page. When none comes, or the sentence allows no other reading, the
+ * answer the reader asked about is on show again, with one line saying so.
+ *
+ * @param {LookupOnScreen} lookup
+ * @param {string} lookupId
+ */
+function askForAnotherMeaning(lookup, lookupId) {
+  const { panel } = lookup;
+  // An Example still on its way is of the meaning the reader has just rejected.
+  if (lookup.asked.more) {
+    lookup.asked.more.disconnect();
+    lookup.asked.more = null;
+    panel.dropMore();
+  }
+
+  const litBefore = lookup.lit;
+  /** Whether the new Explanation has taken the place of the answer the reader asked about. */
+  let replaced = false;
+  /** Whether the reply has said that the sentence allows no other reading: what follows that line is no answer. */
+  let saidNoOtherReading = false;
+  const backToTheAnswerBefore = () => {
+    if (replaced) lightUp(lookup, litBefore);
+    replaced = false;
+  };
+
+  askOfSavedLookup(lookup, 'another-meaning', lookupId, (event) => {
+    if (event.type === 'line' && event.label === NO_OTHER_READING) {
+      saidNoOtherReading = true;
+      panel.noOtherMeaning(event.text);
+      backToTheAnswerBefore();
+    } else if (event.type === 'line' && !saidNoOtherReading) {
+      if (!replaced) {
+        replaced = true;
+        panel.anotherMeaningStarts();
+        lightUp(lookup, []);
+      }
+      showExplanationLine(lookup, event);
     } else if (event.type === 'restart') {
-      panel.moreStartsOver();
-    } else if (event.type === 'end' || event.type === 'notice') {
-      answered = true;
-      if (event.type === 'notice') panel.moreFailed(event.kind);
-      lookup.morePort = null;
-      port.disconnect();
+      // The model wrote its answer a second time; the later one is the one that counts.
+      saidNoOtherReading = false;
+      if (!replaced) return;
+      panel.startOver();
+      lightUp(lookup, []);
+    } else if (event.type === 'end' && replaced) {
+      panel.anotherMeaningIsWhole();
+      showEnd(lookup, event);
     }
+  }, (kind) => {
+    panel.anotherMeaningFailed(kind);
+    backToTheAnswerBefore();
   });
-  port.onDisconnect.addListener(() => {
-    if (lookup.morePort !== port) return;
-    lookup.morePort = null;
-    if (!answered) panel.moreFailed('failed');
-  });
-  port.postMessage({ type: 'more', lookupId });
 }
 
 /**
@@ -248,10 +355,10 @@ function spansIn(given, text) {
 
 function endLookup() {
   if (!current) return;
-  const { panel, port, morePort } = current;
+  const { panel, port, asked } = current;
   current = null;
   port?.disconnect();
-  morePort?.disconnect();
+  for (const channel of Object.values(asked)) channel?.disconnect();
   panel.close();
   clearPageHighlight();
 }

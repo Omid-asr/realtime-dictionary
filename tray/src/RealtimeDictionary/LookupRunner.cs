@@ -6,16 +6,20 @@ using RealtimeDictionary.Storage;
 namespace RealtimeDictionary;
 
 /// <summary>
-/// Answers Explain and More. A Lookup that repeats a saved one is answered from the
-/// Notebook, at once and free, and so is a More that was opened before. Anything else is
-/// answered by the Meaning Engine and saved, with the cost of the call. The work runs to
-/// its end whoever is listening: closing the panel in the middle of an answer doesn't
-/// lose what was paid for, and a second request for an answer that is still being
-/// written listens to the same answer.
+/// Answers Explain, More and Another meaning. A Lookup that repeats a saved one is
+/// answered from the Notebook, at once and free, and so is a More that was opened before.
+/// Anything else is asked of the Meaning Engine, and what it answers is saved, with the
+/// cost of the call; Another meaning is always asked of it. The work runs to its end
+/// whoever is listening: closing the panel in the middle of an answer doesn't lose what
+/// was paid for, and a second request for an answer that is still being written listens
+/// to the same answer.
 /// </summary>
 public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDisposable
 {
-    /// <summary>The replies being written, by what was asked: a <see cref="LookupKey"/> for Explain, a Lookup's id for More.</summary>
+    /// <summary>
+    /// The replies being written, by what was asked: a <see cref="LookupKey"/> for Explain,
+    /// an <see cref="AskedOfSaved"/> for More and for Another meaning.
+    /// </summary>
     private readonly Dictionary<object, Reply> _beingAnswered = [];
     private readonly CancellationTokenSource _closing = new();
 
@@ -28,16 +32,7 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
             SentenceText.KeyOf(request.Sentence), MeaningEngineSetup.ExplanationLanguage,
             request.WordStart - lead, request.Word.Length);
 
-        Reply reply;
-        lock (_beingAnswered)
-        {
-            if (!_beingAnswered.TryGetValue(key, out reply!))
-            {
-                _beingAnswered[key] = reply = new Reply();
-                reply.Work = Task.Run(() => RunToItsEndAsync(key, reply, () => WriteExplainReplyAsync(request, key, lead, reply)));
-            }
-        }
-        return reply.ReadAsync(readerGone);
+        return ReplyTo(key, reply => WriteExplainReplyAsync(request, key, lead, reply), readerGone);
     }
 
     /// <summary>
@@ -47,14 +42,38 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
     /// <param name="readerGone">Stops this reader only; the call itself goes on.</param>
     public IAsyncEnumerable<ExplainEvent>? MoreAsync(Guid lookupId, CancellationToken readerGone)
     {
+        if (notebook.FindForMore(lookupId) is not { } lookup) return null;
+        // By the answer: a More still being written for an answer the reader has rejected
+        // since is not the More of the answer that took its place.
+        return ReplyTo(new AskedOfSaved("more", lookup.AnswerId), reply => WriteMoreReplyAsync(lookup, reply), readerGone);
+    }
+
+    /// <summary>
+    /// The events of Another meaning for a saved Lookup, from the first, as they come: the
+    /// answer on show is marked rejected, and the next most likely reading is asked for.
+    /// Null when there is no such Lookup.
+    /// </summary>
+    /// <param name="readerGone">Stops this reader only; the call itself goes on.</param>
+    public IAsyncEnumerable<ExplainEvent>? AnotherMeaningAsync(Guid lookupId, CancellationToken readerGone)
+    {
+        if (notebook.FindForAnotherMeaning(lookupId) is not { } lookup) return null;
+        return ReplyTo(new AskedOfSaved("another-meaning", lookupId), reply => WriteAnotherMeaningReplyAsync(lookup, reply), readerGone);
+    }
+
+    /// <summary>
+    /// The reply to what was asked: the one already being written, or a new one whose
+    /// writing starts now.
+    /// </summary>
+    /// <param name="write">Writes a new reply to its end.</param>
+    private IAsyncEnumerable<ExplainEvent> ReplyTo(object asked, Func<Reply, Task> write, CancellationToken readerGone)
+    {
         Reply reply;
         lock (_beingAnswered)
         {
-            if (!_beingAnswered.TryGetValue(lookupId, out reply!))
+            if (!_beingAnswered.TryGetValue(asked, out reply!))
             {
-                if (notebook.FindForMore(lookupId) is not { } lookup) return null;
-                _beingAnswered[lookupId] = reply = new Reply();
-                reply.Work = Task.Run(() => RunToItsEndAsync(lookupId, reply, () => WriteMoreReplyAsync(lookup, reply)));
+                _beingAnswered[asked] = reply = new Reply();
+                reply.Work = Task.Run(() => RunToItsEndAsync(asked, reply, () => write(reply)));
             }
         }
         return reply.ReadAsync(readerGone);
@@ -91,25 +110,14 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
         }
     }
 
+    /// <summary>Writes the reply to Explain: the saved Lookup this repeats, or a new answer, which is saved.</summary>
     /// <param name="lead">How many spaces the sentence as sent has before its first word.</param>
     private async Task WriteExplainReplyAsync(ExplainRequest request, LookupKey key, int lead, Reply reply)
     {
-        // A line as the panel gets it: two of them carry more than the model's words.
-        ExplainEvent Line(string label, string text, IReadOnlyList<(int Start, int Length)>? savedSpans = null) => label switch
-        {
-            "HIGHLIGHT" => ExplainEvent.Line(label, text) with
-            {
-                Spans = [.. (savedSpans ?? SentenceText.HighlightSpans(key.SentenceKey, text, key.WordStart, key.WordLength))
-                    .Select(span => new[] { span.Start + lead, span.Length })],
-            },
-            "KIND" => ExplainEvent.Line(label, text) with { Shown = KindLabels.In(key.ExplanationLanguage, text) },
-            _ => ExplainEvent.Line(label, text),
-        };
-
         if (notebook.FindSaved(key) is { } saved)
         {
             reply.Add(ExplainEvent.Start(repeat: true));
-            foreach (var (label, text) in saved.Explanation.Lines) reply.Add(Line(label, text, saved.Spans));
+            foreach (var (label, text) in saved.Explanation.Lines) reply.Add(ExplanationLine(key, lead, label, text, saved.Spans));
             // A More the reader opened before comes back with the Explanation.
             foreach (var (label, text) in saved.More?.Lines ?? []) reply.Add(MoreLine(label, text));
             try
@@ -125,11 +133,12 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
         }
 
         await RelayAsync(
-            engine.ExplainAsync(request, _closing.Token), reply, (label, text) => Line(label, text),
+            engine.ExplainAsync(request, _closing.Token), reply, (label, text) => ExplanationLine(key, lead, label, text),
             save: (answer, call) => notebook.Save(NewLookupFrom(request, key, new Explanation(answer.Lines)), call),
             madeFor: null);
     }
 
+    /// <summary>Writes the reply to More: the More saved under the answer on show, or a new one, which is saved.</summary>
     private async Task WriteMoreReplyAsync(LookupForMore lookup, Reply reply)
     {
         if (lookup.More is { } saved)
@@ -145,6 +154,30 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
             save: (more, call) =>
             {
                 notebook.SaveMore(lookup.LookupId, lookup.AnswerId, more, call);
+                return lookup.LookupId;
+            },
+            madeFor: lookup.LookupId);
+    }
+
+    /// <summary>
+    /// Writes the reply to Another meaning: marks the answer on show rejected, and asks for
+    /// the next most likely Sense. A new Explanation is saved as the Lookup's answer; the
+    /// one line saying the sentence allows no other reading saves nothing but its call.
+    /// </summary>
+    private async Task WriteAnotherMeaningReplyAsync(LookupForAnotherMeaning lookup, Reply reply)
+    {
+        // The click is the reader's judgement of the answer, whatever comes of asking for another.
+        notebook.RejectAnswerOnShow(lookup.LookupId);
+
+        await RelayAsync(
+            engine.AnotherMeaningAsync(lookup.SentText, lookup.Key.ExplanationLanguage, lookup.Answers, _closing.Token), reply,
+            // The saved sentence has no spaces before its first word.
+            (label, text) => ExplanationLine(lookup.Key, lead: 0, label, text),
+            save: (answer, call) =>
+            {
+                var noOtherReading = answer.Line(AnswerShape.NoOtherReading).Length > 0;
+                if (noOtherReading) notebook.RecordModelCall(call, lookup.LookupId);
+                else notebook.SaveAnotherAnswer(lookup.LookupId, lookup.Key, new Explanation(answer.Lines), call);
                 return lookup.LookupId;
             },
             madeFor: lookup.LookupId);
@@ -186,6 +219,25 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
     }
 
     /// <summary>
+    /// A line of an Explanation as the panel gets it. Two of them carry more than the
+    /// model's words: HIGHLIGHT says where its words are in the sentence, and KIND has the
+    /// kind in the Explanation Language.
+    /// </summary>
+    /// <param name="lead">How many spaces the sentence the panel has carries before its first word.</param>
+    /// <param name="savedSpans">Where the HIGHLIGHT words are, when the Notebook already says so.</param>
+    private static ExplainEvent ExplanationLine(
+        LookupKey key, int lead, string label, string text, IReadOnlyList<(int Start, int Length)>? savedSpans = null) => label switch
+    {
+        "HIGHLIGHT" => ExplainEvent.Line(label, text) with
+        {
+            Spans = [.. (savedSpans ?? SentenceText.HighlightSpans(key.SentenceKey, text, key.WordStart, key.WordLength))
+                .Select(span => new[] { span.Start + lead, span.Length })],
+        },
+        "KIND" => ExplainEvent.Line(label, text) with { Shown = KindLabels.In(key.ExplanationLanguage, text) },
+        _ => ExplainEvent.Line(label, text),
+    };
+
+    /// <summary>
     /// A line of More as the panel gets it. The Example comes without the model's [[ ]]
     /// marks, and says where the marked words are.
     /// </summary>
@@ -215,6 +267,12 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
 
         static string Shortened(string text, int length) => text.Length > length ? text[..length] : text;
     }
+
+    /// <summary>
+    /// What one of the two links under a saved Lookup asks for: "more", of which answer; or
+    /// "another-meaning", of which Lookup.
+    /// </summary>
+    private sealed record AskedOfSaved(string Operation, Guid Id);
 
     /// <summary>
     /// One reply while it is being written. Any number of readers can follow it; each gets

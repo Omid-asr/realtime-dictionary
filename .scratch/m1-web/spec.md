@@ -243,7 +243,7 @@ Asked for by the user on 2026-12-05, after the spec's first draft. Built last (t
 
 ### Repeats (the Notebook is the cache)
 
-- Before a model call, a Lookup is a **repeat** when a saved, not deleted Lookup has the same sentence (after trimming spaces and making quotes and apostrophes uniform), the same Explanation Language, and the pointed word is one of its HIGHLIGHT words. The saved answer (the last one not marked rejected) and any saved More stream back at once with no model call, and a repeat is recorded.
+- Before a model call, a Lookup is a **repeat** when a saved, not deleted Lookup has the same sentence (after trimming spaces and making quotes and apostrophes uniform), the same Explanation Language, and the pointed word is one of its HIGHLIGHT words. The saved answer (the last one not marked rejected; when the reader rejected every one and no other came, the last one) and any saved More stream back at once with no model call, and a repeat is recorded.
 - After a model call, if the Expression returned is already saved for that sentence, it counts as a repeat of that Lookup instead of a duplicate; the call's cost still goes in the ledger.
 - Another meaning is never served from the cache.
 - If the same request is already streaming, a second trigger joins it instead of starting a second call.

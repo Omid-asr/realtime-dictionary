@@ -40,7 +40,7 @@ public sealed class AnswerReader(AnswerShape shape)
         }
     }
 
-    private bool IsComplete => shape.Required.All(_written.Contains);
+    private bool IsComplete => shape.IsCompleteWith(_written);
 
     private IEnumerable<EngineOutput> Guarded(IEnumerable<LinePiece> pieces)
     {

@@ -1,6 +1,6 @@
 // @ts-check
-// Talks to the tray app on this PC: finds its port, sends Explain and More, reads the
-// reply as it arrives, and reports how long the reader waited. Only the background script uses this; a page never calls the tray app.
+// Talks to the tray app on this PC: finds its port, sends Explain, More and Another
+// meaning, reads the reply as it arrives, and reports how long the reader waited. Only the background script uses this; a page never calls the tray app.
 
 /** The ports the tray app may listen on. It takes the first free one. */
 export const TRAY_PORTS = [47613, 47631, 47659, 48213, 48227];
@@ -42,10 +42,23 @@ export function more(lookupId, onEvent, signal) {
 }
 
 /**
+ * Asks the tray app for another meaning of a saved Lookup: the reader rejected the answer
+ * it shows. The reply arrives like that of Explain, and is a new Explanation, or one
+ * line under the label NO OTHER READING.
+ *
+ * @param {string} lookupId
+ * @param {(event: ReplyEvent) => void} onEvent
+ * @param {AbortSignal} signal  Aborted when the panel closes.
+ */
+export function anotherMeaning(lookupId, onEvent, signal) {
+  return ask('/another-meaning', { lookupId }, onEvent, signal);
+}
+
+/**
  * Posts a request to the tray app and hands over each event of the reply as it arrives.
  * When no answer can come, the one event is a notice saying why.
  *
- * @param {'/explain' | '/more'} path
+ * @param {'/explain' | '/more' | '/another-meaning'} path
  * @param {object} request
  * @param {(event: ReplyEvent) => void} onEvent
  * @param {AbortSignal} signal

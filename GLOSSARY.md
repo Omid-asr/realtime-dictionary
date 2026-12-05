@@ -40,6 +40,10 @@ _Avoid_: usage sample
 What the link under the meaning brings when the reader asks for it: one Example, with its Persian version when the Explanation Language is Persian, and Details. It belongs to the answer it was opened under and is saved with the Lookup.
 _Avoid_: examples (plural), extra
 
+**Another meaning**:
+What "Not this meaning?" asks for: the next most likely Sense of the pointed word in its sentence, which may belong to a larger or a smaller Expression. The answer it takes the place of is kept with the Lookup, marked rejected. When the sentence allows no other Sense, the reader is told so in one line and the answer stays.
+_Avoid_: retry, regenerate, second opinion
+
 **Details**:
 Notes shown with the Example, each only when it really matters: how the closest Persian equivalent differs, the nuance or tone, a warning about a misreading, or a second possible reading of the sentence.
 _Avoid_: extras, notes

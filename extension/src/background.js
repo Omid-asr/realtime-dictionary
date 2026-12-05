@@ -1,12 +1,15 @@
 // @ts-check
-// The background script: relays a Lookup, and a request for More of one, from the page
-// to the tray app, and the answer back to the page piece by piece. It also passes on how
-// long the reader waited.
+// The background script: relays a Lookup, and a request for More or for another meaning
+// of one, from the page to the tray app, and the answer back to the page piece by piece.
+// It also passes on how long the reader waited.
 
-import { explain, more, reportTiming } from './tray-client.js';
+import { anotherMeaning, explain, more, reportTiming } from './tray-client.js';
+
+/** What the page can ask of a saved Lookup, by the name of its channel and the type of its message. */
+const ASKED_OF_SAVED_LOOKUP = /** @type {const} */ ({ more, 'another-meaning': anotherMeaning });
 
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== 'lookup' && port.name !== 'more') return;
+  if (port.name !== 'lookup' && !Object.hasOwn(ASKED_OF_SAVED_LOOKUP, port.name)) return;
   const panelClosed = new AbortController();
   let open = true;
   port.onDisconnect.addListener(() => {
@@ -26,8 +29,9 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       return;
     }
-    if (message?.type === 'more') {
-      if (typeof message.lookupId === 'string') more(message.lookupId, pass, panelClosed.signal);
+    if (typeof message?.type === 'string' && Object.hasOwn(ASKED_OF_SAVED_LOOKUP, message.type)) {
+      const ask = ASKED_OF_SAVED_LOOKUP[/** @type {keyof typeof ASKED_OF_SAVED_LOOKUP} */ (message.type)];
+      if (typeof message.lookupId === 'string') ask(message.lookupId, pass, panelClosed.signal);
       return;
     }
     if (message?.type !== 'explain' || !message.request || typeof message.request !== 'object') return;

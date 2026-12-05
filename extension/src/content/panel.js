@@ -3,7 +3,8 @@
 // else: the reader's sentence stays in the page, where the Expression is lit up, and
 // is not repeated or put into Persian here (that is a Translation, asked for by
 // selecting text). Under the meaning a link brings More: one Example with its Persian
-// version, and Details when there are any. The reader can drag it anywhere in the
+// version, and Details when there are any. In its bottom line a link asks for another
+// meaning when this one is not it. The reader can drag it anywhere in the
 // window. It lives in its own isolated container, so the page's styles can't change it
 // and it can't change the page. It never takes the keyboard focus.
 
@@ -49,6 +50,13 @@ const FINDING_EXAMPLE_LINE = 'در حال یافتن مثال…';
 
 /** The one line shown when the link brought nothing, where it differs from the notice of a Lookup. */
 const NO_EXAMPLE_LINE = 'نشد مثال بیاورم. دوباره امتحان کنید.';
+
+/** The link in the bottom line, and the line shown under it until the other meaning arrives. */
+const NOT_THIS_MEANING_LINK = 'این معنی نیست؟';
+const FINDING_ANOTHER_MEANING_LINE = 'در حال یافتن معنی دیگر…';
+
+/** The one line shown when that link brought nothing, where it differs from the notice of a Lookup. */
+const NO_OTHER_MEANING_CAME_LINE = 'نشد معنی دیگری پیدا کنم. دوباره امتحان کنید.';
 
 /** The one line shown when no Explanation came, by the kind of notice. */
 const NOTICE_LINES = /** @type {Record<string, string>} */ ({
@@ -127,15 +135,15 @@ const PANEL_STYLES = `
   [data-field="notice"][data-action="retry"] { cursor: pointer; }
   [data-field="notice"][data-action="retry"]:hover { text-decoration: underline; }
 
-  [data-action="more"] {
-    display: block; width: 100%; margin: 0; padding: 0; border: 0; background: none;
-    color: var(--chip-fg); font: inherit; font-family: var(--persian); font-size: 13.5px; line-height: 1.9;
-    cursor: pointer;
+  [data-action="more"], [data-action="not-this-meaning"] {
+    margin: 0; padding: 0; border: 0; background: none;
+    color: var(--chip-fg); font: inherit; font-family: var(--persian); cursor: pointer;
   }
+  [data-action="more"]:hover, [data-action="not-this-meaning"]:hover { text-decoration: underline; }
+  [data-action="more"] { display: block; width: 100%; font-size: 13.5px; line-height: 1.9; }
   [data-action="more"][hidden] { display: none; }
-  [data-action="more"]:hover { text-decoration: underline; }
   [data-field="more-status"] { color: var(--muted); font-size: 13.5px; line-height: 1.9; }
-  [data-field="more-status"].waiting { animation: pulse 1s infinite alternate; }
+  .waiting { animation: pulse 1s infinite alternate; }
   .more { margin: 3px 0 7px; padding-top: 8px; border-top: 1px solid var(--border); }
   .more:not(:has(:not(:empty))) { display: none; }
   [data-field="example"] { font-size: 15px; line-height: 1.6; }
@@ -153,11 +161,13 @@ const PANEL_STYLES = `
     margin-top: 6px; padding-top: 7px; border-top: 1px solid var(--border);
     color: var(--muted); font-size: 12.5px;
   }
-  .foot:not(:has(:not(:empty))) { display: none; }
+  .foot:not(:has([data-field]:not(:empty), button:not([hidden]))) { display: none; }
+  .bottom-line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; direction: rtl; }
   [data-field="saved"]::before { content: "✓ "; }
+  [data-field="another-meaning-status"] { line-height: 1.9; }
 
   @media (prefers-reduced-motion: reduce) {
-    .looking-up, [data-field="more-status"].waiting { animation: none; }
+    .looking-up, .waiting { animation: none; }
   }
 `;
 
@@ -252,14 +262,26 @@ function openPanel({ word, look, position, onClosed, onRetry, onMoved }) {
   lookingUp.dir = 'rtl';
   lookingUp.lang = 'fa';
 
-  const moreLink = document.createElement('button');
-  moreLink.type = 'button';
-  moreLink.dataset.action = 'more';
-  moreLink.tabIndex = -1;
-  moreLink.dir = 'rtl';
-  moreLink.lang = 'fa';
-  moreLink.textContent = MORE_LINK;
-  moreLink.hidden = true;   // until the Lookup is saved: More is asked for by the saved Lookup's id
+  /**
+   * A link of the panel. Hidden until the Lookup is saved: what it asks for is asked by
+   * the saved Lookup's id.
+   *
+   * @param {string} action
+   * @param {string} text
+   */
+  const link = (action, text) => {
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.dataset.action = action;
+    element.tabIndex = -1;
+    element.dir = 'rtl';
+    element.lang = 'fa';
+    element.textContent = text;
+    element.hidden = true;
+    return element;
+  };
+  const moreLink = link('more', MORE_LINK);
+  const notThisMeaningLink = link('not-this-meaning', NOT_THIS_MEANING_LINK);
 
   panel.append(
     group('top', 'Realtime Dictionary', close),
@@ -276,7 +298,9 @@ function openPanel({ word, look, position, onClosed, onRetry, onMoved }) {
     field('more-status', 'rtl'),
     moreLink,
     field('notice', 'rtl'),
-    group('foot', field('saved', 'rtl')),
+    group('foot',
+      group('bottom-line', field('saved', 'rtl', 'span'), notThisMeaningLink),
+      field('another-meaning-status', 'rtl')),
   );
   fields.notice.addEventListener('click', () => {
     if (fields.notice.dataset.action === 'retry') onRetry();
@@ -286,8 +310,19 @@ function openPanel({ word, look, position, onClosed, onRetry, onMoved }) {
   let askForMore = () => {};
   moreLink.addEventListener('click', () => {
     moreLink.hidden = true;
-    showMoreStatus(FINDING_EXAMPLE_LINE, { waiting: true });
+    showStatus('more-status', FINDING_EXAMPLE_LINE, { waiting: true });
     askForMore();
+  });
+
+  /** What a click on the link in the bottom line does. @type {() => void} */
+  let askForAnotherMeaning = () => {};
+  notThisMeaningLink.addEventListener('click', () => {
+    notThisMeaningLink.hidden = true;
+    // No Example is asked for while the answer may be on its way out: its link goes, and what it last said.
+    moreLink.hidden = true;
+    showStatus('more-status', '');
+    showStatus('another-meaning-status', FINDING_ANOTHER_MEANING_LINE, { waiting: true });
+    askForAnotherMeaning();
   });
 
   // What the reader sees while waiting.
@@ -375,15 +410,26 @@ function openPanel({ word, look, position, onClosed, onRetry, onMoved }) {
   };
 
   /**
-   * Shows one line where the link was: the wait for the Example, or why none came.
+   * Shows the one line that goes with a link: the wait for what it asked for, or why
+   * nothing came.
    *
+   * @param {'more-status' | 'another-meaning-status'} name
    * @param {string} line
    * @param {{ waiting?: boolean }} [how]
    */
-  const showMoreStatus = (line, { waiting = false } = {}) => {
-    fields['more-status'].textContent = line;
-    fields['more-status'].classList.toggle('waiting', waiting);
+  const showStatus = (name, line, { waiting = false } = {}) => {
+    fields[name].textContent = line;
+    fields[name].classList.toggle('waiting', waiting);
   };
+
+  /**
+   * The line that says why a link brought nothing: the notice's own line, or the link's
+   * line for a plain failure.
+   *
+   * @param {string} kind
+   * @param {string} failedLine
+   */
+  const lineFor = (kind, failedLine) => kind in NOTICE_LINES && kind !== 'failed' ? NOTICE_LINES[kind] : failedLine;
 
   /** Takes away what More has brought so far. */
   const emptyMore = () => {
@@ -393,11 +439,43 @@ function openPanel({ word, look, position, onClosed, onRetry, onMoved }) {
     }
   };
 
+  /** Whether More may be asked of the answer on show: it is saved. */
+  let moreOffered = false;
+
+  /** Shows the link «مثال و توضیح بیشتر» when More may be asked of the answer on show and is not here. */
+  const showMoreLink = () => {
+    moreLink.hidden = !moreOffered || MORE_LABELS.some((label) => received[label]);
+  };
+
   /** Empties every part of the panel. */
   const emptyAll = () => {
     received = {};
     for (const element of Object.values(fields)) element.textContent = '';
+    moreOffered = false;
     moreLink.hidden = true;
+    notThisMeaningLink.hidden = true;
+  };
+
+  /**
+   * The answer the reader asked another meaning for, while the new one is arriving in
+   * its place: what each part of the panel held. Null while that answer is on show.
+   * @type {{ received: Record<string, string>, kindDirection: string, moreOffered: boolean, parts: [HTMLElement, Node[]][] } | null}
+   */
+  let setAside = null;
+
+  /**
+   * The answer the reader asked another meaning for is the one on show after all: puts
+   * it back if it was set aside, and its link for More.
+   */
+  const backToTheAnswerAskedAbout = () => {
+    if (setAside) {
+      received = setAside.received;
+      fields.kind.dir = setAside.kindDirection;
+      moreOffered = setAside.moreOffered;
+      for (const [part, held] of setAside.parts) part.replaceChildren(...held);
+      setAside = null;
+    }
+    showMoreLink();
   };
 
   return {
@@ -417,7 +495,7 @@ function openPanel({ word, look, position, onClosed, onRetry, onMoved }) {
       stopWaiting();
       if (MORE_LABELS.some((more) => more === label)) {
         // More is here, asked for just now or saved with a Lookup that is repeated: nothing is left to ask for.
-        showMoreStatus('');
+        showStatus('more-status', '');
         moreLink.hidden = true;
       }
       received[label] = (received[label] ?? '') + (label === 'KIND' ? shown ?? text : text);
@@ -463,14 +541,18 @@ function openPanel({ word, look, position, onClosed, onRetry, onMoved }) {
      * @param {() => void} onAsked  Called when the reader clicks the link.
      */
     offerMore(onAsked) {
-      if (MORE_LABELS.some((label) => received[label])) return;
       askForMore = onAsked;
-      moreLink.hidden = false;
+      moreOffered = true;
+      showMoreLink();
     },
     /** Empties More for one that starts again from its first line; the reader is waiting again. */
     moreStartsOver() {
       emptyMore();
-      showMoreStatus(FINDING_EXAMPLE_LINE, { waiting: true });
+      showStatus('more-status', FINDING_EXAMPLE_LINE, { waiting: true });
+    },
+    /** Takes away what has arrived of a More the reader no longer waits for. */
+    dropMore() {
+      emptyMore();
     },
     /**
      * Says in one line that no Example came, and puts the link back to try again. The
@@ -480,8 +562,57 @@ function openPanel({ word, look, position, onClosed, onRetry, onMoved }) {
      */
     moreFailed(kind) {
       emptyMore();
-      showMoreStatus(kind in NOTICE_LINES && kind !== 'failed' ? NOTICE_LINES[kind] : NO_EXAMPLE_LINE);
+      showStatus('more-status', lineFor(kind, NO_EXAMPLE_LINE));
       moreLink.hidden = false;
+    },
+    /**
+     * Puts the link «این معنی نیست؟» in the bottom line, beside the saved line.
+     *
+     * @param {() => void} onAsked  Called when the reader clicks the link.
+     */
+    offerAnotherMeaning(onAsked) {
+      askForAnotherMeaning = onAsked;
+      notThisMeaningLink.hidden = false;
+    },
+    /**
+     * Empties the panel for the other meaning, whose first line is here. The answer that
+     * was on show is kept aside until the new one is whole.
+     */
+    anotherMeaningStarts() {
+      showStatus('another-meaning-status', '');
+      setAside = {
+        received,
+        kindDirection: fields.kind.dir,
+        moreOffered,
+        parts: Object.values(fields).map((part) => [part, [...part.childNodes]]),
+      };
+      emptyAll();
+    },
+    /** The other meaning is whole and is the answer on show now; the one it replaced is let go. */
+    anotherMeaningIsWhole() {
+      setAside = null;
+    },
+    /**
+     * Says in one line that the sentence allows no other reading. The answer the reader
+     * asked about is on show, and there is no link to ask again.
+     *
+     * @param {string} line  The model's line, in the Explanation Language.
+     */
+    noOtherMeaning(line) {
+      backToTheAnswerAskedAbout();
+      showStatus('another-meaning-status', '');
+      showPersian(fields['another-meaning-status'], line);
+    },
+    /**
+     * Says in one line that no other meaning came, and puts the link back to try again.
+     * The answer the reader asked about is on show.
+     *
+     * @param {string} kind
+     */
+    anotherMeaningFailed(kind) {
+      backToTheAnswerAskedAbout();
+      showStatus('another-meaning-status', lineFor(kind, NO_OTHER_MEANING_CAME_LINE));
+      notThisMeaningLink.hidden = false;
     },
     close() {
       window.removeEventListener('resize', keepInWindow);

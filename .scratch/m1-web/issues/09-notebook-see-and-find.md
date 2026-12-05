@@ -7,7 +7,7 @@
 **Status:** ready-for-agent
 
 - [ ] The main list shows all Lookups, newest first. Each row has the Expression, its sentence with the Expression in bold, and the short Persian meaning.
-- [ ] A click on a row opens the full Explanation as the panel showed it (the last answer not marked rejected), plus More if it was opened, and how many times it was seen.
+- [ ] A click on a row opens the full Explanation as the panel showed it (the last answer not marked rejected; when every one is rejected, the last one), plus More if it was opened, and how many times it was seen.
 - [ ] The list can be ordered by Reading Source (pages of one website shown together) and by Expression A–Z; the same Expression in several sentences is grouped under that Expression.
 - [ ] One search box searches the English Expression, the sentence and the Persian.
 - [ ] Filters: Flagged, rejected, General, Known. (Setting the Flag and Known comes in ticket 10; the filters already work on stored marks.)
