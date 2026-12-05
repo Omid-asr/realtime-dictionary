@@ -52,3 +52,8 @@ Left as they are, on purpose:
 - **Abbreviations are joined back** ("Mr. Carter said…" is one sentence) on top of the browser's sentence segmenter, which splits after "Mr.". A single capital with a full stop is treated as an initial, so "Plan B. Then…" becomes one sentence; too much context is the safer mistake.
 - **A word cut by markup** (a drop cap, `<b>un</b>believable`) sends only the part under the pointer. For ticket 05.
 - The label names (`MEANING`, `EQUIVALENTS`, …) are known to both programs: the tray app sends each line with its label and the panel decides where it goes.
+
+### Tried by the user in Chrome (2026-12-05)
+
+Loaded unpacked in Chrome 158 and tried on the same Wikipedia page with the real tray app. The panel opened and the Explanations were right. On speed the user's words: not very fast, but not slow either, and the same from one Lookup to the next. That matches the numbers above (first words after about 1.2 s, nearly all of it Claude's own time). Speed is tuned in `STEP-BY-STEP.md` step D6; a repeated Lookup becomes instant with ticket 02.
+
