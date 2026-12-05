@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Realtime Dictionary",
+  "description": "Ctrl+click a word to see what it means in its sentence. Needs the Realtime Dictionary app running on this PC.",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyLX1ydHT5cQsItAgoNy4ovcgp2TFLfcYD3TiOhubTfyfH42yuAAjdQZk9aANDlh7YaTA+SEhyqi1eSlpJaVoyJ7bIL+8feRZSPBcZKHC6ezs27LBCnL3qHwpswE3+k/qDV+O4LVgUJLe0hPnBA6MxucviRadFxDqBYe6tqTTAnYkCPvBrz9UuV3Cw9MaIFuUxlGlKEKBu2niwvb1qmrsrh+BfEPvURCvzqCR/42lIIgCTccxmlE3tZf0tOArvtnDzA3pmZ3FsMV7ra/HwjAmjzDfwatTsOjTKpa9DadWyfJDzc6pSguHVUnF42SP6Br135ZF2Wzvzsuj8pqh8g2iPQIDAQAB",
+  "minimum_chrome_version": "128",
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content/find-word.js", "content/panel.js", "content/main.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "permissions": ["storage"]
+}

@@ -39,3 +39,7 @@ __pycache__/
 
 # Browser-testing screenshots
 .playwright-mcp/
+
+# Playwright (extension tests)
+test-results/
+playwright-report/

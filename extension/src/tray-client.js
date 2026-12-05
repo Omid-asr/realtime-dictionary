@@ -1,0 +1,108 @@
+// @ts-check
+// Talks to the tray app on this PC: finds its port, sends Explain, and reads the reply
+// as it arrives. Only the background script uses this; a page never calls the tray app.
+
+/** The ports the tray app may listen on. It takes the first free one. */
+export const TRAY_PORTS = [47613, 47631, 47659, 48213, 48227];
+const APP_NAME = 'RealtimeDictionary';
+const HEALTH_TIMEOUT_MS = 1000;
+
+/** The port where the tray app answered, while this background script lives. @type {number | null} */
+let trayPort = null;
+
+/**
+ * A reply event: a start, a labelled line (or the next piece of one), an end, or a notice.
+ * @typedef {{ type: string, label?: string, text?: string, kind?: string, repeat?: boolean, saved?: boolean }} ReplyEvent
+ */
+
+/**
+ * Sends Explain to the tray app and hands over each event of the reply as it arrives.
+ * When no Explanation can come, the one event is a notice saying why.
+ *
+ * @param {object} request
+ * @param {(event: ReplyEvent) => void} onEvent
+ * @param {AbortSignal} signal  Aborted when the panel closes.
+ */
+export async function explain(request, onEvent, signal) {
+  try {
+    const reply = await send(request, signal);
+    if (!reply) return onEvent({ type: 'notice', kind: 'app-not-running' });
+    if (!reply.ok || !reply.body) return onEvent({ type: 'notice', kind: 'failed' });
+
+    let finished = false;
+    let unread = '';
+    const reader = reply.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      unread += value;
+      const lines = unread.split('\n');
+      unread = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        /** @type {ReplyEvent} */
+        const event = JSON.parse(line);
+        finished ||= event.type === 'end' || event.type === 'notice';
+        onEvent(event);
+      }
+    }
+    if (!finished) onEvent({ type: 'notice', kind: 'failed' });
+  } catch {
+    if (!signal.aborted) onEvent({ type: 'notice', kind: 'failed' });
+  }
+}
+
+/**
+ * Posts Explain to the tray app, looking for it again once if it is no longer where
+ * it was. Returns null when the tray app can't be found.
+ *
+ * @param {object} request
+ * @param {AbortSignal} signal
+ */
+async function send(request, signal) {
+  for (const lookAgain of [false, true]) {
+    if (lookAgain) trayPort = null;
+    const port = trayPort ?? await findTray();
+    if (port === null) return null;
+    try {
+      return await fetch(`http://127.0.0.1:${port}/explain`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+        signal,
+      });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      // Nothing answered there any more: the tray app was closed, or restarted on another port.
+    }
+  }
+  return null;
+}
+
+/** Finds the port where the tray app answers its health check with its own name. */
+async function findTray() {
+  const { trayPort: remembered } = await chrome.storage.local.get('trayPort');
+  if (typeof remembered === 'number' && await isTray(remembered)) return trayPort = remembered;
+  try {
+    // All ports at once: a port where nothing listens can take a second to say so.
+    trayPort = await Promise.any(TRAY_PORTS.map(async (port) => {
+      if (!await isTray(port)) throw new Error('not the tray app');
+      return port;
+    }));
+  } catch {
+    return null;
+  }
+  await chrome.storage.local.set({ trayPort });
+  return trayPort;
+}
+
+/** @param {number} port */
+async function isTray(port) {
+  try {
+    // A POST, so that the browser names the extension as the origin; it doesn't on a GET.
+    const reply = await fetch(`http://127.0.0.1:${port}/health`, { method: 'POST', signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
+    return reply.ok && (await reply.json()).app === APP_NAME;
+  } catch {
+    return false;
+  }
+}

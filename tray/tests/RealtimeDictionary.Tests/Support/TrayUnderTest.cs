@@ -1,0 +1,82 @@
+using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+
+namespace RealtimeDictionary.Tests.Support;
+
+/// <summary>
+/// The tray app's server, started in this process exactly as the app starts it,
+/// with only the call to Claude replaced by <see cref="FakeClaude"/>.
+/// </summary>
+public sealed class TrayUnderTest : IAsyncDisposable
+{
+    /// <summary>The extension's fixed id, as set by the key in its manifest.</summary>
+    public const string ExtensionOrigin = "chrome-extension://kloojoojffigcbojihlednpkajhpodkk";
+    public const string TestApiKey = "not-a-real-key-for-the-fake-claude-9Zx1";
+
+    public FakeClaude Claude { get; } = new();
+    public TrayServer Server { get; private set; } = null!;
+    public string DataFolder { get; } = Directory.CreateTempSubdirectory("rtd-test-").FullName;
+
+    /// <summary>A client that calls the way the extension's background script does.</summary>
+    public HttpClient Extension { get; private set; } = null!;
+
+    public static async Task<TrayUnderTest> StartAsync(
+        string? apiKey = TestApiKey, IReadOnlyList<int>? ports = null, bool realClaude = false)
+    {
+        var tray = new TrayUnderTest();
+        if (apiKey is not null) new ApiKeyStore(tray.DataFolder).Save(apiKey);
+        tray.Server = await TrayServer.StartAsync(new TrayServerOptions
+        {
+            DataFolder = tray.DataFolder,
+            Ports = ports ?? [FreePort()],
+            ClaudeHttp = realClaude ? null : tray.Claude,
+        });
+        tray.Extension = tray.CallerFrom(ExtensionOrigin);
+        return tray;
+    }
+
+    public HttpClient CallerFrom(string? origin)
+    {
+        var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{Server.Port}") };
+        if (origin is not null) client.DefaultRequestHeaders.Add("Origin", origin);
+        return client;
+    }
+
+    /// <summary>Sends Explain and returns the reply's events as they arrive.</summary>
+    public async IAsyncEnumerable<JsonElement> ExplainAsync(
+        object request, [EnumeratorCancellation] CancellationToken cancel = default)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, "/explain") { Content = JsonContent.Create(request) };
+        using var response = await Extension.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancel);
+        response.EnsureSuccessStatusCode();
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(cancel));
+        while (await reader.ReadLineAsync(cancel) is { } line)
+            if (line.Length > 0) yield return JsonDocument.Parse(line).RootElement;
+    }
+
+    /// <summary>The health check, as the extension sends it.</summary>
+    public async Task<JsonElement> HealthAsync()
+    {
+        using var reply = await Extension.PostAsync("/health", null);
+        reply.EnsureSuccessStatusCode();
+        return await reply.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    public static string Recording(string name) =>
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Recordings", name));
+
+    public static int FreePort()
+    {
+        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Extension?.Dispose();
+        if (Server is not null) await Server.DisposeAsync();
+        try { Directory.Delete(DataFolder, recursive: true); } catch (IOException) { }
+    }
+}

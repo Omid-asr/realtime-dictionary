@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RealtimeDictionary/RealtimeDictionary.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RealtimeDictionary.Tests/RealtimeDictionary.Tests.csproj" />
+  </Folder>
+</Solution>

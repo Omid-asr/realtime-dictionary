@@ -10,6 +10,12 @@ This PC has no administrator rights. The .NET 10 SDK is installed for the user o
 - VS Code terminals in this folder already use it (`.vscode/settings.json`).
 - A built `.exe` started outside `dotnet run` finds no .NET 10 runtime unless `DOTNET_ROOT` points at that folder, or the app is published self-contained.
 
+## The two programs
+
+- `tray/`: the tray app (.NET 10, Windows). Run it with `dotnet run --project tray/src/RealtimeDictionary`. Tests: `dotnet test tray`. One test calls the real Claude and costs money; it is skipped unless `RTD_REAL_CLAUDE=1`.
+- `extension/`: the Chrome and Edge extension. Plain JavaScript, no build step: the folder to load unpacked is `extension/src`. In `extension/`: `npm run typecheck`, and `npm test` (Playwright, a real browser with the extension loaded). Exit the tray app before `npm test`; the tests put a fake tray app on its ports and refuse to start while the real one answers.
+- The extension's id is fixed by the `key` in its manifest. The tray app only answers that id (`TrayServer.AllowedOrigins`), and both carry the same list of ports. A test in `tray/` checks that the two still agree.
+
 ## API keys
 
 Both keys are in `.env` (ignored by git). Never print a key or put one in a committed file.
