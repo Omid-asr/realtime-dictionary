@@ -3,11 +3,24 @@
 // else: the reader's sentence stays in the page, where the Expression is lit up, and
 // is not repeated or put into Persian here (that is a Translation, asked for by
 // selecting text). Under the meaning a link brings More: one Example with its Persian
-// version, and Details when there are any. It lives in its own isolated container, so
-// the page's styles can't change it and it can't change the page. It never takes the
-// keyboard focus.
+// version, and Details when there are any. The reader can drag it anywhere in the
+// window. It lives in its own isolated container, so the page's styles can't change it
+// and it can't change the page. It never takes the keyboard focus.
 
 const PANEL_ID = 'realtime-dictionary-panel';
+
+/**
+ * Where the panel is in the window: how far from the side edge it is nearer to, and how
+ * far from the top. Kept by the nearer edge, so a panel left by the right edge is by the
+ * right edge in a window of any width.
+ * @typedef {{ side: 'left' | 'right', inset: number, top: number }} PanelPosition
+ */
+
+/** Where the panel opens until the reader has dragged it: at the right edge of the window. */
+const FIRST_POSITION = /** @type {PanelPosition} */ ({ side: 'right', inset: 16, top: 16 });
+
+/** How far the mouse moves with its button down before that is a drag, not a click. */
+const DRAG_STARTS_AFTER_PX = 4;
 
 /** The Persian font, under a name no page uses. The file comes with the extension. */
 const PERSIAN_FONT = 'Realtime Dictionary Vazirmatn';
@@ -84,8 +97,10 @@ const PANEL_STYLES = `
 
   .top {
     display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;
+    cursor: move;
     color: var(--muted); font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase;
   }
+  .panel.dragged, .panel.dragged * { cursor: move; }
   [data-action="close"] {
     margin: 0; padding: 2px 6px; border: 0; border-radius: 4px; background: none;
     color: var(--muted); font: inherit; font-size: 14px; line-height: 1.3; letter-spacing: 0; cursor: pointer;
@@ -173,18 +188,20 @@ function loadPersianFont() {
  * @param {object} lookup
  * @param {string} lookup.word        The pointed word.
  * @param {Look} lookup.look          The look of the page around the word.
+ * @param {PanelPosition | null} lookup.position  Where the reader left the last panel, if it was ever dragged.
  * @param {() => void} lookup.onClosed  Called when the reader clicks the ✕; the caller then closes the panel.
  * @param {() => void} lookup.onRetry   Called when the reader clicks "couldn't explain this".
+ * @param {(position: PanelPosition) => void} lookup.onMoved  Called when the reader has dragged the panel, with where it was left.
  */
-function openPanel({ word, look, onClosed, onRetry }) {
+function openPanel({ word, look, position, onClosed, onRetry, onMoved }) {
   document.getElementById(PANEL_ID)?.remove();
   loadPersianFont();
 
   const host = document.createElement('div');
   host.id = PANEL_ID;
   // Set on the element itself and marked important, so no rule of the page can move or hide it.
-  host.style.cssText = 'all: initial !important; position: fixed !important; top: 16px !important;'
-    + ' right: 16px !important; z-index: 2147483647 !important; display: block !important;';
+  host.style.cssText = 'all: initial !important; position: fixed !important;'
+    + ' z-index: 2147483647 !important; display: block !important;';
   const root = host.attachShadow({ mode: 'open' });
   const styles = new CSSStyleSheet();
   styles.replaceSync(PANEL_STYLES);
@@ -280,6 +297,71 @@ function openPanel({ word, look, onClosed, onRetry }) {
 
   root.append(panel);
   document.documentElement.append(host);
+
+  /** Where the reader wants the panel. What is drawn may differ, to keep the panel whole inside the window. */
+  let wanted = position ?? FIRST_POSITION;
+
+  /**
+   * Draws the panel where it is wanted, moved as little as it takes to keep all of it
+   * inside the window. In a window too small for it, its top and its right end (where
+   * the close button is) are the parts that stay in sight.
+   */
+  const keepInWindow = () => {
+    const drawn = drawnWindow();
+    const { width, height } = host.getBoundingClientRect();
+    const left = wanted.side === 'left' ? wanted.inset : drawn.width - wanted.inset - width;
+    host.style.setProperty('left', `${Math.min(Math.max(0, left), drawn.width - width)}px`, 'important');
+    host.style.setProperty('top', `${Math.max(0, Math.min(wanted.top, drawn.height - height))}px`, 'important');
+  };
+  keepInWindow();
+  // The window changes its size, and the panel grows as the answer arrives.
+  window.addEventListener('resize', keepInWindow);
+  const whenPanelGrows = new ResizeObserver(keepInWindow);
+  whenPanelGrows.observe(host);
+
+  // The reader drags the panel by any part of it that is not a button. A press on the
+  // panel's own scrollbar never becomes a drag: the browser keeps the moves that follow
+  // it, and scrolls the panel.
+  // The mouse is the panel's until its button is let go: its moves come here, wherever
+  // in the window it is, and not to what is under it in the page.
+  panel.addEventListener('pointerdown', (press) => {
+    if (press.button !== 0 || !(press.target instanceof Element) || press.target.closest('button, [data-action]')) return;
+    const from = host.getBoundingClientRect();
+    const drag = new AbortController();
+    let moved = false;
+    panel.setPointerCapture(press.pointerId);
+
+    panel.addEventListener('pointermove', (move) => {
+      if (move.pointerId !== press.pointerId) return;
+      const dx = move.clientX - press.clientX;
+      const dy = move.clientY - press.clientY;
+      if (!moved && Math.hypot(dx, dy) < DRAG_STARTS_AFTER_PX) return;
+      moved = true;
+      panel.classList.add('dragged');
+      // Where the mouse has taken it so far, counted from the left edge until it is let go.
+      wanted = { side: 'left', inset: from.left + dx, top: from.top + dy };
+      keepInWindow();
+    }, { signal: drag.signal });
+
+    const letGo = () => {
+      drag.abort();
+      panel.classList.remove('dragged');
+      if (!moved) return;
+      // Where it is drawn now is where it was left: inside the window, by its nearer side edge.
+      const now = host.getBoundingClientRect();
+      const fromLeft = Math.max(0, now.left);
+      const fromRight = Math.max(0, drawnWindow().width - now.right);
+      wanted = fromLeft <= fromRight
+        ? { side: 'left', inset: fromLeft, top: now.top }
+        : { side: 'right', inset: fromRight, top: now.top };
+      onMoved(wanted);
+    };
+    // The button is let go, or the mouse is taken away from the panel some other way
+    // (the reader switches to another window in the middle of a drag).
+    for (const ending of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      panel.addEventListener(ending, letGo, { signal: drag.signal });
+    }
+  });
 
   /** The text received so far under each label. @type {Record<string, string>} */
   let received = {};
@@ -402,9 +484,20 @@ function openPanel({ word, look, onClosed, onRetry }) {
       moreLink.hidden = false;
     },
     close() {
+      window.removeEventListener('resize', keepInWindow);
+      whenPanelGrows.disconnect();
       host.remove();
     },
   };
+}
+
+/**
+ * The part of the window the page is drawn in, without the window's scrollbars. A page
+ * without a doctype measures it on its body.
+ */
+function drawnWindow() {
+  const drawn = document.scrollingElement ?? document.documentElement;
+  return { width: drawn.clientWidth, height: drawn.clientHeight };
 }
 
 /**

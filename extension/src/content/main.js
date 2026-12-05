@@ -65,9 +65,8 @@ function isWrittenIn(element) {
  * @param {MouseEvent} event
  */
 function isOnWindowScrollbar(event) {
-  // The part of the window the page is drawn in. A page without a doctype measures it on its body.
-  const drawn = document.scrollingElement ?? document.documentElement;
-  return event.clientX >= drawn.clientWidth || event.clientY >= drawn.clientHeight;
+  const drawn = drawnWindow();
+  return event.clientX >= drawn.width || event.clientY >= drawn.height;
 }
 
 /** @param {PointedWord} pointed */
@@ -78,8 +77,10 @@ function startLookup(pointed) {
   const panel = openPanel({
     word: pointed.word,
     look,
+    position: panelPosition,
     onClosed: endLookup,
     onRetry: () => startLookup(pointed),
+    onMoved: rememberPanelPosition,
   });
   /** @type {NonNullable<typeof current>} */
   const lookup = { panel, port: null, morePort: null };

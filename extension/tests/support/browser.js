@@ -17,17 +17,21 @@ const FIXTURES = path.resolve(here, '../fixtures');
 
 /**
  * Tests run in a real browser with the unpacked extension loaded, against fixture
- * pages served from this PC and a fake tray app.
+ * pages served from this PC and a fake tray app. The test browser draws no scrollbars;
+ * a test that needs them asks with `test.use({ scrollbars: true })`.
  *
  * @type {import('@playwright/test').TestType<
- *   import('@playwright/test').PlaywrightTestArgs & import('@playwright/test').PlaywrightTestOptions & { tray: FakeTray },
+ *   import('@playwright/test').PlaywrightTestArgs & import('@playwright/test').PlaywrightTestOptions & { tray: FakeTray, scrollbars: boolean },
  *   import('@playwright/test').PlaywrightWorkerArgs & import('@playwright/test').PlaywrightWorkerOptions & { site: Site }>}
  */
 export const test = base.extend({
-  context: async ({}, use) => {
+  scrollbars: [false, { option: true }],
+
+  context: async ({ scrollbars }, use) => {
     const context = await chromium.launchPersistentContext('', {
       channel: 'chromium',
       args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
+      ignoreDefaultArgs: scrollbars ? ['--hide-scrollbars'] : undefined,
     });
     await use(context);
     await context.close();
@@ -109,6 +113,8 @@ export function panelOn(page) {
     panel,
     /** The box the reader sees. */
     box: panel.locator('.panel'),
+    /** The strip along its top, with its name and the close button. */
+    top: panel.locator('.top'),
     pronunciation: panel.locator('[data-field="pronunciation"]'),
     expression: panel.locator('[data-field="expression"]'),
     kind: panel.locator('[data-field="kind"]'),
