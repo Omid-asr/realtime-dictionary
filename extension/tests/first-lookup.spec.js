@@ -31,7 +31,7 @@ test('the panel shows the Explanation the tray app streams', async ({ page, tray
   const panel = panelOn(page);
   await expect(panel.pronunciation).toHaveText('/ˌtɜːn ˈdaʊn/');
   await expect(panel.expression).toHaveText('turn (something) down');
-  await expect(panel.kind).toHaveText('phrasal verb');
+  await expect(panel.kind).toHaveText('فعل عبارتی');
   await expect(panel.meaning).toHaveText('پیشنهاد یا درخواستی را قبول نکردن و رد کردن (معمولاً مؤدبانه ولی قاطع).');
   await expect(panel.equivalents).toHaveText('«رد کردن»، «قبول نکردن»');
   await expect(panel.inThisSentence).toHaveText('«شغل را به او پیشنهاد دادند، ولی او قبول نکرد.»');
@@ -180,5 +180,5 @@ test('the panel says so when the background script goes away in the middle of an
 
   await backgroundScriptGoesAway(context);
 
-  await expect(panel.notice).toHaveText('نشد این را توضیح بدهم. دوباره امتحان کنید.');
+  await expect(panel.notice).toHaveText('نشد این را توضیح بدهم. برای امتحان دوباره کلیک کنید.');
 });

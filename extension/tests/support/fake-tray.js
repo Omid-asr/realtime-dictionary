@@ -11,13 +11,14 @@ export const TURNED_DOWN_ID = '01a2474f-9f8a-7b3c-8d4e-5f6071829304';
 /**
  * The reply the tray app streams for "They offered him the job, but he turned it down."
  * (pointed word: "down"), as recorded in the Meaning quality test. Long lines come in pieces.
+ * The tray app adds where the HIGHLIGHT words are in the sentence, and the kind in Persian.
  */
 export const TURNED_DOWN = [
   { type: 'start', repeat: false },
   { type: 'line', label: 'EXPRESSION', text: 'turned it down — turn (something) down' },
-  { type: 'line', label: 'HIGHLIGHT', text: 'turned | down' },
+  { type: 'line', label: 'HIGHLIGHT', text: 'turned | down', spans: [[33, 6], [43, 4]] },
   { type: 'line', label: 'PRONUNCIATION', text: '/ˌtɜːn ˈdaʊn/' },
-  { type: 'line', label: 'KIND', text: 'phrasal verb' },
+  { type: 'line', label: 'KIND', text: 'phrasal verb', shown: 'فعل عبارتی' },
   { type: 'line', label: 'MEANING', text: 'پیشنهاد یا درخواستی را قبول نکردن' },
   { type: 'line', label: 'MEANING', text: ' و رد کردن (معمولاً مؤدبانه ولی قاطع).' },
   { type: 'line', label: 'EQUIVALENTS', text: '«رد کردن»، «قبول نکردن»' },

@@ -107,9 +107,14 @@ export function panelOn(page) {
   const panel = page.locator('#realtime-dictionary-panel');
   return {
     panel,
+    /** The box the reader sees. */
+    box: panel.locator('.panel'),
     pronunciation: panel.locator('[data-field="pronunciation"]'),
     expression: panel.locator('[data-field="expression"]'),
     kind: panel.locator('[data-field="kind"]'),
+    /** The reader's sentence, repeated in the panel, and the words lit up in it. */
+    sentence: panel.locator('[data-field="sentence"]'),
+    marks: panel.locator('[data-field="sentence"] mark'),
     meaning: panel.locator('[data-field="meaning"]'),
     equivalents: panel.locator('[data-field="equivalents"]'),
     inThisSentence: panel.locator('[data-field="in-this-sentence"]'),
@@ -117,6 +122,18 @@ export function panelOn(page) {
     saved: panel.locator('[data-field="saved"]'),
     close: panel.locator('[data-action="close"]'),
   };
+}
+
+/**
+ * The words lit up in the page itself, in the order they stand in it.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+export function highlightedIn(page) {
+  return page.evaluate(() => {
+    const highlight = CSS.highlights.get('realtime-dictionary');
+    return highlight ? [...highlight].map((range) => range.toString()) : [];
+  });
 }
 
 /**

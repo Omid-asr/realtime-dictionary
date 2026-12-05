@@ -19,5 +19,17 @@
   <p id="mixed">It cost 1,250 dollars in 2019, and نیمی was paid up-front.</p>
 
   <div id="gap"></div>
+
+  <p><input id="note" aria-label="A note"></p>
+
+  <iframe id="embedded" title="An embedded frame" srcdoc="<p>Something embedded in the page.</p>" width="300" height="80"></iframe>
+
+  <div id="rest" style="height: 2000px"></div>
+
+  <script>
+    // What the page itself hears from the keyboard.
+    window.keysHeard = [];
+    document.addEventListener('keydown', (event) => window.keysHeard.push(event.key));
+  </script>
 </body>
 </html>

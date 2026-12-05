@@ -204,7 +204,7 @@ public sealed class Notebook : IDisposable
     /// sentence in the same Explanation Language, not deleted, where the pointed word is
     /// one of its HIGHLIGHT words or was answered with it before. Null when there is none.
     /// </summary>
-    public (Guid LookupId, Explanation Explanation)? FindSaved(LookupKey key)
+    public (Guid LookupId, Explanation Explanation, IReadOnlyList<(int Start, int Length)> Spans)? FindSaved(LookupKey key)
     {
         lock (_oneAtATime)
         {
@@ -224,9 +224,9 @@ public sealed class Notebook : IDisposable
             {
                 if (rows.IsDBNull(2)) continue;   // every answer it got was rejected
                 var pointedBefore = rows.GetBoolean(3);
-                var onHighlight = SentenceText.Overlap(
-                    SentenceText.SpansFromText(rows.GetString(1)), [(key.WordStart, key.WordLength)]);
-                if (onHighlight || pointedBefore) return (Guid.Parse(rows.GetString(0)), Explanation.FromText(rows.GetString(2)));
+                var spans = SentenceText.SpansFromText(rows.GetString(1));
+                var onHighlight = SentenceText.Overlap(spans, [(key.WordStart, key.WordLength)]);
+                if (onHighlight || pointedBefore) return (Guid.Parse(rows.GetString(0)), Explanation.FromText(rows.GetString(2)), spans);
             }
             return null;
         }

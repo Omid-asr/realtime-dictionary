@@ -1,5 +1,7 @@
 // @ts-check
-// Finds the word under a point of the page, and the sentence that word sits in.
+// Finds the word under a point of the page, and the sentence that word sits in. It also
+// remembers where each character of that sentence is in the page, so that words of the
+// sentence can be lit up later.
 
 /**
  * @typedef {object} PointedWord
@@ -8,6 +10,9 @@
  * @property {string} sentence   The whole sentence.
  * @property {string} before     The sentence before it in the same block, or "".
  * @property {string} after      The sentence after it in the same block, or "".
+ * @property {Element} block     The paragraph, heading, list item... the word sits in.
+ * @property {(start: number, length: number) => Range | null} placeOf
+ *   Where a stretch of the sentence is in the page: `start` is counted like `wordStart`.
  */
 
 /** A word is made of letters and digits; apostrophes and hyphens inside it belong to it. */
@@ -93,7 +98,8 @@ function isOver(node, start, end, x, y) {
  * @returns {PointedWord | null}
  */
 function withSentence(node, startInNode, word) {
-  const { text, index } = textOfBlock(blockOf(node), node, startInNode);
+  const block = blockOf(node);
+  const { text, index, placeOf } = textOfBlock(block, node, startInNode);
   if (index < 0) return null;
   const parts = sentencesOf(text);
   const at = parts.findIndex((part) => index >= part.start && index < part.end);
@@ -103,12 +109,17 @@ function withSentence(node, startInNode, word) {
   const lead = raw.length - raw.trimStart().length;
   const before = at > 0 ? text.slice(parts[at - 1].start, parts[at - 1].end).trim() : '';
   const after = at + 1 < parts.length ? text.slice(parts[at + 1].start, parts[at + 1].end).trim() : '';
+  const sentenceStart = parts[at].start + lead;
+  const sentence = raw.trim();
   return {
     word,
-    wordStart: index - parts[at].start - lead,
-    sentence: raw.trim(),
+    wordStart: index - sentenceStart,
+    sentence,
     before: before.slice(-CONTEXT_LENGTH),
     after: after.slice(0, CONTEXT_LENGTH),
+    block,
+    placeOf: (start, length) =>
+      start >= 0 && length > 0 && start + length <= sentence.length ? placeOf(sentenceStart + start, length) : null,
   };
 }
 
@@ -132,7 +143,8 @@ function isInline(element) {
 /**
  * The text of a block as the reader sees it: runs of spaces and line ends in the page's
  * source become one space, and a line break or an inner block becomes a line end.
- * Also says where the character at `targetOffset` of `target` landed in that text.
+ * Also says where the character at `targetOffset` of `target` landed in that text, and
+ * gives back `placeOf`, which finds a stretch of that text in the page again.
  *
  * @param {Element} block
  * @param {Text} target
@@ -141,6 +153,16 @@ function isInline(element) {
 function textOfBlock(block, target, targetOffset) {
   /** @type {string[]} */
   const out = [];
+  // Where each character of `out` came from. A line end comes from no character of the page.
+  /** @type {(Text | null)[]} */
+  const nodes = [];
+  /** @type {number[]} */
+  const offsets = [];
+  const put = (/** @type {string} */ c, /** @type {Text | null} */ node, /** @type {number} */ offset) => {
+    out.push(c);
+    nodes.push(node);
+    offsets.push(offset);
+  };
   let index = -1;
   /** @type {Element | null} */
   let lastOwner = null;
@@ -148,8 +170,12 @@ function textOfBlock(block, target, targetOffset) {
   const owners = new Map();
 
   const lineEnd = () => {
-    if (out.at(-1) === ' ') out.pop();
-    if (out.length > 0 && out.at(-1) !== '\n') out.push('\n');
+    if (out.at(-1) === ' ') {
+      out.pop();
+      nodes.pop();
+      offsets.pop();
+    }
+    if (out.length > 0 && out.at(-1) !== '\n') put('\n', null, 0);
   };
 
   const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
@@ -174,13 +200,42 @@ function textOfBlock(block, target, targetOffset) {
       if (node === target && i === targetOffset) index = out.length;
       const c = data[i];
       if (/\s/.test(c)) {
-        if (out.length > 0 && out.at(-1) !== ' ' && out.at(-1) !== '\n') out.push(' ');
+        if (out.length > 0 && out.at(-1) !== ' ' && out.at(-1) !== '\n') put(' ', node, i);
       } else {
-        out.push(c);
+        put(c, node, i);
       }
     }
   }
-  return { text: out.join(''), index };
+  return {
+    text: out.join(''),
+    index,
+    /**
+     * The stretch of the page that these characters of the text came from.
+     *
+     * @param {number} start
+     * @param {number} length
+     */
+    placeOf(start, length) {
+      let first = -1;
+      let last = -1;
+      for (let i = start; i < start + length && i < out.length; i++) {
+        if (!nodes[i]) continue;
+        if (first < 0) first = i;
+        last = i;
+      }
+      const from = nodes[first];
+      const to = nodes[last];
+      if (!from || !to) return null;
+      try {
+        const range = document.createRange();
+        range.setStart(from, offsets[first]);
+        range.setEnd(to, offsets[last] + 1);
+        return range;
+      } catch {
+        return null;   // the page has changed this text since the click
+      }
+    },
+  };
 }
 
 /**

@@ -28,6 +28,17 @@ public sealed record ExplainEvent
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Text { get; init; }
 
+    /// <summary>
+    /// On the HIGHLIGHT line: where its words are in the sentence as it was sent, as
+    /// [start, length] pairs. The panel lights up these places, in the page and in the sentence.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[][]? Spans { get; init; }
+
+    /// <summary>On the KIND line: the kind in the Explanation Language, as the panel shows it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Shown { get; init; }
+
     /// <summary>On end: whether the Lookup is saved in the Notebook.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Saved { get; init; }

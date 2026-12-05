@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- A page that lets nothing in from outside itself: no fonts, no styles, no scripts, no connections. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <title>A page with heavy-handed styles | Example Stories</title>
+  <style>
+    body { font: 18px/1.6 Georgia, serif; max-width: 560px; margin: 40px; }
+
+    /* Rules written without a thought for anything a browser extension draws. */
+    * { color: red !important; font-size: 40px !important; direction: rtl !important; letter-spacing: 6px !important; }
+    div { display: none !important; position: static !important; width: 10px !important; }
+    #realtime-dictionary-panel { display: none !important; top: 900px !important; opacity: 0 !important; }
+    button, mark, span { background: lime !important; float: left !important; }
+  </style>
+</head>
+<body>
+  <p id="offer">Daniel had waited months for the call. They offered him the job, but he turned it down. Nobody understood why.</p>
+</body>
+</html>

@@ -32,7 +32,7 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
             if (!_beingAnswered.TryGetValue(key, out reply!))
             {
                 _beingAnswered[key] = reply = new Reply();
-                reply.Work = Task.Run(() => AnswerAsync(request, key, reply));
+                reply.Work = Task.Run(() => AnswerAsync(request, key, lead, reply));
             }
         }
         return reply.ReadAsync(readerGone);
@@ -48,14 +48,27 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
         _closing.Dispose();
     }
 
-    private async Task AnswerAsync(ExplainRequest request, LookupKey key, Reply reply)
+    /// <param name="lead">How many spaces the sentence as sent has before its first word.</param>
+    private async Task AnswerAsync(ExplainRequest request, LookupKey key, int lead, Reply reply)
     {
+        // A line as the panel gets it: two of them carry more than the model's words.
+        ExplainEvent Line(string label, string text, IReadOnlyList<(int Start, int Length)>? savedSpans = null) => label switch
+        {
+            "HIGHLIGHT" => ExplainEvent.Line(label, text) with
+            {
+                Spans = [.. (savedSpans ?? SentenceText.HighlightSpans(key.SentenceKey, text, key.WordStart, key.WordLength))
+                    .Select(span => new[] { span.Start + lead, span.Length })],
+            },
+            "KIND" => ExplainEvent.Line(label, text) with { Shown = KindLabels.In(key.ExplanationLanguage, text) },
+            _ => ExplainEvent.Line(label, text),
+        };
+
         try
         {
-            if (notebook.FindSaved(key) is var (lookupId, saved))
+            if (notebook.FindSaved(key) is var (lookupId, saved, spans))
             {
                 reply.Add(ExplainEvent.Start(repeat: true));
-                foreach (var (label, text) in saved.Lines) reply.Add(ExplainEvent.Line(label, text));
+                foreach (var (label, text) in saved.Lines) reply.Add(Line(label, text, spans));
                 try
                 {
                     notebook.RecordRepeat(lookupId, request.Word, key.WordStart);
@@ -76,7 +89,7 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
                     case AnswerLine line:
                         if (!started) reply.Add(ExplainEvent.Start(repeat: false));
                         started = true;
-                        reply.Add(ExplainEvent.Line(line.Label, line.Text));
+                        reply.Add(Line(line.Label, line.Text));
                         break;
                     case AnswerStartsOver:
                         reply.Add(ExplainEvent.Restart());
