@@ -27,10 +27,22 @@ public sealed record NewLookup
     public required string StartedBy { get; init; }
 }
 
+/// <summary>A saved Lookup as a repeat shows it.</summary>
+/// <param name="Spans">Where the HIGHLIGHT words are in the sentence.</param>
+/// <param name="More">The Example and Details the reader opened for this answer, if any.</param>
+public sealed record SavedLookup(
+    Guid LookupId, Explanation Explanation, IReadOnlyList<(int Start, int Length)> Spans, LabelledAnswer? More);
+
+/// <summary>What More needs of a saved Lookup: the answer on show and what Explain was sent for it.</summary>
+/// <param name="AnswerId">The answer on show: the last one not rejected.</param>
+/// <param name="More">The More already saved for that answer, if any.</param>
+public sealed record LookupForMore(
+    Guid LookupId, Guid AnswerId, string SentText, string ExplanationLanguage, Explanation Explanation, LabelledAnswer? More);
+
 /// <summary>
 /// The Notebook: one SQLite file in the app's data folder, opened only by the tray app.
-/// It holds the saved Lookups with their answers, the Reading Sources, the repeats and
-/// the cost ledger. It is also the cache: a repeat is answered from here.
+/// It holds the saved Lookups with their answers and any More, the Reading Sources, the
+/// repeats and the cost ledger. It is also the cache: a repeat is answered from here.
 ///
 /// Every record is made ready for syncing with the phone later: its id is made on this
 /// device and begins with the time (UUIDv7), it carries its created and changed times,
@@ -150,6 +162,41 @@ public sealed class Notebook : IDisposable
         PRAGMA user_version = 1;
         """;
 
+    /// <summary>Added on 2026-12-05 to files of version 1: the More a reader opened under an answer.</summary>
+    private const string MoreTable = """
+        CREATE TABLE more (
+            id              TEXT PRIMARY KEY,
+            created_at      TEXT NOT NULL,
+            changed_at      TEXT NOT NULL,
+            device_id       TEXT NOT NULL,
+            owner_id        TEXT,
+            deleted         INTEGER NOT NULL DEFAULT 0,
+            lookup_id       TEXT NOT NULL REFERENCES lookup (id),
+            answer_id       TEXT NOT NULL REFERENCES answer (id),   -- the answer it was opened under
+            lines           TEXT NOT NULL,      -- the labelled lines, one "LABEL: text" per line
+            prompt_version  TEXT NOT NULL,
+            model           TEXT NOT NULL,
+            effort          TEXT NOT NULL
+        );
+        CREATE INDEX more_by_answer ON more (answer_id);
+
+        PRAGMA user_version = 2;
+        """;
+
+    /// <summary>The id of the answer of Lookup "l" that is shown: the last one not rejected.</summary>
+    private const string AnswerOnShow = """
+        (SELECT shown.id FROM answer shown
+          WHERE shown.lookup_id = l.id AND shown.rejected = 0 AND shown.deleted = 0
+          ORDER BY shown.position DESC LIMIT 1)
+        """;
+
+    /// <summary>The lines of the More saved for answer "a", or null.</summary>
+    private const string SavedMore = """
+        (SELECT m.lines FROM more m
+          WHERE m.answer_id = a.id AND m.deleted = 0
+          ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)
+        """;
+
     private readonly SqliteConnection _file;
     private readonly TimeProvider _clock;
     private readonly string _device;
@@ -161,7 +208,9 @@ public sealed class Notebook : IDisposable
         _clock = clock;
         using (var setUp = _file.BeginTransaction())
         {
+            // A file is brought up to date one version at a time; nothing already in it changes.
             if ((long)Scalar("PRAGMA user_version")! == 0) Run(Schema);
+            if ((long)Scalar("PRAGMA user_version")! == 1) Run(MoreTable);
             _device = (string?)Scalar("SELECT id FROM this_device") ?? NewId();
             Run("INSERT OR IGNORE INTO this_device (id, created_at) VALUES ($id, $now)", ("$id", _device), ("$now", Now()));
             Run("""
@@ -204,33 +253,53 @@ public sealed class Notebook : IDisposable
     /// sentence in the same Explanation Language, not deleted, where the pointed word is
     /// one of its HIGHLIGHT words or was answered with it before. Null when there is none.
     /// </summary>
-    public (Guid LookupId, Explanation Explanation, IReadOnlyList<(int Start, int Length)> Spans)? FindSaved(LookupKey key)
+    public SavedLookup? FindSaved(LookupKey key)
     {
         lock (_oneAtATime)
         {
-            using var command = Command("""
-                SELECT l.id, l.highlight_spans,
-                       (SELECT a.lines FROM answer a
-                         WHERE a.lookup_id = l.id AND a.rejected = 0 AND a.deleted = 0
-                         ORDER BY a.position DESC LIMIT 1),
+            using var command = Command($"""
+                SELECT l.id, l.highlight_spans, a.lines, {SavedMore},
                        EXISTS (SELECT 1 FROM repeat r
                                 WHERE r.lookup_id = l.id AND r.pointed_word_start = $start AND r.deleted = 0)
-                  FROM lookup l
+                  FROM lookup l JOIN answer a ON a.id = {AnswerOnShow}
                  WHERE l.sentence_key = $sentence AND l.explanation_language = $language AND l.deleted = 0
                  ORDER BY l.created_at DESC, l.rowid DESC
                 """, ("$sentence", key.SentenceKey), ("$language", key.ExplanationLanguage), ("$start", key.WordStart));
             using var rows = command.ExecuteReader();
-            while (rows.Read())
+            while (rows.Read())   // a Lookup whose every answer was rejected is not among them
             {
-                if (rows.IsDBNull(2)) continue;   // every answer it got was rejected
-                var pointedBefore = rows.GetBoolean(3);
+                var pointedBefore = rows.GetBoolean(4);
                 var spans = SentenceText.SpansFromText(rows.GetString(1));
                 var onHighlight = SentenceText.Overlap(spans, [(key.WordStart, key.WordLength)]);
-                if (onHighlight || pointedBefore) return (Guid.Parse(rows.GetString(0)), Explanation.FromText(rows.GetString(2)), spans);
+                if (onHighlight || pointedBefore)
+                    return new(Guid.Parse(rows.GetString(0)), ExplanationFrom(rows.GetString(2)), spans, MoreFrom(rows, 3));
             }
             return null;
         }
     }
+
+    /// <summary>What More needs of this Lookup. Null when it isn't saved, or has no answer left to show.</summary>
+    public LookupForMore? FindForMore(Guid lookupId)
+    {
+        lock (_oneAtATime)
+        {
+            using var command = Command($"""
+                SELECT a.id, l.sent_text, l.explanation_language, a.lines, {SavedMore}
+                  FROM lookup l JOIN answer a ON a.id = {AnswerOnShow}
+                 WHERE l.id = $id AND l.deleted = 0
+                """, ("$id", Text(lookupId)));
+            using var rows = command.ExecuteReader();
+            return rows.Read()
+                ? new(lookupId, Guid.Parse(rows.GetString(0)), rows.GetString(1), rows.GetString(2),
+                    ExplanationFrom(rows.GetString(3)), MoreFrom(rows, 4))
+                : null;
+        }
+    }
+
+    private static Explanation ExplanationFrom(string lines) => new(LabelledAnswer.LinesFrom(lines));
+
+    private static LabelledAnswer? MoreFrom(SqliteDataReader rows, int column) =>
+        rows.IsDBNull(column) ? null : new(LabelledAnswer.LinesFrom(rows.GetString(column)));
 
     /// <summary>Counts one more look at a saved Lookup.</summary>
     public void RecordRepeat(Guid lookupId, string pointedWord, int pointedWordStart)
@@ -266,10 +335,34 @@ public sealed class Notebook : IDisposable
         }
     }
 
-    /// <summary>Records a model call that saved no Lookup: it failed, or its answer was no Explanation.</summary>
-    public void RecordModelCall(ModelCall call)
+    /// <summary>
+    /// Saves the More a reader opened under a Lookup's answer, with the model call that
+    /// paid for it.
+    /// </summary>
+    public void SaveMore(Guid lookupId, Guid answerId, LabelledAnswer more, ModelCall call)
     {
-        lock (_oneAtATime) AddModelCall(call, lookupId: null);
+        lock (_oneAtATime)
+        {
+            using var all = _file.BeginTransaction();
+            Run("""
+                INSERT INTO more (id, created_at, changed_at, device_id, lookup_id, answer_id, lines, prompt_version, model, effort)
+                VALUES ($id, $now, $now, $device, $lookup, $answer, $lines, $prompt, $model, $effort)
+                """,
+                ("$id", NewId()), ("$now", Now()), ("$device", _device),
+                ("$lookup", Text(lookupId)), ("$answer", Text(answerId)), ("$lines", more.AsText()),
+                ("$prompt", MeaningEngineSetup.PromptVersion), ("$model", call.Model), ("$effort", call.Effort));
+            AddModelCall(call, lookupId);
+            all.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Records a model call that saved nothing: it failed, or its answer was not complete.
+    /// </summary>
+    /// <param name="lookupId">The saved Lookup the call was made for, when there is one.</param>
+    public void RecordModelCall(ModelCall call, Guid? lookupId = null)
+    {
+        lock (_oneAtATime) AddModelCall(call, lookupId);
     }
 
     /// <summary>

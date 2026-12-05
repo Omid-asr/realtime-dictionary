@@ -49,8 +49,20 @@ public sealed class TrayUnderTest : IAsyncDisposable
     /// <summary>Exits the app and starts it again on the same data folder.</summary>
     public async Task RestartAsync()
     {
+        await StopAsync();
+        await StartAgainAsync();
+    }
+
+    /// <summary>Exits the app; its data folder stays.</summary>
+    public async Task StopAsync()
+    {
         Extension.Dispose();
         await Server.DisposeAsync();
+    }
+
+    /// <summary>Starts the app again after <see cref="StopAsync"/>, on the same data folder.</summary>
+    public async Task StartAgainAsync()
+    {
         Server = await TrayServer.StartAsync(_options);
         Extension = CallerFrom(ExtensionOrigin);
     }
@@ -63,10 +75,17 @@ public sealed class TrayUnderTest : IAsyncDisposable
     }
 
     /// <summary>Sends Explain and returns the reply's events as they arrive.</summary>
-    public async IAsyncEnumerable<JsonElement> ExplainAsync(
-        object request, [EnumeratorCancellation] CancellationToken cancel = default)
+    public IAsyncEnumerable<JsonElement> ExplainAsync(object request, CancellationToken cancel = default) =>
+        StreamAsync("/explain", request, cancel);
+
+    /// <summary>Sends More for a saved Lookup and returns the reply's events as they arrive.</summary>
+    public IAsyncEnumerable<JsonElement> MoreAsync(string lookupId, CancellationToken cancel = default) =>
+        StreamAsync("/more", new { lookupId }, cancel);
+
+    private async IAsyncEnumerable<JsonElement> StreamAsync(
+        string path, object request, [EnumeratorCancellation] CancellationToken cancel)
     {
-        using var message = new HttpRequestMessage(HttpMethod.Post, "/explain") { Content = JsonContent.Create(request) };
+        using var message = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(request) };
         using var response = await Extension.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancel);
         response.EnsureSuccessStatusCode();
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(cancel));

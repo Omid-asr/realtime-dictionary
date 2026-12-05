@@ -119,11 +119,13 @@ public class SavedLookupTests
         tray.Claude.PlayBack(TurnedDownAnswer);
         tray.Clock.Now = new DateTimeOffset(2026, 12, 5, 21, 15, 30, 250, TimeSpan.FromHours(3.5));   // 17:45:30.250 UTC
 
-        await tray.ExplainAsync(TurnedDown()).ToListAsync();
+        var first = await tray.ExplainAsync(TurnedDown()).ToListAsync();
         await tray.ExplainAsync(TurnedDown()).ToListAsync();   // a repeat
+        tray.Claude.PlayBack("EXAMPLE: The bank [[turned]] her [[down]].\nTRANSLATION: «بانک درخواستش را رد کرد.»");
+        await tray.MoreAsync(first[^1].GetProperty("lookupId").GetString()!).ToListAsync();
 
         var device = Assert.Single(tray.Notebook.Rows("this_device"))["id"];
-        var tables = new[] { "reading_source", "lookup", "answer", "repeat", "model_call" };
+        var tables = new[] { "reading_source", "lookup", "answer", "more", "repeat", "model_call" };
         Assert.Equal([.. tables.Append("this_device").Order()], tray.Notebook.Tables());
         foreach (var table in tables)
         {

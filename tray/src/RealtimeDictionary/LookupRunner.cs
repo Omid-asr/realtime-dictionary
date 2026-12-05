@@ -6,15 +6,17 @@ using RealtimeDictionary.Storage;
 namespace RealtimeDictionary;
 
 /// <summary>
-/// Answers Explain. A Lookup that repeats a saved one is answered from the Notebook, at
-/// once and free. Any other is answered by the Meaning Engine and saved, with the cost of
-/// the call. The work runs to its end whoever is listening: closing the panel in the
-/// middle of an answer doesn't lose a Lookup that was paid for, and a second request for
-/// a Lookup that is still being answered listens to the same answer.
+/// Answers Explain and More. A Lookup that repeats a saved one is answered from the
+/// Notebook, at once and free, and so is a More that was opened before. Anything else is
+/// answered by the Meaning Engine and saved, with the cost of the call. The work runs to
+/// its end whoever is listening: closing the panel in the middle of an answer doesn't
+/// lose what was paid for, and a second request for an answer that is still being
+/// written listens to the same answer.
 /// </summary>
 public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDisposable
 {
-    private readonly Dictionary<LookupKey, Reply> _beingAnswered = [];
+    /// <summary>The replies being written, by what was asked: a <see cref="LookupKey"/> for Explain, a Lookup's id for More.</summary>
+    private readonly Dictionary<object, Reply> _beingAnswered = [];
     private readonly CancellationTokenSource _closing = new();
 
     /// <summary>The reply's events, from its first, as they come.</summary>
@@ -32,7 +34,27 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
             if (!_beingAnswered.TryGetValue(key, out reply!))
             {
                 _beingAnswered[key] = reply = new Reply();
-                reply.Work = Task.Run(() => AnswerAsync(request, key, lead, reply));
+                reply.Work = Task.Run(() => RunToItsEndAsync(key, reply, () => WriteExplainReplyAsync(request, key, lead, reply)));
+            }
+        }
+        return reply.ReadAsync(readerGone);
+    }
+
+    /// <summary>
+    /// The events of More for a saved Lookup, from the first, as they come. Null when
+    /// there is no such Lookup.
+    /// </summary>
+    /// <param name="readerGone">Stops this reader only; the call itself goes on.</param>
+    public IAsyncEnumerable<ExplainEvent>? MoreAsync(Guid lookupId, CancellationToken readerGone)
+    {
+        Reply reply;
+        lock (_beingAnswered)
+        {
+            if (!_beingAnswered.TryGetValue(lookupId, out reply!))
+            {
+                if (notebook.FindForMore(lookupId) is not { } lookup) return null;
+                _beingAnswered[lookupId] = reply = new Reply();
+                reply.Work = Task.Run(() => RunToItsEndAsync(lookupId, reply, () => WriteMoreReplyAsync(lookup, reply)));
             }
         }
         return reply.ReadAsync(readerGone);
@@ -44,12 +66,33 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
         _closing.Cancel();
         Task[] running;
         lock (_beingAnswered) running = [.. _beingAnswered.Values.Select(reply => reply.Work)];
-        await Task.WhenAll(running);   // none of them throws: see AnswerAsync
+        await Task.WhenAll(running);   // none of them throws: see RunToItsEndAsync
         _closing.Dispose();
     }
 
+    /// <summary>Runs the work that writes a reply, and ends the reply whatever happens to that work.</summary>
+    private async Task RunToItsEndAsync(object asked, Reply reply, Func<Task> work)
+    {
+        try
+        {
+            await work();
+        }
+        catch (Exception)
+        {
+            // Most likely the Notebook can't be read or written (a full disk, a locked file).
+            // Nobody waits for this work, so whatever went wrong ends here, with a reply that
+            // says so: an answer already on show stays, it just isn't saved.
+            reply.Add(reply.HasLines ? ExplainEvent.End(savedAs: null) : ExplainEvent.Notice(ExplainEvent.Failed));
+        }
+        finally
+        {
+            lock (_beingAnswered) _beingAnswered.Remove(asked);
+            reply.Complete();
+        }
+    }
+
     /// <param name="lead">How many spaces the sentence as sent has before its first word.</param>
-    private async Task AnswerAsync(ExplainRequest request, LookupKey key, int lead, Reply reply)
+    private async Task WriteExplainReplyAsync(ExplainRequest request, LookupKey key, int lead, Reply reply)
     {
         // A line as the panel gets it: two of them carry more than the model's words.
         ExplainEvent Line(string label, string text, IReadOnlyList<(int Start, int Length)>? savedSpans = null) => label switch
@@ -63,59 +106,94 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
             _ => ExplainEvent.Line(label, text),
         };
 
-        try
+        if (notebook.FindSaved(key) is { } saved)
         {
-            if (notebook.FindSaved(key) is var (lookupId, saved, spans))
+            reply.Add(ExplainEvent.Start(repeat: true));
+            foreach (var (label, text) in saved.Explanation.Lines) reply.Add(Line(label, text, saved.Spans));
+            // A More the reader opened before comes back with the Explanation.
+            foreach (var (label, text) in saved.More?.Lines ?? []) reply.Add(MoreLine(label, text));
+            try
             {
-                reply.Add(ExplainEvent.Start(repeat: true));
-                foreach (var (label, text) in saved.Lines) reply.Add(Line(label, text, spans));
-                try
-                {
-                    notebook.RecordRepeat(lookupId, request.Word, key.WordStart);
-                }
-                catch (SqliteException)
-                {
-                    // The answer is on show and the Lookup is saved; only the count of this look is lost.
-                }
-                reply.Add(ExplainEvent.End(savedAs: lookupId));
-                return;
+                notebook.RecordRepeat(saved.LookupId, request.Word, key.WordStart);
             }
+            catch (SqliteException)
+            {
+                // The answer is on show and the Lookup is saved; only the count of this look is lost.
+            }
+            reply.Add(ExplainEvent.End(savedAs: saved.LookupId));
+            return;
+        }
 
-            var started = false;
-            await foreach (var output in engine.ExplainAsync(request, _closing.Token))
+        await RelayAsync(
+            engine.ExplainAsync(request, _closing.Token), reply, (label, text) => Line(label, text),
+            save: (answer, call) => notebook.Save(NewLookupFrom(request, key, new Explanation(answer.Lines)), call),
+            madeFor: null);
+    }
+
+    private async Task WriteMoreReplyAsync(LookupForMore lookup, Reply reply)
+    {
+        if (lookup.More is { } saved)
+        {
+            reply.Add(ExplainEvent.Start(repeat: true));
+            foreach (var (label, text) in saved.Lines) reply.Add(MoreLine(label, text));
+            reply.Add(ExplainEvent.End(savedAs: lookup.LookupId));
+            return;
+        }
+
+        await RelayAsync(
+            engine.MoreAsync(lookup.SentText, lookup.ExplanationLanguage, lookup.Explanation, _closing.Token), reply, MoreLine,
+            save: (more, call) =>
             {
-                switch (output)
-                {
-                    case AnswerLine line:
-                        if (!started) reply.Add(ExplainEvent.Start(repeat: false));
-                        started = true;
-                        reply.Add(Line(line.Label, line.Text));
-                        break;
-                    case AnswerStartsOver:
-                        reply.Add(ExplainEvent.Restart());
-                        break;
-                    case AnswerEnded { Explanation: null } ended:
-                        if (ended.Call is not null) notebook.RecordModelCall(ended.Call);
-                        reply.Add(ExplainEvent.Notice(ended.Problem ?? ExplainEvent.Failed));
-                        break;
-                    case AnswerEnded { Explanation: { } explanation, Call: { } call }:
-                        reply.Add(ExplainEvent.End(savedAs: notebook.Save(NewLookupFrom(request, key, explanation), call)));
-                        break;
-                }
+                notebook.SaveMore(lookup.LookupId, lookup.AnswerId, more, call);
+                return lookup.LookupId;
+            },
+            madeFor: lookup.LookupId);
+    }
+
+    /// <summary>
+    /// Passes the Meaning Engine's answer on as the reply's events, saves a complete
+    /// answer, and writes the call down in the ledger either way.
+    /// </summary>
+    /// <param name="asEvent">A line of the answer as the panel gets it.</param>
+    /// <param name="save">Saves the complete answer with its call, and gives back the Lookup's id.</param>
+    /// <param name="madeFor">The saved Lookup the call is for, when there is one already.</param>
+    private async Task RelayAsync(
+        IAsyncEnumerable<EngineOutput> answer, Reply reply, Func<string, string, ExplainEvent> asEvent,
+        Func<LabelledAnswer, ModelCall, Guid> save, Guid? madeFor)
+    {
+        var started = false;
+        await foreach (var output in answer)
+        {
+            switch (output)
+            {
+                case AnswerLine line:
+                    if (!started) reply.Add(ExplainEvent.Start(repeat: false));
+                    started = true;
+                    reply.Add(asEvent(line.Label, line.Text));
+                    break;
+                case AnswerStartsOver:
+                    reply.Add(ExplainEvent.Restart());
+                    break;
+                case AnswerEnded { Answer: null } ended:
+                    if (ended.Call is not null) notebook.RecordModelCall(ended.Call, madeFor);
+                    reply.Add(ExplainEvent.Notice(ended.Problem ?? ExplainEvent.Failed));
+                    break;
+                case AnswerEnded { Answer: { } complete, Call: { } call }:
+                    reply.Add(ExplainEvent.End(savedAs: save(complete, call)));
+                    break;
             }
         }
-        catch (Exception)
-        {
-            // Most likely the Notebook can't be read or written (a full disk, a locked file).
-            // Nobody waits for this work, so whatever went wrong ends here, with a reply that
-            // says so: an answer already on show stays, it just isn't saved.
-            reply.Add(reply.HasLines ? ExplainEvent.End(savedAs: null) : ExplainEvent.Notice(ExplainEvent.Failed));
-        }
-        finally
-        {
-            lock (_beingAnswered) _beingAnswered.Remove(key);
-            reply.Complete();
-        }
+    }
+
+    /// <summary>
+    /// A line of More as the panel gets it. The Example comes without the model's [[ ]]
+    /// marks, and says where the marked words are.
+    /// </summary>
+    private static ExplainEvent MoreLine(string label, string text)
+    {
+        if (label != "EXAMPLE") return ExplainEvent.Line(label, text);
+        var (example, spans) = MarkedText.Read(text);
+        return ExplainEvent.Line(label, example) with { Spans = [.. spans.Select(span => new[] { span.Start, span.Length })] };
     }
 
     private static NewLookup NewLookupFrom(ExplainRequest request, LookupKey key, Explanation explanation)

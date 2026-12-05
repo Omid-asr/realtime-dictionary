@@ -26,21 +26,77 @@ export const TURNED_DOWN = [
 ];
 
 /**
+ * The reply the tray app streams to More for that Lookup: one Example, where the
+ * Expression's words are in it, and its Persian version.
+ */
+export const TURNED_DOWN_MORE = [
+  { type: 'start', repeat: false },
+  { type: 'line', label: 'EXAMPLE', text: 'She applied for the loan twice, but the bank turned her down both times.', spans: [[45, 6], [56, 4]] },
+  { type: 'line', label: 'TRANSLATION', text: '«دو بار درخواست وام داد، ولی بانک' },
+  { type: 'line', label: 'TRANSLATION', text: ' هر دو بار درخواستش را رد کرد.»' },
+  { type: 'end', saved: true, lookupId: TURNED_DOWN_ID },
+];
+
+/**
+ * A reply to play back: its events, the one before which it waits to be released, and
+ * whether the connection breaks after the last one in place of a proper end.
+ * @typedef {{ events: object[], holdBefore: number, released: Promise<void>, breaksOff?: boolean }} Script
+ */
+
+/** @returns {Script} */
+const whole = (/** @type {object[]} */ events) => ({ events, holdBefore: -1, released: Promise.resolve() });
+
+/** How long the fake waits for its last event to reach the browser before it breaks the connection. */
+const BREAK_OFF_AFTER_MS = 200;
+
+/**
+ * @param {object[]} events
+ * @param {number} holdBefore
+ * @returns {[Script, () => void]}  The script, and the function that releases what it holds back.
+ */
+function held(events, holdBefore) {
+  /** @type {() => void} */
+  let release = () => {};
+  const released = new Promise((resolve) => { release = () => resolve(undefined); });
+  return [{ events, holdBefore, released }, release];
+}
+
+/**
  * A small stand-in for the tray app. It answers the health check with the app's name,
- * records what the extension sends, and plays back a scripted reply to Explain. The
- * reply is as the tray app sends it: a saved Lookup ends with its id.
+ * records what the extension sends, and plays back a scripted reply to Explain and to
+ * More. The replies are as the tray app sends them: a saved Lookup ends with its id.
  *
  * @param {{ port?: number }} [options]
  */
 export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
   /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */
   const explains = [];
+  /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */
+  const mores = [];
   /** @type {http.IncomingHttpHeaders[]} */
   const healthChecks = [];
   /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */
   const timings = [];
-  /** @type {{ events: object[], holdBefore: number, released: Promise<void> }} */
-  let script = { events: TURNED_DOWN, holdBefore: -1, released: Promise.resolve() };
+  let explainScript = whole(TURNED_DOWN);
+  let moreScript = whole(TURNED_DOWN_MORE);
+
+  /** Reads the request, notes it, and plays the script back as the reply. */
+  const play = async (
+    /** @type {http.IncomingMessage} */ request, /** @type {http.ServerResponse} */ response,
+    /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */ received, /** @type {Script} */ script) => {
+    let text = '';
+    for await (const chunk of request) text += chunk;
+    received.push({ headers: request.headers, body: JSON.parse(text) });
+    const { events, holdBefore, released, breaksOff } = script;
+    response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
+    for (let i = 0; i < events.length; i++) {
+      if (i === holdBefore) await released;
+      response.write(JSON.stringify(events[i]) + '\n');
+    }
+    if (!breaksOff) return response.end();
+    await new Promise((resolve) => setTimeout(resolve, BREAK_OFF_AFTER_MS));
+    response.destroy();
+  };
 
   const server = http.createServer(async (request, response) => {
     if (request.method === 'POST' && request.url === '/health') {
@@ -49,19 +105,8 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
       response.end(JSON.stringify({ app: 'RealtimeDictionary' }));
       return;
     }
-    if (request.method === 'POST' && request.url === '/explain') {
-      let text = '';
-      for await (const chunk of request) text += chunk;
-      explains.push({ headers: request.headers, body: JSON.parse(text) });
-      const { events, holdBefore, released } = script;
-      response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
-      for (let i = 0; i < events.length; i++) {
-        if (i === holdBefore) await released;
-        response.write(JSON.stringify(events[i]) + '\n');
-      }
-      response.end();
-      return;
-    }
+    if (request.method === 'POST' && request.url === '/explain') return play(request, response, explains, explainScript);
+    if (request.method === 'POST' && request.url === '/more') return play(request, response, mores, moreScript);
     if (request.method === 'POST' && request.url === '/timing') {
       let text = '';
       for await (const chunk of request) text += chunk;
@@ -80,22 +125,39 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
     port,
     /** Every Explain the extension sent, in order. */
     explains,
+    /** Every More the extension sent, in order. */
+    mores,
     healthChecks,
     /** Every timing report the extension sent, in order. */
     timings,
     /** Sets the reply to the next Explain. */
     reply(/** @type {object[]} */ events) {
-      script = { events, holdBefore: -1, released: Promise.resolve() };
+      explainScript = whole(events);
     },
     /**
      * Sets the reply to the next Explain, but holds back the event at `holdBefore`
      * and everything after it until the returned function is called.
      */
     replyAndHold(/** @type {object[]} */ events, /** @type {number} */ holdBefore) {
-      /** @type {() => void} */
-      let release = () => {};
-      const released = new Promise((resolve) => { release = () => resolve(undefined); });
-      script = { events, holdBefore, released };
+      const [script, release] = held(events, holdBefore);
+      explainScript = script;
+      return release;
+    },
+    /**
+     * Sets the reply to the next Explain; after its last event the connection breaks,
+     * as when the tray app is closed at that moment.
+     */
+    replyAndBreakOff(/** @type {object[]} */ events) {
+      explainScript = { ...whole(events), breaksOff: true };
+    },
+    /** Sets the reply to the next More. */
+    replyMore(/** @type {object[]} */ events) {
+      moreScript = whole(events);
+    },
+    /** Sets the reply to the next More, held back like `replyAndHold`. */
+    replyMoreAndHold(/** @type {object[]} */ events, /** @type {number} */ holdBefore) {
+      const [script, release] = held(events, holdBefore);
+      moreScript = script;
       return release;
     },
     async close() {

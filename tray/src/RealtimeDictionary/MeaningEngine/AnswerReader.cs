@@ -1,29 +1,23 @@
 namespace RealtimeDictionary.MeaningEngine;
 
 /// <summary>
-/// Turns the model's text into the lines of an Explanation and applies the guards for
-/// the model's rare format slips, so that what is shown and what is saved are the same:
-/// the [[ ]] marks are taken out of HIGHLIGHT, a Persian equivalent that contains Latin
-/// letters is dropped, lines without a known label are ignored, and when the model
-/// writes its answer more than once, the last complete one is kept.
+/// Turns the model's text into the lines of an answer and applies the guards for the
+/// model's rare format slips, so that what is shown and what is saved are the same
+/// lines: the [[ ]] marks are taken out of HIGHLIGHT, a Persian equivalent that contains
+/// Latin letters is dropped, lines without a known label are ignored, and when the model
+/// writes its answer more than once, the last complete one is kept. The marks in an
+/// EXAMPLE line stay: they are saved with it, and say where to light it up when shown.
 /// </summary>
-public sealed class ExplanationReader(string explanationLanguage)
+public sealed class AnswerReader(AnswerShape shape)
 {
-    private static readonly string[] PersianLines =
-        ["EXPRESSION", "HIGHLIGHT", "PRONUNCIATION", "KIND", "MEANING", "EQUIVALENTS"];
-
-    /// <summary>An English Explanation has no EQUIVALENTS line.</summary>
-    private static readonly string[] EnglishLines = [.. PersianLines.Where(label => label != "EQUIVALENTS")];
-
-    private readonly string[] _expected = explanationLanguage == "English" ? EnglishLines : PersianLines;
-    private readonly LabelledLineReader _lines = new();
+    private readonly LabelledLineReader _lines = new(shape);
 
     private readonly List<(string Label, string Text)> _answer = [];   // the answer being written, as shown
     private readonly HashSet<string> _written = [];                    // the labels the model wrote in it
-    private Explanation? _lastComplete;                                // an earlier, complete copy of the answer
+    private LabelledAnswer? _lastComplete;                             // an earlier, complete copy of the answer
 
-    /// <summary>The complete Explanation, once <see cref="Finish"/> has run; null when the model gave none.</summary>
-    public Explanation? Result { get; private set; }
+    /// <summary>The complete answer, once <see cref="Finish"/> has run; null when the model gave none.</summary>
+    public LabelledAnswer? Result { get; private set; }
 
     /// <summary>Takes the next piece of the model's text and gives back what is ready to show.</summary>
     public IEnumerable<EngineOutput> Read(string text) => Guarded(_lines.Read(text));
@@ -35,7 +29,7 @@ public sealed class ExplanationReader(string explanationLanguage)
 
         if (IsComplete)
         {
-            Result = new Explanation([.. _answer]);
+            Result = new LabelledAnswer([.. _answer]);
         }
         else if (_lastComplete is not null)
         {
@@ -46,7 +40,7 @@ public sealed class ExplanationReader(string explanationLanguage)
         }
     }
 
-    private bool IsComplete => _expected.All(_written.Contains);
+    private bool IsComplete => shape.Required.All(_written.Contains);
 
     private IEnumerable<EngineOutput> Guarded(IEnumerable<LinePiece> pieces)
     {
@@ -55,7 +49,7 @@ public sealed class ExplanationReader(string explanationLanguage)
             if (piece.First && _written.Contains(piece.Label))
             {
                 // A label for the second time: the model is writing its answer again.
-                if (IsComplete) _lastComplete = new Explanation([.. _answer]);
+                if (IsComplete) _lastComplete = new LabelledAnswer([.. _answer]);
                 _answer.Clear();
                 _written.Clear();
                 yield return new AnswerStartsOver();

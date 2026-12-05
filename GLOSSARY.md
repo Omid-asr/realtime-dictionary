@@ -36,6 +36,10 @@ _Avoid_: Lookup, Explanation (for a translated selection)
 One further sentence that uses the same Sense, shown only when the reader asks for more.
 _Avoid_: usage sample
 
+**More**:
+What the link under the meaning brings when the reader asks for it: one Example, with its Persian version when the Explanation Language is Persian, and Details. It belongs to the answer it was opened under and is saved with the Lookup.
+_Avoid_: examples (plural), extra
+
 **Details**:
 Notes shown with the Example, each only when it really matters: how the closest Persian equivalent differs, the nuance or tone, a warning about a misreading, or a second possible reading of the sentence.
 _Avoid_: extras, notes

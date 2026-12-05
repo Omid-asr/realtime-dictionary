@@ -136,22 +136,22 @@ public sealed class TrayServer : IAsyncDisposable
                 return;
             }
 
-            // One event per line, sent the moment it exists.
-            context.Response.ContentType = "application/x-ndjson; charset=utf-8";
-            context.Response.Headers.CacheControl = "no-store";
-            context.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
-            try
+            await StreamAsync(context, lookups.ExplainAsync(request, context.RequestAborted));
+        });
+
+        app.MapPost("/more", async (HttpContext context) =>
+        {
+            if (await ReadAsync<MoreRequest>(context) is not { LookupId: { } lookupId })
             {
-                await foreach (var e in lookups.ExplainAsync(request, context.RequestAborted))
-                {
-                    await context.Response.WriteAsync(JsonSerializer.Serialize(e, Json) + "\n", context.RequestAborted);
-                    await context.Response.Body.FlushAsync(context.RequestAborted);
-                }
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
             }
-            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            if (lookups.MoreAsync(lookupId, context.RequestAborted) is not { } reply)
             {
-                // The panel was closed before the answer finished. The Lookup itself goes on and is saved.
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
             }
+            await StreamAsync(context, reply);
         });
 
         app.MapPost("/timing", async (HttpContext context) =>
@@ -163,6 +163,26 @@ public sealed class TrayServer : IAsyncDisposable
         });
 
         return app;
+    }
+
+    /// <summary>Sends a reply as it is written: one event per line, the moment it exists.</summary>
+    private static async Task StreamAsync(HttpContext context, IAsyncEnumerable<ExplainEvent> reply)
+    {
+        context.Response.ContentType = "application/x-ndjson; charset=utf-8";
+        context.Response.Headers.CacheControl = "no-store";
+        context.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+        try
+        {
+            await foreach (var e in reply)
+            {
+                await context.Response.WriteAsync(JsonSerializer.Serialize(e, Json) + "\n", context.RequestAborted);
+                await context.Response.Body.FlushAsync(context.RequestAborted);
+            }
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            // The panel was closed before the answer finished. The work itself goes on and is saved.
+        }
     }
 
     /// <summary>The request's JSON body, or null when it isn't JSON that fits.</summary>

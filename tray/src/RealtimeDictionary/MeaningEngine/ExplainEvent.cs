@@ -3,10 +3,10 @@ using System.Text.Json.Serialization;
 namespace RealtimeDictionary.MeaningEngine;
 
 /// <summary>
-/// One event of the reply to Explain, sent to the extension as one line of JSON.
-/// A reply is a start event, the Explanation's labelled lines as they arrive, then an
-/// end event; or a notice saying why no Explanation came. A restart event between the
-/// lines says that the lines before it are void.
+/// One event of the reply to Explain or to More, sent to the extension as one line of
+/// JSON. A reply is a start event, the answer's labelled lines as they arrive, then an
+/// end event; or a notice saying why no answer came. A restart event between the lines
+/// says that the lines before it are void.
 /// </summary>
 public sealed record ExplainEvent
 {
@@ -29,8 +29,9 @@ public sealed record ExplainEvent
     public string? Text { get; init; }
 
     /// <summary>
-    /// On the HIGHLIGHT line: where its words are in the sentence as it was sent, as
-    /// [start, length] pairs. The panel lights up these places, in the page and in the sentence.
+    /// Where the Expression's words are, as [start, length] pairs. On the HIGHLIGHT line:
+    /// in the sentence as it was sent; the extension lights these places up in the page.
+    /// On the EXAMPLE line: in the line's own text; the panel lights them up there.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int[][]? Spans { get; init; }
@@ -39,7 +40,7 @@ public sealed record ExplainEvent
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Shown { get; init; }
 
-    /// <summary>On end: whether the Lookup is saved in the Notebook.</summary>
+    /// <summary>On end: whether the Lookup, or the More asked for, is saved in the Notebook.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Saved { get; init; }
 
@@ -47,7 +48,7 @@ public sealed record ExplainEvent
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? LookupId { get; init; }
 
-    /// <summary>On a notice: why no Explanation came.</summary>
+    /// <summary>On a notice: why no answer came.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Kind { get; init; }
 

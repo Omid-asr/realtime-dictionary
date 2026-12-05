@@ -169,6 +169,20 @@ test('a notice stays in the panel after the background script has gone to sleep'
   await expect(notice).toHaveText('کلید Anthropic در برنامه‌ی دیکشنری وارد نشده است.');
 });
 
+test('an Explanation that arrived whole stays when the connection to the tray app breaks right after it', async ({ page, tray, site }) => {
+  await page.goto(site.url('article.html'));
+  tray.replyAndBreakOff(TURNED_DOWN);
+
+  await ctrlClick(page, '#offer', 'down');
+
+  const panel = panelOn(page);
+  await expect(panel.saved).not.toBeEmpty();
+  await page.waitForTimeout(1000);   // the connection has broken by now
+  await expect(panel.equivalents).toHaveText('«رد کردن»، «قبول نکردن»');
+  await expect(panel.saved).not.toBeEmpty();
+  await expect(panel.notice).toBeHidden();
+});
+
 test('the panel says so when the background script goes away in the middle of an answer', async ({ page, tray, site, context }) => {
   await page.goto(site.url('article.html'));
   const equivalents = 7;

@@ -114,6 +114,14 @@ export function panelOn(page) {
     kind: panel.locator('[data-field="kind"]'),
     meaning: panel.locator('[data-field="meaning"]'),
     equivalents: panel.locator('[data-field="equivalents"]'),
+    /** «مثال و توضیح بیشتر», and what a click on it brings. */
+    moreLink: panel.locator('[data-action="more"]'),
+    example: panel.locator('[data-field="example"]'),
+    exampleMarks: panel.locator('[data-field="example"] mark'),
+    exampleInPersian: panel.locator('[data-field="example-in-persian"]'),
+    difference: panel.locator('[data-field="difference"]'),
+    watchOut: panel.locator('[data-field="watch-out"]'),
+    moreStatus: panel.locator('[data-field="more-status"]'),
     notice: panel.locator('[data-field="notice"]'),
     saved: panel.locator('[data-field="saved"]'),
     close: panel.locator('[data-action="close"]'),
@@ -133,8 +141,39 @@ export function highlightedIn(page) {
 }
 
 /**
- * Ends the extension's background script, as the browser does with an idle one. The
- * channel it had open to the page closes with it.
+ * Puts the extension's background script to sleep, as the browser does with an idle
+ * one. The channels it had open to the page close with it; the extension stays loaded,
+ * and a fresh background script starts when the page next reaches for it.
+ *
+ * @param {import('@playwright/test').BrowserContext} context
+ */
+export async function backgroundScriptSleeps(context) {
+  const [background] = context.serviceWorkers();
+  // Something only this run of the script has, to tell it from the one that starts later.
+  await background.evaluate(() => Object.assign(globalThis, { awakeSinceBeforeTheSleep: true }));
+  const devtools = await context.newCDPSession(context.pages()[0]);
+  await devtools.send('ServiceWorker.enable');
+  await devtools.send('ServiceWorker.stopAllWorkers');
+  await devtools.detach();
+  // The page hears of it a moment later.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+}
+
+/**
+ * Whether the background script running now is one that started after
+ * `backgroundScriptSleeps`, not the one that was put to sleep.
+ *
+ * @param {import('@playwright/test').BrowserContext} context
+ */
+export function backgroundScriptStartedAfresh(context) {
+  const [background] = context.serviceWorkers();
+  return background.evaluate(() => !('awakeSinceBeforeTheSleep' in globalThis));
+}
+
+/**
+ * Ends the extension's background script for good, as a reload of the extension does:
+ * this page's copy of the extension can no longer reach it. The channel it had open to
+ * the page closes with it.
  *
  * @param {import('@playwright/test').BrowserContext} context
  */

@@ -1,9 +1,14 @@
 // @ts-check
 // Starts a Lookup when the reader holds Ctrl and clicks a word, shows the answer in the
-// panel as the background script passes it on, lights up the Expression in the page, and
-// closes all of it again on Esc, a click outside, or the panel's ✕.
+// panel as the background script passes it on, lights up the Expression in the page, asks
+// for More when the reader clicks the link, and closes all of it again on Esc, a click
+// outside, or the panel's ✕.
 
-/** The Lookup on screen, if any. @type {{ panel: ReturnType<typeof openPanel>, port: chrome.runtime.Port | null } | null} */
+/**
+ * The Lookup on screen, if any, with the channel its Explanation arrives on and the one
+ * its More arrives on.
+ * @type {{ panel: ReturnType<typeof openPanel>, port: chrome.runtime.Port | null, morePort: chrome.runtime.Port | null } | null}
+ */
 let current = null;
 
 document.addEventListener('click', (event) => {
@@ -76,7 +81,9 @@ function startLookup(pointed) {
     onClosed: endLookup,
     onRetry: () => startLookup(pointed),
   });
-  current = { panel, port: null };
+  /** @type {NonNullable<typeof current>} */
+  const lookup = { panel, port: null, morePort: null };
+  current = lookup;
 
   /** @type {chrome.runtime.Port} */
   let port;
@@ -89,7 +96,7 @@ function startLookup(pointed) {
     panel.showNotice('failed');
     return;
   }
-  current.port = port;
+  lookup.port = port;
 
   const since = () => Math.round(performance.now() - clickedAt);
   let answered = false;
@@ -105,7 +112,7 @@ function startLookup(pointed) {
     } else if (event.type === 'line') {
       firstWordsMs ??= since();
       panel.host.dataset.firstWordsMs = String(firstWordsMs);
-      panel.addLine(event.label, event.text, event.shown);
+      showLine(panel, event);
       if (event.label === 'HIGHLIGHT') lightUp(spansIn(event.spans, pointed.sentence));
     } else if (event.type === 'restart') {
       // The model wrote its answer a second time; the later one is the one that counts.
@@ -116,6 +123,8 @@ function startLookup(pointed) {
       const firstViewMs = since();
       panel.host.dataset.allMs = String(firstViewMs);
       if (event.saved) panel.showSaved();
+      // More is asked for by the id of the saved Lookup.
+      if (event.saved && typeof event.lookupId === 'string') panel.offerMore(() => askForMore(lookup, event.lookupId));
       // Only this script saw both the click and the words on screen. A repeat was no wait
       // for Claude, so it says nothing about speed.
       if (event.saved && event.lookupId && !repeat && firstWordsMs !== null) {
@@ -162,21 +171,74 @@ function startLookup(pointed) {
 }
 
 /**
- * The places the tray app named in the sentence, as [start, length] in the order they
- * stand, without any that can't be a stretch of this sentence.
+ * Asks for More of the Lookup on screen and shows it under the meaning as it arrives.
+ * It goes over a channel of its own: the one the Explanation came on may be closed by
+ * now, with the background script asleep.
+ *
+ * @param {NonNullable<typeof current>} lookup
+ * @param {string} lookupId
+ */
+function askForMore(lookup, lookupId) {
+  const { panel } = lookup;
+  /** @type {chrome.runtime.Port} */
+  let port;
+  try {
+    port = chrome.runtime.connect({ name: 'more' });
+  } catch {
+    // The extension was reloaded or removed; this page's copy can no longer reach it.
+    panel.moreFailed('failed');
+    return;
+  }
+  lookup.morePort = port;
+
+  let answered = false;
+  port.onMessage.addListener((event) => {
+    if (lookup.morePort !== port) return;
+    if (event.type === 'line') {
+      showLine(panel, event);
+    } else if (event.type === 'restart') {
+      panel.moreStartsOver();
+    } else if (event.type === 'end' || event.type === 'notice') {
+      answered = true;
+      if (event.type === 'notice') panel.moreFailed(event.kind);
+      lookup.morePort = null;
+      port.disconnect();
+    }
+  });
+  port.onDisconnect.addListener(() => {
+    if (lookup.morePort !== port) return;
+    lookup.morePort = null;
+    if (!answered) panel.moreFailed('failed');
+  });
+  port.postMessage({ type: 'more', lookupId });
+}
+
+/**
+ * Puts a labelled line of a reply into the panel.
+ *
+ * @param {ReturnType<typeof openPanel>} panel
+ * @param {{ label: string, text: string, shown?: string, spans?: unknown }} line
+ */
+function showLine(panel, { label, text, shown, spans }) {
+  panel.addLine(label, text, { shown, marks: label === 'EXAMPLE' ? spansIn(spans, text) : [] });
+}
+
+/**
+ * The places the tray app named in a text (the reader's sentence, or an Example), as
+ * [start, length] in the order they stand, without any that can't be a stretch of it.
  *
  * @param {unknown} given
- * @param {string} sentence
+ * @param {string} text
  * @returns {[number, number][]}
  */
-function spansIn(given, sentence) {
+function spansIn(given, text) {
   if (!Array.isArray(given)) return [];
   /** @type {[number, number][]} */
   const spans = [];
   for (const span of given) {
     if (!Array.isArray(span)) continue;
     const [start, length] = span;
-    if (Number.isInteger(start) && Number.isInteger(length) && start >= 0 && length > 0 && start + length <= sentence.length) {
+    if (Number.isInteger(start) && Number.isInteger(length) && start >= 0 && length > 0 && start + length <= text.length) {
       spans.push([start, length]);
     }
   }
@@ -185,9 +247,10 @@ function spansIn(given, sentence) {
 
 function endLookup() {
   if (!current) return;
-  const { panel, port } = current;
+  const { panel, port, morePort } = current;
   current = null;
   port?.disconnect();
+  morePort?.disconnect();
   panel.close();
   clearPageHighlight();
 }

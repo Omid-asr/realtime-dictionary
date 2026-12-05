@@ -14,28 +14,57 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
     /// <summary>An answer takes about three seconds; one that takes this long is not coming.</summary>
     private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(60);
 
+    private const string ExplainOperation = "Operation: Explain\n";
+
     /// <summary>The Explanation Language, as it goes into the request.</summary>
-    private static string LanguageLine => $"Explanation Language: {MeaningEngineSetup.ExplanationLanguage}";
+    private static string LanguageLine(string explanationLanguage) => $"Explanation Language: {explanationLanguage}";
 
     /// <summary>The exact text sent to the model as the reader's turn. Saved with the Lookup.</summary>
     public static string SentTextFor(ExplainRequest request) =>
-        $"Operation: Explain\n{LanguageLine}\n<sentence>{request.MarkedSentence}</sentence>";
+        $"{ExplainOperation}{LanguageLine(MeaningEngineSetup.ExplanationLanguage)}\n<sentence>{request.MarkedSentence}</sentence>";
 
     /// <summary>
-    /// The answer's lines as they arrive, then one <see cref="AnswerEnded"/>. Cancelling
+    /// The reader's turn for More: what Explain was sent for this Lookup, the Explanation
+    /// it got, and the one-line reminder More was tested with.
+    /// </summary>
+    private static string MoreTextFor(string explainSentText, string explanationLanguage, LabelledAnswer explanation)
+    {
+        var asked = explainSentText.StartsWith(ExplainOperation, StringComparison.Ordinal)
+            ? explainSentText[ExplainOperation.Length..]
+            : explainSentText;
+        return $"Operation: More\n{asked}\n<explanation>\n{explanation.AsText()}\n</explanation>\n{MeaningEngineSetup.MoreReminder(explanationLanguage)}";
+    }
+
+    /// <summary>
+    /// The Explanation's lines as they arrive, then one <see cref="AnswerEnded"/>. Cancelling
     /// ends the call early; the answer still ends with what the call had used by then.
     /// </summary>
-    public async IAsyncEnumerable<EngineOutput> ExplainAsync(
-        ExplainRequest request, [EnumeratorCancellation] CancellationToken cancel)
+    public IAsyncEnumerable<EngineOutput> ExplainAsync(ExplainRequest request, CancellationToken cancel) =>
+        AskAsync("explain", SentTextFor(request), MeaningEngineSetup.ExplanationLanguage,
+            AnswerShape.Explain(MeaningEngineSetup.ExplanationLanguage), cancel);
+
+    /// <summary>
+    /// One Example for a Lookup that has its Explanation, and Details when they matter:
+    /// its lines as they arrive, then one <see cref="AnswerEnded"/>.
+    /// </summary>
+    /// <param name="explainSentText">The text Explain was sent for this Lookup.</param>
+    public IAsyncEnumerable<EngineOutput> MoreAsync(
+        string explainSentText, string explanationLanguage, LabelledAnswer explanation, CancellationToken cancel) =>
+        AskAsync("more", MoreTextFor(explainSentText, explanationLanguage, explanation), explanationLanguage,
+            AnswerShape.More(explanationLanguage), cancel);
+
+    private async IAsyncEnumerable<EngineOutput> AskAsync(
+        string operation, string readersTurn, string explanationLanguage, AnswerShape shape,
+        [EnumeratorCancellation] CancellationToken cancel)
     {
         if (keys.Read() is not { Length: > 0 } apiKey)
         {
-            yield return new AnswerEnded(Call: null, Explanation: null, ExplainEvent.KeyMissing);
+            yield return new AnswerEnded(Call: null, Answer: null, ExplainEvent.KeyMissing);
             yield break;
         }
 
         var client = new AnthropicClient { ApiKey = apiKey, HttpClient = claudeHttp, Timeout = AnswerTimeout };
-        var reader = new ExplanationReader(MeaningEngineSetup.ExplanationLanguage);
+        var reader = new AnswerReader(shape);
         var usage = new UsageReader();
         var sentAt = clock.GetTimestamp();
         long? firstWordsMs = null;
@@ -45,7 +74,7 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
 
         // Not cancelled through the stream itself: after a cancel, the last output must still come.
         await using var answer = client.Beta.Messages
-            .CreateStreaming(RequestFor(request), cancel)
+            .CreateStreaming(RequestFor(readersTurn, explanationLanguage), cancel)
             .GetAsyncEnumerator(CancellationToken.None);
         while (!ended && problem is null)
         {
@@ -86,14 +115,14 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
         }
 
         if (usage.Refused) outcome = ModelCall.Refused;
-        var explanation = problem is null ? reader.Result : null;
-        // An answer without every line of an Explanation is no Explanation.
-        if (explanation is null) problem ??= ExplainEvent.Failed;
+        var complete = problem is null ? reader.Result : null;
+        // An answer without every line its shape requires is no answer.
+        if (complete is null) problem ??= ExplainEvent.Failed;
 
         var (model, tokens, cost) = usage.Total(MeaningEngineSetup.Model);
         var call = new ModelCall
         {
-            Operation = "explain",
+            Operation = operation,
             Model = model,
             Effort = MeaningEngineSetup.EffortName,
             Tokens = tokens,
@@ -102,13 +131,13 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
             TotalMs = ElapsedMs(sentAt),
             Outcome = outcome,
         };
-        yield return new AnswerEnded(call, explanation, problem);
+        yield return new AnswerEnded(call, complete, problem);
     }
 
     private long ElapsedMs(long since) => (long)clock.GetElapsedTime(since).TotalMilliseconds;
 
     /// <summary>The request in the shape the Meaning quality test approved.</summary>
-    private static MessageCreateParams RequestFor(ExplainRequest request) => new()
+    private static MessageCreateParams RequestFor(string readersTurn, string explanationLanguage) => new()
     {
         Model = MeaningEngineSetup.Model,
         MaxTokens = MeaningEngineSetup.MaxTokens,
@@ -120,9 +149,9 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
         {
             // The instructions never change, so they are cached for an hour.
             new() { Text = MeaningEngineSetup.Instructions, CacheControl = new BetaCacheControlEphemeral { Ttl = Ttl.Ttl1h } },
-            new() { Text = LanguageLine },
+            new() { Text = LanguageLine(explanationLanguage) },
         },
-        Messages = [new BetaUserMessageParam { Content = SentTextFor(request) }],
+        Messages = [new BetaUserMessageParam { Content = readersTurn }],
     };
 
     /// <summary>

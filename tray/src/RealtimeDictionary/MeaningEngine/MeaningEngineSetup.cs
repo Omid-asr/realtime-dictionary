@@ -34,6 +34,14 @@ public static class MeaningEngineSetup
     /// </summary>
     public static readonly string Instructions = ReadPrompt("system-prompt-v3.txt");
 
+    /// <summary>
+    /// The line every More request ends with, as in the re-test of the minimal Explanation:
+    /// without it the model wrote the optional lines almost every time. Explain gets none.
+    /// </summary>
+    public static string MoreReminder(string explanationLanguage) => explanationLanguage == "English"
+        ? "Write EXAMPLE. Add DETAIL or WATCH OUT only if one of the cases listed for it applies; otherwise stop after EXAMPLE."
+        : "Write EXAMPLE and TRANSLATION. Add DIFFERENCE or WATCH OUT only if one of the cases listed for it applies; otherwise stop after TRANSLATION.";
+
     private static string ReadPrompt(string name)
     {
         var assembly = Assembly.GetExecutingAssembly();

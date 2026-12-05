@@ -10,18 +10,12 @@ public readonly record struct LinePiece(string Label, string Text, bool First);
 
 /// <summary>
 /// Turns the model's text, which arrives in arbitrary pieces, into the labelled lines
-/// of an answer. Short lines come out whole, once their line has ended. The long line,
-/// the meaning, comes out piece by piece, so the reader can start reading before it
-/// finishes. Lines without a known label are ignored.
+/// of an answer. Short lines come out whole, once their line has ended. The long lines
+/// come out piece by piece, so the reader can start reading before they finish. Lines
+/// without a label of the answer's shape are ignored.
 /// </summary>
-public sealed class LabelledLineReader
+public sealed class LabelledLineReader(AnswerShape shape)
 {
-    private static readonly string[] Labels =
-        ["EXPRESSION", "HIGHLIGHT", "PRONUNCIATION", "KIND", "MEANING", "EQUIVALENTS"];
-
-    /// <summary>The one long line.</summary>
-    private const string StreamedInPieces = "MEANING";
-
     private readonly StringBuilder _line = new();
     private string? _label;      // set once the current line's label has been read
     private bool _ignore;        // the current line has no known label
@@ -57,18 +51,18 @@ public sealed class LabelledLineReader
         if (colon < 0)
         {
             // Not a label any more once it is longer than every label, or matches none of them.
-            if (!Labels.Any(l => l.StartsWith(soFar, StringComparison.Ordinal))) _ignore = true;
+            if (!shape.Labels.Any(l => l.StartsWith(soFar, StringComparison.Ordinal))) _ignore = true;
             return;
         }
         var label = soFar[..colon];
-        if (!Labels.Contains(label)) { _ignore = true; return; }
+        if (!shape.Labels.Contains(label)) { _ignore = true; return; }
         _label = label;
         _line.Remove(0, colon + 1);
     }
 
     private LinePiece? FlushStreamed()
     {
-        if (_label != StreamedInPieces) return null;
+        if (_label is null || !shape.InPieces.Contains(_label)) return null;
         var text = _line.ToString();
         if (!_started) text = text.TrimStart();
         if (text.Length == 0) return null;

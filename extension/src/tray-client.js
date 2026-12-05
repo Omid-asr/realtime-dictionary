@@ -1,6 +1,6 @@
 // @ts-check
-// Talks to the tray app on this PC: finds its port, sends Explain, reads the reply as
-// it arrives, and reports how long the reader waited. Only the background script uses this; a page never calls the tray app.
+// Talks to the tray app on this PC: finds its port, sends Explain and More, reads the
+// reply as it arrives, and reports how long the reader waited. Only the background script uses this; a page never calls the tray app.
 
 /** The ports the tray app may listen on. It takes the first free one. */
 export const TRAY_PORTS = [47613, 47631, 47659, 48213, 48227];
@@ -14,7 +14,7 @@ let trayPort = null;
 /**
  * A reply event: a start, a labelled line (or the next piece of one), a restart (the
  * answer begins again from its first line), an end, or a notice.
- * @typedef {{ type: string, label?: string, text?: string, kind?: string, repeat?: boolean, saved?: boolean, lookupId?: string }} ReplyEvent
+ * @typedef {{ type: string, label?: string, text?: string, shown?: string, spans?: [number, number][], kind?: string, repeat?: boolean, saved?: boolean, lookupId?: string }} ReplyEvent
  */
 
 /**
@@ -25,13 +25,39 @@ let trayPort = null;
  * @param {(event: ReplyEvent) => void} onEvent
  * @param {AbortSignal} signal  Aborted when the panel closes.
  */
-export async function explain(request, onEvent, signal) {
+export function explain(request, onEvent, signal) {
+  return ask('/explain', request, onEvent, signal);
+}
+
+/**
+ * Asks the tray app for More of a saved Lookup: one Example, and Details when there are
+ * any. The reply arrives like that of Explain.
+ *
+ * @param {string} lookupId
+ * @param {(event: ReplyEvent) => void} onEvent
+ * @param {AbortSignal} signal  Aborted when the panel closes.
+ */
+export function more(lookupId, onEvent, signal) {
+  return ask('/more', { lookupId }, onEvent, signal);
+}
+
+/**
+ * Posts a request to the tray app and hands over each event of the reply as it arrives.
+ * When no answer can come, the one event is a notice saying why.
+ *
+ * @param {'/explain' | '/more'} path
+ * @param {object} request
+ * @param {(event: ReplyEvent) => void} onEvent
+ * @param {AbortSignal} signal
+ */
+async function ask(path, request, onEvent, signal) {
+  // Once the reply has said how it ends, nothing that goes wrong after it changes the answer.
+  let finished = false;
   try {
-    const reply = await send(request, signal);
+    const reply = await send(path, request, signal);
     if (!reply) return onEvent({ type: 'notice', kind: 'app-not-running' });
     if (!reply.ok || !reply.body) return onEvent({ type: 'notice', kind: 'failed' });
 
-    let finished = false;
     let unread = '';
     const reader = reply.body.pipeThrough(new TextDecoderStream()).getReader();
     for (;;) {
@@ -50,7 +76,7 @@ export async function explain(request, onEvent, signal) {
     }
     if (!finished) onEvent({ type: 'notice', kind: 'failed' });
   } catch {
-    if (!signal.aborted) onEvent({ type: 'notice', kind: 'failed' });
+    if (!signal.aborted && !finished) onEvent({ type: 'notice', kind: 'failed' });
   }
 }
 
@@ -76,20 +102,21 @@ export async function reportTiming(report) {
 }
 
 /**
- * Posts Explain to the tray app, looking for it again once if it is no longer where
+ * Posts a request to the tray app, looking for it again once if it is no longer where
  * it was: nothing answers there, or another program does. Returns null when the tray
  * app can't be found.
  *
+ * @param {string} path
  * @param {object} request
  * @param {AbortSignal} signal
  */
-async function send(request, signal) {
+async function send(path, request, signal) {
   for (const lookAgain of [false, true]) {
     if (lookAgain) trayPort = null;
     const port = trayPort ?? await findTray();
     if (port === null) return null;
     try {
-      const reply = await fetch(`http://127.0.0.1:${port}/explain`, {
+      const reply = await fetch(`http://127.0.0.1:${port}${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),
