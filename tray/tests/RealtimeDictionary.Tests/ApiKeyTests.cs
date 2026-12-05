@@ -6,7 +6,7 @@ namespace RealtimeDictionary.Tests;
 
 public class ApiKeyTests
 {
-    private static readonly object AnyLookup = new { word = "cat", wordStart = 4, sentence = "The cat sat." };
+    private static readonly object AnyLookup = Sentences.TurnedDown();
 
     [Fact]
     public async Task Without_a_key_Explain_says_so_and_never_calls_Claude()
@@ -37,7 +37,7 @@ public class ApiKeyTests
     public async Task The_key_is_stored_encrypted_and_only_the_app_reads_it_back()
     {
         await using var tray = await TrayUnderTest.StartAsync();
-        tray.Claude.PlayBack("EXPRESSION: cat — cat\nKIND: word\n");
+        tray.Claude.PlayBack(Sentences.TurnedDownAnswer);
 
         await tray.ExplainAsync(AnyLookup).ToListAsync();
 
@@ -48,7 +48,10 @@ public class ApiKeyTests
         Assert.NotEmpty(files);
         foreach (var file in files)
         {
-            var bytes = File.ReadAllBytes(file);
+            // Read while the app has its files open.
+            using var open = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var bytes = new byte[open.Length];
+            open.ReadExactly(bytes);
             Assert.DoesNotContain(TrayUnderTest.TestApiKey, Encoding.UTF8.GetString(bytes));
             Assert.DoesNotContain(TrayUnderTest.TestApiKey, Encoding.Unicode.GetString(bytes));
         }

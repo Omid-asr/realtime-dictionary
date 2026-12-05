@@ -1,0 +1,66 @@
+using System.Text.Json;
+
+namespace RealtimeDictionary.Tests.Support;
+
+/// <summary>The sentences the tests look words up in, and small helpers to read a reply.</summary>
+public static class Sentences
+{
+    public const string TurnedDownSentence = "They offered him the job, but he turned it down.";
+
+    /// <summary>A Ctrl+click on a word of "They offered him the job, but he turned it down."</summary>
+    public static object TurnedDown(
+        string word = "down",
+        string sentence = TurnedDownSentence,
+        string pageTitle = "A job offer",
+        string pageUrl = "https://example.com/stories/job-offer",
+        int? wordStart = null) => new
+    {
+        word,
+        wordStart = wordStart ?? sentence.IndexOf(word, StringComparison.Ordinal),
+        sentence,
+        before = "Daniel had waited months for the call.",
+        after = "Nobody understood why.",
+        pageTitle,
+        pageUrl,
+        site = new Uri(pageUrl).Host,
+        browser = "Chrome",
+        trigger = "ctrl-click",
+    };
+
+    /// <summary>The recorded answer for "turned it down", as Claude wrote it.</summary>
+    public static string TurnedDownAnswer => TrayUnderTest.Recording("explain-turned-down-persian.txt");
+
+    /// <summary>A complete answer for one word used in its ordinary meaning.</summary>
+    public static string AnswerFor(string word, string dictionaryForm, string highlight) =>
+        $"""
+        EXPRESSION: {word} — {dictionaryForm}
+        HIGHLIGHT: {highlight}
+        PRONUNCIATION: /ˈɒfə/
+        KIND: word
+        MEANING: چیزی را به کسی پیشنهاد دادن.
+        EQUIVALENTS: «پیشنهاد دادن»
+        IN THIS SENTENCE: «شغل را به او پیشنهاد دادند، ولی او قبول نکرد.»
+        """;
+
+    public static string TypeOf(JsonElement e) => e.GetProperty("type").GetString()!;
+
+    /// <summary>
+    /// The Explanation's lines as a panel would show them at the end: each label once, its
+    /// pieces joined, and everything before a "restart" event forgotten.
+    /// </summary>
+    public static List<(string Label, string Text)> LinesIn(IEnumerable<JsonElement> events)
+    {
+        var lines = new List<(string Label, string Text)>();
+        foreach (var e in events)
+        {
+            if (TypeOf(e) == "restart") lines.Clear();
+            if (TypeOf(e) != "line") continue;
+            var label = e.GetProperty("label").GetString()!;
+            var text = e.GetProperty("text").GetString()!;
+            var at = lines.FindIndex(l => l.Label == label);
+            if (at < 0) lines.Add((label, text));
+            else lines[at] = (label, lines[at].Text + text);
+        }
+        return lines;
+    }
+}

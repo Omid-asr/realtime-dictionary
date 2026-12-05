@@ -46,18 +46,34 @@ function startLookup(pointed) {
   }
   current = { panel, port };
 
-  const since = () => String(Math.round(performance.now() - clickedAt));
+  const since = () => Math.round(performance.now() - clickedAt);
   let answered = false;
+  let repeat = false;
+  /** When the first words were put on screen. @type {number | null} */
+  let firstWordsMs = null;
   port.onMessage.addListener((event) => {
     if (current?.port !== port) return;
     if (event.type === 'received') {
-      panel.host.dataset.relayMs = since();
+      panel.host.dataset.relayMs = String(since());
+    } else if (event.type === 'start') {
+      repeat = event.repeat === true;
     } else if (event.type === 'line') {
-      panel.host.dataset.firstWordsMs ??= since();
+      firstWordsMs ??= since();
+      panel.host.dataset.firstWordsMs = String(firstWordsMs);
       panel.addLine(event.label, event.text);
+    } else if (event.type === 'restart') {
+      // The model wrote its answer a second time; the later one is the one that counts.
+      panel.startOver();
     } else if (event.type === 'end') {
       answered = true;
-      panel.host.dataset.allMs = since();
+      const firstViewMs = since();
+      panel.host.dataset.allMs = String(firstViewMs);
+      if (event.saved) panel.showSaved();
+      // Only this script saw both the click and the words on screen. A repeat was no wait
+      // for Claude, so it says nothing about speed.
+      if (event.saved && event.lookupId && !repeat && firstWordsMs !== null) {
+        port.postMessage({ type: 'timing', lookupId: event.lookupId, firstWordsMs, firstViewMs });
+      }
     } else if (event.type === 'notice') {
       answered = true;
       panel.showNotice(event.kind);

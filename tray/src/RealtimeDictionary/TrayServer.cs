@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http.Features;
 using RealtimeDictionary.MeaningEngine;
+using RealtimeDictionary.Storage;
 
 namespace RealtimeDictionary;
 
@@ -18,6 +19,9 @@ public sealed record TrayServerOptions
     /// put a stand-in here, and nothing else in the app is replaced.
     /// </summary>
     public HttpMessageHandler? ClaudeHttp { get; init; }
+
+    /// <summary>What time it is. The tests put a clock here that they set themselves.</summary>
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
 }
 
 /// <summary>
@@ -48,11 +52,15 @@ public sealed class TrayServer : IAsyncDisposable
 
     private readonly WebApplication _app;
     private readonly HttpClient _claudeHttp;
+    private readonly Notebook _notebook;
+    private readonly LookupRunner _lookups;
 
-    private TrayServer(WebApplication app, HttpClient claudeHttp, int port)
+    private TrayServer(WebApplication app, HttpClient claudeHttp, Notebook notebook, LookupRunner lookups, int port)
     {
         _app = app;
         _claudeHttp = claudeHttp;
+        _notebook = notebook;
+        _lookups = lookups;
         Port = port;
     }
 
@@ -61,33 +69,46 @@ public sealed class TrayServer : IAsyncDisposable
     /// <summary>Starts listening on the first free port. Throws when every port is taken.</summary>
     public static async Task<TrayServer> StartAsync(TrayServerOptions options)
     {
-        foreach (var port in options.Ports)
+        var claudeHttp = options.ClaudeHttp is null ? new HttpClient() : new HttpClient(options.ClaudeHttp, disposeHandler: false);
+        Notebook? notebook = null;
+        LookupRunner? lookups = null;
+        try
         {
-            var claudeHttp = options.ClaudeHttp is null ? new HttpClient() : new HttpClient(options.ClaudeHttp, disposeHandler: false);
-            var app = Build(options, port, claudeHttp);
-            try
+            notebook = Notebook.Open(options.DataFolder, options.Clock);
+            lookups = new LookupRunner(new Engine(new ApiKeyStore(options.DataFolder), claudeHttp, options.Clock), notebook);
+            foreach (var port in options.Ports)
             {
-                await app.StartAsync();
-                return new TrayServer(app, claudeHttp, port);
+                var app = Build(port, notebook, lookups);
+                try
+                {
+                    await app.StartAsync();
+                    return new TrayServer(app, claudeHttp, notebook, lookups, port);
+                }
+                catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException)
+                {
+                    // Taken by another program, or set aside by Windows: the next one may be free.
+                    await app.DisposeAsync();
+                }
             }
-            catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException)
-            {
-                // Taken by another program, or set aside by Windows: the next one may be free.
-                await app.DisposeAsync();
-                claudeHttp.Dispose();
-            }
+            throw new IOException($"None of the ports {string.Join(", ", options.Ports)} is free.");
         }
-        throw new IOException($"None of the ports {string.Join(", ", options.Ports)} is free.");
+        catch
+        {
+            // The app didn't start: nothing it opened stays open.
+            if (lookups is not null) await lookups.DisposeAsync();
+            notebook?.Dispose();
+            claudeHttp.Dispose();
+            throw;
+        }
     }
 
-    private static WebApplication Build(TrayServerOptions options, int port, HttpClient claudeHttp)
+    private static WebApplication Build(int port, Notebook notebook, LookupRunner lookups)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, port));
         var app = builder.Build();
 
-        var engine = new Engine(new ApiKeyStore(options.DataFolder), claudeHttp);
         var host = $"127.0.0.1:{port}";
 
         // Who may call: only the extension's background script, and only by this address.
@@ -109,18 +130,7 @@ public sealed class TrayServer : IAsyncDisposable
 
         app.MapPost("/explain", async (HttpContext context) =>
         {
-            ExplainRequest? request;
-            try
-            {
-                request = context.Request.HasJsonContentType()
-                    ? await context.Request.ReadFromJsonAsync<ExplainRequest>(Json, context.RequestAborted)
-                    : null;
-            }
-            catch (JsonException)
-            {
-                request = null;
-            }
-            if (request is not { IsValid: true })
+            if (await ReadAsync<ExplainRequest>(context) is not { IsValid: true } request)
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
                 return;
@@ -132,7 +142,7 @@ public sealed class TrayServer : IAsyncDisposable
             context.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
             try
             {
-                await foreach (var e in engine.ExplainAsync(request, context.RequestAborted))
+                await foreach (var e in lookups.ExplainAsync(request, context.RequestAborted))
                 {
                     await context.Response.WriteAsync(JsonSerializer.Serialize(e, Json) + "\n", context.RequestAborted);
                     await context.Response.Body.FlushAsync(context.RequestAborted);
@@ -140,16 +150,41 @@ public sealed class TrayServer : IAsyncDisposable
             }
             catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
             {
-                // The panel was closed before the answer finished.
+                // The panel was closed before the answer finished. The Lookup itself goes on and is saved.
             }
+        });
+
+        app.MapPost("/timing", async (HttpContext context) =>
+        {
+            if (await ReadAsync<TimingReport>(context) is not { IsValid: true } report) return Results.BadRequest();
+            return notebook.RecordTiming(report.LookupId!.Value, report.FirstWordsMs!.Value, report.FirstViewMs!.Value)
+                ? Results.NoContent()
+                : Results.NotFound();
         });
 
         return app;
     }
 
+    /// <summary>The request's JSON body, or null when it isn't JSON that fits.</summary>
+    private static async Task<T?> ReadAsync<T>(HttpContext context) where T : class
+    {
+        try
+        {
+            return context.Request.HasJsonContentType()
+                ? await context.Request.ReadFromJsonAsync<T>(Json, context.RequestAborted)
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _app.DisposeAsync();
+        await _lookups.DisposeAsync();
+        _notebook.Dispose();
         _claudeHttp.Dispose();
     }
 }

@@ -1,3 +1,5 @@
+using RealtimeDictionary.Storage;
+
 namespace RealtimeDictionary.MeaningEngine;
 
 /// <summary>
@@ -8,6 +10,9 @@ public sealed record ExplainRequest
 {
     public const int MaxSentenceLength = 4000;
 
+    private static readonly string[] Browsers = ["Chrome", "Edge"];
+    private static readonly string[] Triggers = ["ctrl-click", "double-click", "dictionary-mode"];
+
     /// <summary>The word pointed at, exactly as it appears in the sentence.</summary>
     public string Word { get; init; } = "";
 
@@ -15,13 +20,20 @@ public sealed record ExplainRequest
     public int WordStart { get; init; }
 
     public string Sentence { get; init; } = "";
-    public string Before { get; init; } = "";
-    public string After { get; init; } = "";
-    public string PageTitle { get; init; } = "";
-    public string PageUrl { get; init; } = "";
-    public string Site { get; init; } = "";
-    public string Browser { get; init; } = "";
-    public string Trigger { get; init; } = "";
+    public string Before { get; init => field = value ?? ""; } = "";
+    public string After { get; init => field = value ?? ""; } = "";
+    public string PageTitle { get; init => field = value ?? ""; } = "";
+
+    /// <summary>The page's address. It names the Lookup's Reading Source, so it must be a web address.</summary>
+    public string PageUrl { get; init => field = value ?? ""; } = "";
+
+    public string Site { get; init => field = value ?? ""; } = "";
+
+    /// <summary>The browser the page was read in: Chrome or Edge.</summary>
+    public string Browser { get; init => field = value ?? ""; } = "";
+
+    /// <summary>What started the Lookup: ctrl-click, double-click or dictionary-mode.</summary>
+    public string Trigger { get; init => field = value ?? ""; } = "";
 
     /// <summary>The page around the extension isn't trusted, so nothing is acted on unchecked.</summary>
     public bool IsValid =>
@@ -29,7 +41,10 @@ public sealed record ExplainRequest
         && Sentence is { Length: <= MaxSentenceLength }
         && WordStart >= 0
         && WordStart <= Sentence.Length - Word.Length
-        && string.CompareOrdinal(Sentence, WordStart, Word, 0, Word.Length) == 0;
+        && string.CompareOrdinal(Sentence, WordStart, Word, 0, Word.Length) == 0
+        && Browsers.Contains(Browser)
+        && Triggers.Contains(Trigger)
+        && ReadingSourceAddress.Of(PageUrl) is not null;
 
     /// <summary>The sentence with the pointed word marked [[like this]], as the instructions expect.</summary>
     public string MarkedSentence =>

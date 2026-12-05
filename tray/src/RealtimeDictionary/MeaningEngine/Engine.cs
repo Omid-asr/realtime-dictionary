@@ -7,95 +7,192 @@ namespace RealtimeDictionary.MeaningEngine;
 
 /// <summary>
 /// Asks Claude what an Expression means in its sentence and gives the answer back
-/// line by line, as it is written.
+/// line by line, as it is written. Every answer ends with what the call cost.
 /// </summary>
-public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp)
+public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider clock)
 {
     /// <summary>An answer takes about three seconds; one that takes this long is not coming.</summary>
     private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(60);
 
-    public async IAsyncEnumerable<ExplainEvent> ExplainAsync(
+    /// <summary>The Explanation Language, as it goes into the request.</summary>
+    private static string LanguageLine => $"Explanation Language: {MeaningEngineSetup.ExplanationLanguage}";
+
+    /// <summary>The exact text sent to the model as the reader's turn. Saved with the Lookup.</summary>
+    public static string SentTextFor(ExplainRequest request) =>
+        $"Operation: Explain\n{LanguageLine}\n<sentence>{request.MarkedSentence}</sentence>";
+
+    /// <summary>
+    /// The answer's lines as they arrive, then one <see cref="AnswerEnded"/>. Cancelling
+    /// ends the call early; the answer still ends with what the call had used by then.
+    /// </summary>
+    public async IAsyncEnumerable<EngineOutput> ExplainAsync(
         ExplainRequest request, [EnumeratorCancellation] CancellationToken cancel)
     {
         if (keys.Read() is not { Length: > 0 } apiKey)
         {
-            yield return ExplainEvent.Notice(ExplainEvent.KeyMissing);
+            yield return new AnswerEnded(Call: null, Explanation: null, ExplainEvent.KeyMissing);
             yield break;
         }
 
         var client = new AnthropicClient { ApiKey = apiKey, HttpClient = claudeHttp, Timeout = AnswerTimeout };
-        var lines = new LabelledLineReader();
-        var started = false;
+        var reader = new ExplanationReader(MeaningEngineSetup.ExplanationLanguage);
+        var usage = new UsageReader();
+        var sentAt = clock.GetTimestamp();
+        long? firstWordsMs = null;
         var ended = false;
         string? problem = null;
+        var outcome = ModelCall.Done;
 
+        // Not cancelled through the stream itself: after a cancel, the last output must still come.
         await using var answer = client.Beta.Messages
             .CreateStreaming(RequestFor(request), cancel)
-            .GetAsyncEnumerator(cancel);
+            .GetAsyncEnumerator(CancellationToken.None);
         while (!ended && problem is null)
         {
-            IEnumerable<LinePiece> ready = [];
+            IEnumerable<EngineOutput> ready = [];
             try
             {
                 if (!await answer.MoveNextAsync())
                 {
-                    ready = lines.Finish();
+                    ready = reader.Finish();
                     ended = true;
                 }
-                else if (answer.Current.TryPickContentBlockDelta(out var delta) && delta.Delta.TryPickText(out var piece))
+                else
                 {
-                    ready = lines.Read(piece.Text);
+                    usage.Read(answer.Current);
+                    if (answer.Current.TryPickContentBlockDelta(out var delta) && delta.Delta.TryPickText(out var piece))
+                        ready = reader.Read(piece.Text);
                 }
             }
             catch (AnthropicUnauthorizedException)
             {
-                problem = ExplainEvent.KeyRejected;
+                (problem, outcome) = (ExplainEvent.KeyRejected, ModelCall.Error);
             }
-            catch (Exception e) when (e is AnthropicException or HttpRequestException or IOException
-                || (e is OperationCanceledException && !cancel.IsCancellationRequested))
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
             {
-                problem = ExplainEvent.Failed;
+                (problem, outcome) = (ExplainEvent.Failed, ModelCall.Cancelled);
+            }
+            catch (Exception)
+            {
+                // Whatever went wrong, the call was made and may be billed: it goes in the ledger.
+                (problem, outcome) = (ExplainEvent.Failed, ModelCall.Error);
             }
 
-            foreach (var line in ready)
+            foreach (var output in ready)
             {
-                if (!started) yield return ExplainEvent.Start();
-                started = true;
-                yield return ExplainEvent.Line(line.Label, line.Text);
+                firstWordsMs ??= ElapsedMs(sentAt);
+                yield return output;
             }
         }
 
-        // An answer without a single labelled line is no Explanation.
-        yield return problem is not null ? ExplainEvent.Notice(problem)
-            : started ? ExplainEvent.End()
-            : ExplainEvent.Notice(ExplainEvent.Failed);
+        if (usage.Refused) outcome = ModelCall.Refused;
+        var explanation = problem is null ? reader.Result : null;
+        // An answer without every line of an Explanation is no Explanation.
+        if (explanation is null) problem ??= ExplainEvent.Failed;
+
+        var (model, tokens, cost) = usage.Total(MeaningEngineSetup.Model);
+        var call = new ModelCall
+        {
+            Operation = "explain",
+            Model = model,
+            Effort = MeaningEngineSetup.EffortName,
+            Tokens = tokens,
+            CostNanoUsd = cost,
+            FirstWordsMs = firstWordsMs,
+            TotalMs = ElapsedMs(sentAt),
+            Outcome = outcome,
+        };
+        yield return new AnswerEnded(call, explanation, problem);
     }
 
+    private long ElapsedMs(long since) => (long)clock.GetElapsedTime(since).TotalMilliseconds;
+
     /// <summary>The request in the shape the Meaning quality test approved.</summary>
-    private static MessageCreateParams RequestFor(ExplainRequest request)
+    private static MessageCreateParams RequestFor(ExplainRequest request) => new()
     {
-        var language = $"Explanation Language: {MeaningEngineSetup.ExplanationLanguage}";
-        return new MessageCreateParams
+        Model = MeaningEngineSetup.Model,
+        MaxTokens = MeaningEngineSetup.MaxTokens,
+        Thinking = new BetaThinkingConfigAdaptive(),
+        OutputConfig = new BetaOutputConfig { Effort = MeaningEngineSetup.Effort },
+        Betas = [MeaningEngineSetup.FallbackBeta],
+        Fallbacks = new Default(),
+        System = new List<BetaTextBlockParam>
         {
-            Model = MeaningEngineSetup.Model,
-            MaxTokens = MeaningEngineSetup.MaxTokens,
-            Thinking = new BetaThinkingConfigAdaptive(),
-            OutputConfig = new BetaOutputConfig { Effort = MeaningEngineSetup.Effort },
-            Betas = [MeaningEngineSetup.FallbackBeta],
-            Fallbacks = new Default(),
-            System = new List<BetaTextBlockParam>
+            // The instructions never change, so they are cached for an hour.
+            new() { Text = MeaningEngineSetup.Instructions, CacheControl = new BetaCacheControlEphemeral { Ttl = Ttl.Ttl1h } },
+            new() { Text = LanguageLine },
+        },
+        Messages = [new BetaUserMessageParam { Content = SentTextFor(request) }],
+    };
+
+    /// <summary>
+    /// Collects, from the events of one streamed answer, which model answered and the
+    /// tokens it used. The first event carries the input side; the last "delta" event
+    /// carries the final counts.
+    /// </summary>
+    private sealed class UsageReader
+    {
+        private string? _model;
+        private TokenCounts _tokens;
+        private readonly List<(string? Model, TokenCounts Tokens)> _attempts = [];
+
+        /// <summary>Whether the answer ended because the model declined to give one.</summary>
+        public bool Refused { get; private set; }
+
+        public void Read(BetaRawMessageStreamEvent streamEvent)
+        {
+            if (streamEvent.TryPickStart(out var start))
             {
-                // The instructions never change, so they are cached for an hour.
-                new() { Text = MeaningEngineSetup.Instructions, CacheControl = new BetaCacheControlEphemeral { Ttl = Ttl.Ttl1h } },
-                new() { Text = language },
-            },
-            Messages =
-            [
-                new BetaUserMessageParam
+                var used = start.Message.Usage;
+                _model = start.Message.Model.Raw();
+                _tokens = Counts(used.InputTokens, used.CacheCreationInputTokens, used.CacheCreation, used.CacheReadInputTokens, used.OutputTokens);
+            }
+            else if (streamEvent.TryPickDelta(out var delta))
+            {
+                var used = delta.Usage;
+                Refused = delta.Delta.StopReason?.Raw() == "refusal";
+                _tokens = _tokens with
                 {
-                    Content = $"Operation: Explain\n{language}\n<sentence>{request.MarkedSentence}</sentence>",
-                },
-            ],
-        };
+                    Input = used.InputTokens ?? _tokens.Input,
+                    CacheRead = used.CacheReadInputTokens ?? _tokens.CacheRead,
+                    Output = used.OutputTokens,
+                };
+
+                // When the refusal fallback ran, each attempt is listed with its own model.
+                _attempts.Clear();
+                foreach (var iteration in used.Iterations ?? [])
+                {
+                    if (iteration.TryPickBetaMessageIterationUsage(out var first))
+                        _attempts.Add((first.Model?.Raw(), Counts(first.InputTokens, first.CacheCreationInputTokens, first.CacheCreation, first.CacheReadInputTokens, first.OutputTokens)));
+                    else if (iteration.TryPickBetaFallbackMessageIterationUsage(out var fallback))
+                        _attempts.Add((fallback.Model.Raw(), Counts(fallback.InputTokens, fallback.CacheCreationInputTokens, fallback.CacheCreation, fallback.CacheReadInputTokens, fallback.OutputTokens)));
+                }
+            }
+        }
+
+        /// <summary>
+        /// The model that answered, the tokens of all attempts together, and their cost with
+        /// each attempt priced at its own model's rate.
+        /// </summary>
+        public (string Model, TokenCounts Tokens, long CostNanoUsd) Total(string modelAsked)
+        {
+            // An attempt that names no model was made by the model that began the answer.
+            var first = _model ?? modelAsked;
+            List<(string Model, TokenCounts Tokens)> attempts = _attempts.Count > 0
+                ? [.. _attempts.Select(attempt => (attempt.Model ?? first, attempt.Tokens))]
+                : [(first, _tokens)];
+            return (
+                attempts[^1].Model,
+                attempts.Aggregate(new TokenCounts(), (sum, attempt) => sum + attempt.Tokens),
+                attempts.Sum(attempt => Prices.CostNanoUsd(attempt.Model, attempt.Tokens)));
+        }
+
+        private static TokenCounts Counts(long input, long? cacheWrite, BetaCacheCreation? cacheWriteByLifetime, long? cacheRead, long output)
+        {
+            // Without the split by lifetime, a cache write is the instructions block, kept for an hour.
+            var write5m = cacheWriteByLifetime?.Ephemeral5mInputTokens ?? 0;
+            var write1h = cacheWriteByLifetime?.Ephemeral1hInputTokens ?? (cacheWrite ?? 0);
+            return new TokenCounts(input, write5m, write1h, cacheRead ?? 0, output);
+        }
     }
 }

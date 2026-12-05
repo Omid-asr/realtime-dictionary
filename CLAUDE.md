@@ -14,6 +14,7 @@ This PC has no administrator rights. The .NET 10 SDK is installed for the user o
 
 - `tray/`: the tray app (.NET 10, Windows). Run it with `dotnet run --project tray/src/RealtimeDictionary`. Tests: `dotnet test tray`. One test calls the real Claude and costs money; it is skipped unless `RTD_REAL_CLAUDE=1`.
 - `extension/`: the Chrome and Edge extension. Plain JavaScript, no build step: the folder to load unpacked is `extension/src`. In `extension/`: `npm run typecheck`, and `npm test` (Playwright, a real browser with the extension loaded). Exit the tray app before `npm test`; the tests put a fake tray app on its ports and refuse to start while the real one answers.
+- The Notebook is one SQLite file, `notebook.db`, in the tray app's data folder (`%LOCALAPPDATA%\RealtimeDictionary`), beside the encrypted key. Only the tray app opens it. Its tables are a lasting format; the tray tests check what was saved by reading the file.
 - The extension's id is fixed by the `key` in its manifest. The tray app only answers that id (`TrayServer.AllowedOrigins`), and both carry the same list of ports. A test in `tray/` checks that the two still agree.
 
 ## API keys

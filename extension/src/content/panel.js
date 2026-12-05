@@ -22,6 +22,9 @@ const NOTICE_LINES = /** @type {Record<string, string>} */ ({
   failed: 'نشد این را توضیح بدهم. دوباره امتحان کنید.',
 });
 
+/** The quiet line under an Explanation that was saved. */
+const SAVED_LINE = 'در دفترچه ذخیره شد';
+
 const PANEL_STYLES = `
   .panel {
     box-sizing: border-box; width: 340px; max-height: calc(100vh - 32px); overflow: auto;
@@ -43,6 +46,7 @@ const PANEL_STYLES = `
   [data-field="equivalents"] { margin-top: 6px; font-weight: 600; }
   [data-field="in-this-sentence"] { margin-top: 8px; color: #333; }
   [data-field="notice"] { margin-top: 4px; }
+  [data-field="saved"] { margin-top: 10px; color: #777; font-size: 12px; }
 `;
 
 /**
@@ -83,7 +87,7 @@ function openPanel(onClosed) {
   const fields = {};
   for (const [name, direction] of /** @type {const} */ ([
     ['pronunciation', 'ltr'], ['expression', 'ltr'], ['kind', 'ltr'],
-    ['meaning', 'rtl'], ['equivalents', 'rtl'], ['in-this-sentence', 'rtl'], ['notice', 'rtl'],
+    ['meaning', 'rtl'], ['equivalents', 'rtl'], ['in-this-sentence', 'rtl'], ['notice', 'rtl'], ['saved', 'rtl'],
   ])) {
     const field = document.createElement('div');
     field.dataset.field = name;
@@ -96,7 +100,7 @@ function openPanel(onClosed) {
   document.documentElement.append(host);
 
   /** The text received so far under each label. @type {Record<string, string>} */
-  const received = {};
+  let received = {};
 
   return {
     host,
@@ -114,6 +118,15 @@ function openPanel(onClosed) {
       fields[field].textContent = label === 'EXPRESSION'
         ? received[label].split(' — ').at(-1) ?? ''
         : received[label];
+    },
+    /** Empties the panel for an answer that starts again from its first line. */
+    startOver() {
+      received = {};
+      for (const field of Object.values(fields)) field.textContent = '';
+    },
+    /** Shows the quiet line that tells the reader the Lookup is in the Notebook. */
+    showSaved() {
+      fields.saved.textContent = SAVED_LINE;
     },
     /**
      * Shows one line in place of an Explanation.

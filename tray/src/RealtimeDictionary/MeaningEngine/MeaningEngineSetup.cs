@@ -12,6 +12,9 @@ public static class MeaningEngineSetup
 {
     public const string Model = "claude-sonnet-5-5";
     public static readonly Effort Effort = Effort.Low;
+
+    /// <summary>The effort as it is written in the Notebook and the cost ledger.</summary>
+    public const string EffortName = "low";
     public const long MaxTokens = 3000;
 
     /// <summary>Lets Anthropic's servers re-serve a refused request with another model.</summary>
@@ -19,6 +22,9 @@ public static class MeaningEngineSetup
 
     /// <summary>The Explanation Language until the setting exists (ticket 13).</summary>
     public const string ExplanationLanguage = "Persian";
+
+    /// <summary>The version of the instructions below. Saved with every answer.</summary>
+    public const string PromptVersion = "v2";
 
     /// <summary>The approved instructions, byte for byte as tested (line ends as "\n").</summary>
     public static readonly string Instructions = ReadPrompt("system-prompt-v2.txt");

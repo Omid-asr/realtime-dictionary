@@ -5,7 +5,8 @@ namespace RealtimeDictionary.MeaningEngine;
 /// <summary>
 /// One event of the reply to Explain, sent to the extension as one line of JSON.
 /// A reply is a start event, the Explanation's labelled lines as they arrive, then an
-/// end event; or a notice saying why no Explanation came.
+/// end event; or a notice saying why no Explanation came. A restart event between the
+/// lines says that the lines before it are void.
 /// </summary>
 public sealed record ExplainEvent
 {
@@ -27,16 +28,21 @@ public sealed record ExplainEvent
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Text { get; init; }
 
-    /// <summary>On end: whether the Lookup was saved in the Notebook.</summary>
+    /// <summary>On end: whether the Lookup is saved in the Notebook.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Saved { get; init; }
+
+    /// <summary>On end: the saved Lookup's id.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? LookupId { get; init; }
 
     /// <summary>On a notice: why no Explanation came.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Kind { get; init; }
 
-    public static ExplainEvent Start() => new() { Type = "start", Repeat = false };
+    public static ExplainEvent Start(bool repeat) => new() { Type = "start", Repeat = repeat };
     public static ExplainEvent Line(string label, string text) => new() { Type = "line", Label = label, Text = text };
-    public static ExplainEvent End() => new() { Type = "end", Saved = false };
+    public static ExplainEvent Restart() => new() { Type = "restart" };
+    public static ExplainEvent End(Guid? savedAs) => new() { Type = "end", Saved = savedAs is not null, LookupId = savedAs };
     public static ExplainEvent Notice(string kind) => new() { Type = "notice", Kind = kind };
 }

@@ -1,18 +1,20 @@
 // @ts-check
-// Talks to the tray app on this PC: finds its port, sends Explain, and reads the reply
-// as it arrives. Only the background script uses this; a page never calls the tray app.
+// Talks to the tray app on this PC: finds its port, sends Explain, reads the reply as
+// it arrives, and reports how long the reader waited. Only the background script uses this; a page never calls the tray app.
 
 /** The ports the tray app may listen on. It takes the first free one. */
 export const TRAY_PORTS = [47613, 47631, 47659, 48213, 48227];
 const APP_NAME = 'RealtimeDictionary';
 const HEALTH_TIMEOUT_MS = 1000;
+const REPORT_TIMEOUT_MS = 5000;
 
 /** The port where the tray app answered, while this background script lives. @type {number | null} */
 let trayPort = null;
 
 /**
- * A reply event: a start, a labelled line (or the next piece of one), an end, or a notice.
- * @typedef {{ type: string, label?: string, text?: string, kind?: string, repeat?: boolean, saved?: boolean }} ReplyEvent
+ * A reply event: a start, a labelled line (or the next piece of one), a restart (the
+ * answer begins again from its first line), an end, or a notice.
+ * @typedef {{ type: string, label?: string, text?: string, kind?: string, repeat?: boolean, saved?: boolean, lookupId?: string }} ReplyEvent
  */
 
 /**
@@ -49,6 +51,27 @@ export async function explain(request, onEvent, signal) {
     if (!finished) onEvent({ type: 'notice', kind: 'failed' });
   } catch {
     if (!signal.aborted) onEvent({ type: 'notice', kind: 'failed' });
+  }
+}
+
+/**
+ * Tells the tray app how long the reader waited for a saved Lookup. Nothing the reader
+ * sees depends on it, so a report that can't be delivered is dropped.
+ *
+ * @param {{ lookupId: string, firstWordsMs: number, firstViewMs: number }} report
+ */
+export async function reportTiming(report) {
+  try {
+    const port = trayPort ?? await findTray();
+    if (port === null) return;
+    await fetch(`http://127.0.0.1:${port}/timing`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(report),
+      signal: AbortSignal.timeout(REPORT_TIMEOUT_MS),
+    });
+  } catch {
+    // The tray app was closed just now. The Lookup is saved; only its times are missing.
   }
 }
 

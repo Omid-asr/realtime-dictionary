@@ -8,7 +8,7 @@ namespace RealtimeDictionary.Tests;
 
 public class WhoMayCallTests
 {
-    private static readonly object AnyLookup = new { word = "cat", wordStart = 4, sentence = "The cat sat." };
+    private static readonly object AnyLookup = Sentences.TurnedDown();
 
     [Fact]
     public async Task The_health_check_answers_the_extension_with_the_apps_name()

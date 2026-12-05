@@ -16,7 +16,15 @@ public sealed class TrayUnderTest : IAsyncDisposable
 
     public FakeClaude Claude { get; } = new();
     public TrayServer Server { get; private set; } = null!;
+    private TrayServerOptions _options = null!;
+
     public string DataFolder { get; } = Directory.CreateTempSubdirectory("rtd-test-").FullName;
+
+    /// <summary>The time the app sees. A test moves it by setting <see cref="TestClock.Now"/>.</summary>
+    public TestClock Clock { get; } = new();
+
+    /// <summary>The Notebook's file, as the app wrote it.</summary>
+    public NotebookFile Notebook => new(DataFolder);
 
     /// <summary>A client that calls the way the extension's background script does.</summary>
     public HttpClient Extension { get; private set; } = null!;
@@ -26,14 +34,25 @@ public sealed class TrayUnderTest : IAsyncDisposable
     {
         var tray = new TrayUnderTest();
         if (apiKey is not null) new ApiKeyStore(tray.DataFolder).Save(apiKey);
-        tray.Server = await TrayServer.StartAsync(new TrayServerOptions
+        tray._options = new TrayServerOptions
         {
             DataFolder = tray.DataFolder,
             Ports = ports ?? [FreePort()],
             ClaudeHttp = realClaude ? null : tray.Claude,
-        });
+            Clock = tray.Clock,
+        };
+        tray.Server = await TrayServer.StartAsync(tray._options);
         tray.Extension = tray.CallerFrom(ExtensionOrigin);
         return tray;
+    }
+
+    /// <summary>Exits the app and starts it again on the same data folder.</summary>
+    public async Task RestartAsync()
+    {
+        Extension.Dispose();
+        await Server.DisposeAsync();
+        Server = await TrayServer.StartAsync(_options);
+        Extension = CallerFrom(ExtensionOrigin);
     }
 
     public HttpClient CallerFrom(string? origin)

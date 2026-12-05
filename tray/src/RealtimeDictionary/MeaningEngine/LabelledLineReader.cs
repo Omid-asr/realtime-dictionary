@@ -2,8 +2,11 @@ using System.Text;
 
 namespace RealtimeDictionary.MeaningEngine;
 
-/// <summary>A labelled line of an answer, or the next piece of one.</summary>
-public readonly record struct LinePiece(string Label, string Text);
+/// <summary>
+/// A labelled line of an answer, or the next piece of one. <paramref name="First"/> says
+/// that the piece begins its line.
+/// </summary>
+public readonly record struct LinePiece(string Label, string Text, bool First);
 
 /// <summary>
 /// Turns the model's text, which arrives in arbitrary pieces, into the labelled lines
@@ -72,8 +75,9 @@ public sealed class LabelledLineReader
         var keep = text.Length - text.TrimEnd().Length;
         if (keep == text.Length) return null;
         _line.Clear().Append(text, text.Length - keep, keep);
+        var first = !_started;
         _started = true;
-        return new LinePiece(_label, text[..^keep]);
+        return new LinePiece(_label, text[..^keep], first);
     }
 
     private LinePiece? EndLine()
@@ -83,7 +87,7 @@ public sealed class LabelledLineReader
         {
             var text = _line.ToString();
             text = _started ? text.TrimEnd() : text.Trim();
-            if (text.Length > 0) piece = new LinePiece(_label, text);
+            if (text.Length > 0) piece = new LinePiece(_label, text, First: !_started);
         }
         _line.Clear();
         _label = null;

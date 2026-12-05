@@ -114,6 +114,7 @@ export function panelOn(page) {
     equivalents: panel.locator('[data-field="equivalents"]'),
     inThisSentence: panel.locator('[data-field="in-this-sentence"]'),
     notice: panel.locator('[data-field="notice"]'),
+    saved: panel.locator('[data-field="saved"]'),
     close: panel.locator('[data-action="close"]'),
   };
 }

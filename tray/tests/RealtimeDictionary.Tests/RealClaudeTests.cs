@@ -22,12 +22,7 @@ public class RealClaudeTests(ITestOutputHelper output)
         TimeSpan? firstWords = null;
         var events = new List<JsonElement>();
 
-        await foreach (var e in tray.ExplainAsync(new
-        {
-            word = "down",
-            wordStart = 43,
-            sentence = "They offered him the job, but he turned it down.",
-        }))
+        await foreach (var e in tray.ExplainAsync(Sentences.TurnedDown()))
         {
             if (e.GetProperty("type").GetString() == "line") firstWords ??= clock.Elapsed;
             events.Add(e);

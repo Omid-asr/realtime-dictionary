@@ -1,24 +1,13 @@
 using System.Text.Json;
 using RealtimeDictionary.Tests.Support;
+using static RealtimeDictionary.Tests.Support.Sentences;
 
 namespace RealtimeDictionary.Tests;
 
 public class ExplainTests
 {
-    /// <summary>The reader Ctrl+clicked "down" in this sentence.</summary>
-    private static readonly object TurnedDown = new
-    {
-        word = "down",
-        wordStart = 43,
-        sentence = "They offered him the job, but he turned it down.",
-        before = "",
-        after = "",
-        pageTitle = "A job offer",
-        pageUrl = "https://example.com/stories/job-offer",
-        site = "example.com",
-        browser = "Chrome",
-        trigger = "ctrl-click",
-    };
+    /// <summary>The reader Ctrl+clicked "down" in "They offered him the job, but he turned it down."</summary>
+    private static readonly object TurnedDown = Sentences.TurnedDown();
 
     [Fact]
     public async Task Explain_streams_the_labelled_lines_of_the_Explanation_in_order()
@@ -92,13 +81,31 @@ public class ExplainTests
         await using var tray = await TrayUnderTest.StartAsync();
         tray.Claude.PlayBack(
             "Here is the answer you asked for.\n" +
-            "EXPRESSION: cat — cat\n" +
+            "EXPRESSION: down — down\n" +
+            "HIGHLIGHT: down\n" +
             "Note: this one is easy.\n" +
-            "KIND: literal\n");
+            "PRONUNCIATION: /daʊn/\n" +
+            "KIND: literal\n" +
+            "MEANING: پایین.\n" +
+            "EQUIVALENTS: «پایین»\n" +
+            "\n" +
+            "IN THIS SENTENCE: «آن را پایین آورد.»\n" +
+            "I hope this helps!");
 
         var events = await tray.ExplainAsync(TurnedDown).ToListAsync();
 
-        Assert.Equal([("EXPRESSION", "cat — cat"), ("KIND", "literal")], LinesIn(events));
+        // What is shown and what is saved are the same: the labelled lines only.
+        Assert.Equal(
+            [
+                ("EXPRESSION", "down — down"), ("HIGHLIGHT", "down"), ("PRONUNCIATION", "/daʊn/"), ("KIND", "literal"),
+                ("MEANING", "پایین."), ("EQUIVALENTS", "«پایین»"), ("IN THIS SENTENCE", "«آن را پایین آورد.»"),
+            ],
+            LinesIn(events));
+        Assert.Equal("end", TypeOf(events[^1]));
+        Assert.Equal(
+            "EXPRESSION: down — down\nHIGHLIGHT: down\nPRONUNCIATION: /daʊn/\nKIND: literal\n" +
+            "MEANING: پایین.\nEQUIVALENTS: «پایین»\nIN THIS SENTENCE: «آن را پایین آورد.»",
+            Assert.Single(tray.Notebook.Rows("answer"))["lines"]);
     }
 
     [Fact]
@@ -182,6 +189,8 @@ public class ExplainTests
     public async Task A_request_that_does_not_point_at_a_word_in_its_sentence_is_refused(string body)
     {
         await using var tray = await TrayUnderTest.StartAsync();
+        // Everything else a Lookup needs is there: only the word and the sentence are wrong.
+        if (body.StartsWith('{')) body = body[..^1] + ""","pageUrl":"https://example.com/a","browser":"Chrome","trigger":"ctrl-click"}""";
 
         using var response = await tray.Extension.PostAsync("/explain",
             new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
@@ -190,20 +199,26 @@ public class ExplainTests
         Assert.Empty(tray.Claude.Requests);
     }
 
-    private static string TypeOf(JsonElement e) => e.GetProperty("type").GetString()!;
-
-    /// <summary>The Explanation's lines as a panel would show them: each label once, its pieces joined.</summary>
-    private static List<(string Label, string Text)> LinesIn(IEnumerable<JsonElement> events)
+    [Theory]
+    [InlineData("pageUrl", "")]                               // no page: nothing to save the Lookup under
+    [InlineData("pageUrl", "about:blank")]
+    [InlineData("pageUrl", "file:///C:/book.html")]
+    [InlineData("pageUrl", "/stories/job-offer")]
+    [InlineData("browser", "Firefox")]
+    [InlineData("browser", null)]
+    [InlineData("trigger", "hover")]
+    [InlineData("trigger", null)]
+    public async Task A_request_that_does_not_say_where_and_how_the_word_was_read_is_refused(string field, string? value)
     {
-        var lines = new List<(string Label, string Text)>();
-        foreach (var e in events.Where(e => TypeOf(e) == "line"))
-        {
-            var label = e.GetProperty("label").GetString()!;
-            var text = e.GetProperty("text").GetString()!;
-            var at = lines.FindIndex(l => l.Label == label);
-            if (at < 0) lines.Add((label, text));
-            else lines[at] = (label, lines[at].Text + text);
-        }
-        return lines;
+        await using var tray = await TrayUnderTest.StartAsync();
+        var request = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(TurnedDown))!;
+        request[field] = value;
+
+        using var response = await tray.Extension.PostAsync("/explain",
+            new StringContent(request.ToJsonString(), System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(tray.Claude.Requests);
     }
+
 }

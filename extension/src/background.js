@@ -1,8 +1,8 @@
 // @ts-check
 // The background script: relays a Lookup from the page to the tray app, and the
-// answer back to the page piece by piece.
+// answer back to the page piece by piece. It also passes on how long the reader waited.
 
-import { explain } from './tray-client.js';
+import { explain, reportTiming } from './tray-client.js';
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'lookup') return;
@@ -18,6 +18,13 @@ chrome.runtime.onConnect.addListener((port) => {
   };
 
   port.onMessage.addListener((message) => {
+    if (message?.type === 'timing') {
+      const { lookupId, firstWordsMs, firstViewMs } = message;
+      if (typeof lookupId === 'string' && Number.isInteger(firstWordsMs) && Number.isInteger(firstViewMs)) {
+        reportTiming({ lookupId, firstWordsMs, firstViewMs });
+      }
+      return;
+    }
     if (message?.type !== 'explain' || !message.request || typeof message.request !== 'object') return;
     pass({ type: 'received' });
     // The page around the content script isn't trusted: only the known fields go on.
