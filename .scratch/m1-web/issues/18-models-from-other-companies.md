@@ -1,0 +1,22 @@
+# 18: Models from other companies
+
+**What to build:** the reader can add models from other companies (OpenAI's ChatGPT models, Google's Gemini, DeepSeek, a gateway such as OpenRouter, or any other company with the same style of API) in the app's settings, and choose any of them as the Meaning Engine's model. Claude's Sonnet stays the default. Every model's cost counts toward the one monthly budget. Spec: [Milestone 1](../spec.md), section "Models from other companies".
+
+**Blocked by:** 13 Explanation Language, model and text size; 16 Cost limits and notices.
+
+**Status:** ready-for-agent
+
+- [ ] The main window's side list has a "Models" section between Lookup and Panel, with each company's key, the models added, and "Add a model". The Anthropic key row lives here instead of the App section.
+- [ ] Adding a model: choose a company (OpenAI, Google, DeepSeek, OpenRouter, Other), paste its key once, and pick a model from the list that company's API returns. "Other" asks for a name, an address and a key.
+- [ ] After a model is picked, the app runs a one-sentence trial Lookup and shows its answer, its time and its cost; a failed trial says why in plain words (wrong key, no credit, model not found) and the model is not added.
+- [ ] The Model row in the Lookup settings lists Claude's three models and every added model; the choice applies from the next model call; Sonnet 5.5 is the default.
+- [ ] An Explain, a More and a "Not this meaning?" through an added model stream to the panel, pass the same guards, and are saved with the company and the model that wrote them.
+- [ ] An answer without the Explain lines shows "Couldn't explain this, click to try again", saves nothing, and still adds its cost to the ledger.
+- [ ] Every call is in the ledger with its company, model, token counts and cost: the cost the reply reports when there is one, otherwise computed from the model's prices.
+- [ ] A model with no known price asks the reader for its two prices; without them it can't be chosen.
+- [ ] The $10 notice and the $20 stop count all companies together.
+- [ ] Every key is stored encrypted for the Windows user, outside the Notebook file, and is never returned by any operation or sent to the extension.
+- [ ] The Models section shows, in one line each: that the instructions were checked on Sonnet only; that looked-up sentences are sent to the company whose model is chosen; and a reminder to set a spending limit in each other company's own account.
+- [ ] A model, or a company's key with its models, can be removed; if the model in use is removed, the app goes back to Sonnet.
+- [ ] The current API documentation of each built-in company was read before building, and anything that differs from the spec is noted in this ticket.
+- [ ] Hand check written into this ticket: one real Lookup through at least one other company's model.

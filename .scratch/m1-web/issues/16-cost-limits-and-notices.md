@@ -1,0 +1,15 @@
+# 16: Cost limits and notices
+
+**What to build:** the app keeps the reader inside the budget and says plainly when something is wrong: a notice when the month's cost passes $10, a stop at $20 (or when Anthropic's own workspace limit is hit), and a clear state when there is no internet. Saved Lookups and the Notebook keep working in every case. Decisions: [Quality bar](../../v1/issues/12-quality-bar.md), [Part 1 setup: the tray app as the backend](../../v1/issues/19-part-1-setup-decisions.md), and the notices table in [Main window and settings](../../v1/issues/20-main-window-and-settings.md).
+
+**Blocked by:** 08 Overview and the small window.
+
+**Status:** ready-for-agent
+
+- [ ] When the month's cost passes $10: one Windows notification (once per month) and a yellow box in both windows until the month ends; nothing in the panel; the tray icon is unchanged.
+- [ ] When the month's cost reaches $20: no more model calls until the next month; one Windows notification (once); a red box in both windows; one line in the panel in place of the Explanation; a grey tray icon.
+- [ ] The total is checked before every model call; the stop lifts by itself when the new month (UTC) starts.
+- [ ] When the API reports that the workspace's spend limit is reached, the app shows the same stop.
+- [ ] With no internet: one line in the panel, a yellow box with a "try again" button in both windows, a grey tray icon, and no notification.
+- [ ] In every one of these states, a repeat of a saved Lookup still shows its saved answer and the Notebook still opens.
+- [ ] A short hand checklist in this ticket covers the Windows notifications and the tray icon's colour.

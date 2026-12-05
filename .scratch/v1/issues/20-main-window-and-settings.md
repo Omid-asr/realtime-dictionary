@@ -109,3 +109,7 @@ In every case the Notebook still opens, and a repeat of a saved Lookup still sho
 [`prototypes/main-window.prototype.html`](../prototypes/main-window.prototype.html) is throwaway and stays on `master` like the others. The black bar at the bottom switches the layout (AB, and the earlier A, B and C) and the situation (normal day, $10 passed, $20 reached, no internet, account limit). The Notebook rows, the numbers and the web page are scenery.
 
 Glossary: no new terms. No ADR: every choice here is easy to change later.
+
+**2026-12-05, from the [Milestone 1 spec](../../m1-web/spec.md):** the user asked for the model to be a setting. The Lookup settings gain a row with Haiku 5.5, Sonnet 5.5 and Opus 5.5; Sonnet stays the default.
+
+**2026-12-05, from the [Milestone 1 spec](../../m1-web/spec.md):** the user also asked to be able to add models from other companies (OpenAI, Google, DeepSeek and others). The main window gains a seventh section, "Models", which also takes over the Anthropic key row from App.

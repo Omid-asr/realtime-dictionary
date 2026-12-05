@@ -28,8 +28,8 @@ Change `[ ]` to `[x]` as you finish each step.
 - [x] C3 Map finished
 
 **Part D: Milestone 1, browser extension + Meaning Engine + Notebook**
-- [ ] D1 Write the spec
-- [ ] D2 Split into tickets
+- [x] D1 Write the spec
+- [x] D2 Split into tickets
 - [ ] D3 Install .NET and make the app's own workspace
 - [ ] D4 Build tickets one by one (repeat)
 - [ ] D5 Build the quality test (eval)
@@ -254,7 +254,7 @@ Claude first proposes **test seams** (the places where automated tests check beh
 - Meaning Engine: *sentence + selected word + language → Explanation*, and *the chosen meaning → Examples*
 - Notebook: *save a lookup → list lookups by Reading Source*
 
-Reply `yes`. Claude writes `.scratch/<m1-name>/spec.md`.
+Reply `yes`. Claude writes `.scratch/m1-web/spec.md`.
 
 **Then:** read the spec (about 10 minutes), mainly the **User Stories** list. Anything missing or wrong? Say so in chat and Claude edits it.
 
@@ -273,7 +273,7 @@ Claude shows a numbered list of tickets. Check:
 
 Ask for changes if needed, then say `Approved, publish them`.
 
-**Done when:** `.scratch/<m1-name>/issues/01-....md`, `02-....md` … exist. Type `/clear`.
+**Done when:** `.scratch/m1-web/issues/01-....md`, `02-....md` … exist. Type `/clear`.
 
 ### D3: Install .NET and make the app's own workspace
 
@@ -297,7 +297,7 @@ Never paste the key into the chat: the wizard tells you where it goes.
 
 **Type:**
 ```
-/implement .scratch/<m1-name>/issues/01-<name>.md
+/implement .scratch/m1-web/issues/01-<name>.md
 ```
 1. The first time, Claude asks you to confirm the test seams. Reply `yes`.
 2. Claude writes the tests and code, runs a code review on its own work, and commits.
@@ -310,7 +310,7 @@ Never paste the key into the chat: the wizard tells you where it goes.
 
 **Done when:** all criteria work. Type `/clear`, then do the next ticket: the lowest number whose "Blocked by" tickets are all done.
 
-> Once you trust the flow, you can build all the remaining tickets in one go with `/implement-spec .scratch/<m1-name>/spec.md`.
+> Once you trust the flow, you can build all the remaining tickets in one go with `/implement-spec .scratch/m1-web/spec.md`.
 
 ### D5: Build the quality test (eval)
 
