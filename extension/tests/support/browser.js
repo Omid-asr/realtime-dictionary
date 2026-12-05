@@ -112,12 +112,8 @@ export function panelOn(page) {
     pronunciation: panel.locator('[data-field="pronunciation"]'),
     expression: panel.locator('[data-field="expression"]'),
     kind: panel.locator('[data-field="kind"]'),
-    /** The reader's sentence, repeated in the panel, and the words lit up in it. */
-    sentence: panel.locator('[data-field="sentence"]'),
-    marks: panel.locator('[data-field="sentence"] mark'),
     meaning: panel.locator('[data-field="meaning"]'),
     equivalents: panel.locator('[data-field="equivalents"]'),
-    inThisSentence: panel.locator('[data-field="in-this-sentence"]'),
     notice: panel.locator('[data-field="notice"]'),
     saved: panel.locator('[data-field="saved"]'),
     close: panel.locator('[data-action="close"]'),

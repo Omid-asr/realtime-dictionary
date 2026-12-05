@@ -22,8 +22,6 @@ export const TURNED_DOWN = [
   { type: 'line', label: 'MEANING', text: 'پیشنهاد یا درخواستی را قبول نکردن' },
   { type: 'line', label: 'MEANING', text: ' و رد کردن (معمولاً مؤدبانه ولی قاطع).' },
   { type: 'line', label: 'EQUIVALENTS', text: '«رد کردن»، «قبول نکردن»' },
-  { type: 'line', label: 'IN THIS SENTENCE', text: '«شغل را به او پیشنهاد دادند،' },
-  { type: 'line', label: 'IN THIS SENTENCE', text: ' ولی او قبول نکرد.»' },
   { type: 'end', saved: true, lookupId: TURNED_DOWN_ID },
 ];
 

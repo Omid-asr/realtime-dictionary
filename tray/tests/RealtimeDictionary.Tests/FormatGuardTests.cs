@@ -35,7 +35,7 @@ public class FormatGuardTests
         var events = await tray.ExplainAsync(TurnedDown()).ToListAsync();
 
         Assert.Contains(("EQUIVALENTS", "«رد کردن»، «قبول نکردن»"), LinesIn(events));
-        Assert.Contains("\nEQUIVALENTS: «رد کردن»، «قبول نکردن»\n", (string)Assert.Single(tray.Notebook.Rows("answer"))["lines"]!);
+        Assert.EndsWith("\nEQUIVALENTS: «رد کردن»، «قبول نکردن»", (string)Assert.Single(tray.Notebook.Rows("answer"))["lines"]!);
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public class FormatGuardTests
         // The panel is told to start over, then gets the second answer.
         Assert.Single(events, e => TypeOf(e) == "restart");
         Assert.Contains(("EQUIVALENTS", "«نپذیرفتن»"), LinesIn(events));
-        Assert.Equal(7, LinesIn(events).Count);
+        Assert.Equal(6, LinesIn(events).Count);
         Assert.Equal(second, Assert.Single(tray.Notebook.Rows("answer"))["lines"]);
         Assert.Single(tray.Notebook.Rows("lookup"));
     }

@@ -30,7 +30,7 @@ public class RepeatTests
         Assert.True(again[^1].GetProperty("saved").GetBoolean());
         Assert.Equal(first[^1].GetProperty("lookupId").GetString(), again[^1].GetProperty("lookupId").GetString());
         // A saved answer arrives whole, a line at a time.
-        Assert.Equal(7, again.Count(e => TypeOf(e) == "line"));
+        Assert.Equal(6, again.Count(e => TypeOf(e) == "line"));
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public class RepeatTests
         Assert.Single(tray.Claude.Requests);
         Assert.Equal(first.Select(e => e.GetRawText()), second.Select(e => e.GetRawText()));
         Assert.Equal("end", TypeOf(second[^1]));
-        Assert.Equal(7, LinesIn(second).Count);
+        Assert.Equal(6, LinesIn(second).Count);
         Assert.Single(tray.Notebook.Rows("lookup"));
         Assert.Single(tray.Notebook.Rows("model_call"));
         Assert.Empty(tray.Notebook.Rows("repeat"));

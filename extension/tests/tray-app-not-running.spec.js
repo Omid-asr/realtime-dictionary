@@ -16,7 +16,7 @@ test('the tray app is found again after another program has taken its old port',
   await page.goto(site.url('article.html'));
   const panel = panelOn(page);
   await ctrlClick(page, '#offer', 'down');
-  await expect(panel.inThisSentence).not.toBeEmpty();
+  await expect(panel.equivalents).not.toBeEmpty();
 
   await tray.close();
   const otherProgram = http.createServer((_, response) => response.writeHead(404).end());
@@ -26,7 +26,7 @@ test('the tray app is found again after another program has taken its old port',
     await ctrlClick(page, '#offer', 'waited');
 
     await expect.poll(() => movedTray.explains.length).toBe(1);
-    await expect(panel.inThisSentence).not.toBeEmpty();
+    await expect(panel.equivalents).not.toBeEmpty();
   } finally {
     await movedTray.close();
     otherProgram.closeAllConnections();

@@ -39,7 +39,6 @@ public static class Sentences
         KIND: word
         MEANING: چیزی را به کسی پیشنهاد دادن.
         EQUIVALENTS: «پیشنهاد دادن»
-        IN THIS SENTENCE: «شغل را به او پیشنهاد دادند، ولی او قبول نکرد.»
         """;
 
     public static string TypeOf(JsonElement e) => e.GetProperty("type").GetString()!;

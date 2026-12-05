@@ -28,6 +28,8 @@ Hard to reverse once lookups are saved: likely an ADR.
 
 Settled with the user in a grilling session (2026-12-04). The user's rule: **show only what is needed**, both for a clean panel and to save cost. The full tested answer is cut down to essentials; everything else waits for a click.
 
+**Changed on 2026-12-05** ([ADR 0004](../../docs/adr/0004-a-lookup-explains-the-expression-only.md)): parts 3 and 6 below, the reader's sentence and the sentence in Persian, were taken out of the first view, in English mode too, and the `IN THIS SENTENCE` line out of Explain.
+
 **First view of the panel (Persian), in this order:**
 1. **Pronunciation** of the whole Expression in its dictionary form: dictionary IPA symbols (as Oxford and Cambridge use), **British only**. No Persian-letter spelling.
 2. **The Expression and its kind.** The kind is shown in the panel's language (اصطلاح، فعل عبارتی، طعنه …).

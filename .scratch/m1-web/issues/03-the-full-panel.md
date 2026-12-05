@@ -8,7 +8,7 @@
 
 - [x] While the panel is open, every HIGHLIGHT word is highlighted in the page, including the parts of a split Expression ("turned … down"), without changing the page's structure; the highlight stays while the page scrolls.
 - [x] The reader's sentence is repeated at the top of the panel with the Expression highlighted.
-- [x] The first view shows, in order: the pronunciation, the Expression and its kind, the sentence, the meaning, the Persian equivalents, the sentence in Persian. The kind is shown in Persian from the fixed table.
+- [x] The first view shows, in order: the pronunciation, the Expression and its kind, the sentence, the meaning, the Persian equivalents, the sentence in Persian. The kind is shown in Persian from the fixed table. (Changed the same day: the sentence and the sentence in Persian were taken out; see the last comment.)
 - [x] Persian text is right-to-left and right-aligned in Vazirmatn (carried inside the extension); English text (the Expression, the sentence) is left-to-right and left-aligned, also inside a Persian panel. The panel's own labels are Persian.
 - [x] The panel follows the page's light or dark look, and the page's styles can't change it.
 - [x] The panel never takes the keyboard focus: scrolling and typing in the page keep working while it is open.
@@ -50,3 +50,13 @@ Left as they are, on purpose:
 - **A language the table doesn't know** gives a mixed kind such as «کلمه، Swedish».
 - **For ticket 13:** when the Explanation Language can be English, the panel's own lines and their direction have to follow it; today they are Persian.
 - **For ticket 04:** the places lit up for a repeat are the ones stored with the Lookup; an answer that replaces a rejected one may name other words.
+
+### Changed after the user's try in Chrome (2026-12-05)
+
+The user saw the panel and the yellow highlight in Chrome with the real Claude, and rejected two parts of the first view: the reader's sentence repeated in the panel, and that sentence in Persian. On their pages the sentence was often most of a paragraph. Decision: [ADR 0004](../../docs/adr/0004-a-lookup-explains-the-expression-only.md).
+
+- **The panel** now shows the pronunciation, the Expression and its kind, the meaning, the equivalents and the saved line. While waiting it shows the pointed word and «در حال یافتن معنی…». The Expression is lit up in the page only.
+- **The model is no longer asked for the sentence in Persian.** The instructions are version 3 (`system-prompt-v3.txt`): version 2 without the `IN THIS SENTENCE` line, its rule and its copies in the worked examples. Saved answers record `v3`. A model that writes the line anyway is not shown or saved; a Lookup saved before keeps the line in the Notebook, and the panel ignores it.
+- **Not checked:** version 3 was not run on the Test Set, and no call to the real Claude was made with it before the user's next try.
+- Tests after the change: 98 in the tray app, 52 in a real browser.
+- **The user also asked why the panel can't be moved.** That is [15 Where the panel sits, and dragging it](15-panel-placement-and-dragging.md), not built yet.

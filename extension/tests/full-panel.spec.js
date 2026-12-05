@@ -2,7 +2,6 @@
 import { test, expect, ctrlClick, highlightedIn, middleOf, panelOn } from './support/browser.js';
 import { TURNED_DOWN } from './support/fake-tray.js';
 
-const SENTENCE = 'They offered him the job, but he turned it down.';
 const PERSIAN_FONT = 'Realtime Dictionary Vazirmatn';
 const HIGHLIGHT_LINE = 2;
 
@@ -55,7 +54,6 @@ test.describe('the highlight in the page', () => {
     await ctrlClick(page, '#wrapped', 'shot');
 
     await expect.poll(() => highlightedIn(page)).toEqual(['a long shot']);
-    await expect(panelOn(page).marks).toHaveText(['a long shot']);
   });
 
   test('nothing is lit up until the tray app has said which words', async ({ page, tray, site }) => {
@@ -67,7 +65,6 @@ test.describe('the highlight in the page', () => {
     const panel = panelOn(page);
     await expect(panel.expression).toHaveText('turn (something) down');
     expect(await highlightedIn(page)).toEqual([]);
-    await expect(panel.marks).toHaveCount(0);
 
     sendTheRest();
     await expect.poll(() => highlightedIn(page)).toEqual(['turned', 'down']);
@@ -118,17 +115,26 @@ test.describe('the highlight in the page', () => {
 });
 
 test.describe('the first view', () => {
-  test('the reader\'s sentence is repeated at the top with the Expression lit up', async ({ page, tray, site }) => {
+  test('the panel explains the Expression only: the sentence is not repeated in it, and not put into Persian', async ({ page, tray, site }) => {
     await page.goto(site.url('article.html'));
+    // An answer saved before this was decided still carries the sentence in Persian.
+    tray.reply([
+      ...TURNED_DOWN.slice(0, -1),
+      { type: 'line', label: 'IN THIS SENTENCE', text: '«شغل را به او پیشنهاد دادند، ولی او قبول نکرد.»' },
+      ...TURNED_DOWN.slice(-1),
+    ]);
 
     await ctrlClick(page, '#offer', 'down');
 
     const panel = panelOn(page);
-    await expect(panel.sentence).toHaveText(SENTENCE);
-    await expect(panel.marks).toHaveText(['turned', 'down']);
+    await expect(panel.saved).not.toBeEmpty();
+    await expect(panel.equivalents).toHaveText('«رد کردن»، «قبول نکردن»');
+    await expect(panel.box).not.toContainText('offered him the job');
+    await expect(panel.box).not.toContainText('پیشنهاد دادند');
+    await expect.poll(() => highlightedIn(page)).toEqual(['turned', 'down']);
   });
 
-  test('while the answer is on its way the panel shows the pointed word and the sentence', async ({ page, tray, site }) => {
+  test('while the answer is on its way the panel shows the pointed word', async ({ page, tray, site }) => {
     await page.goto(site.url('article.html'));
     const sendTheAnswer = tray.replyAndHold(TURNED_DOWN, 0);
 
@@ -136,8 +142,8 @@ test.describe('the first view', () => {
 
     const panel = panelOn(page);
     await expect(panel.expression).toHaveText('down');
-    await expect(panel.sentence).toHaveText(SENTENCE);
     await expect(panel.box).toContainText('در حال یافتن معنی…');
+    await expect(panel.box).not.toContainText('offered him the job');
 
     sendTheAnswer();
     await expect(panel.expression).toHaveText('turn (something) down');
@@ -158,7 +164,7 @@ test.describe('the first view', () => {
       if (!box) throw new Error('A part of the first view is not on screen.');
       return box;
     };
-    const order = [panel.pronunciation, panel.expression, panel.sentence, panel.meaning, panel.equivalents, panel.inThisSentence, panel.saved];
+    const order = [panel.pronunciation, panel.expression, panel.meaning, panel.equivalents, panel.saved];
     const tops = [];
     for (const part of order) tops.push((await boxOf(part)).y);
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
@@ -191,21 +197,21 @@ test.describe('Persian and English', () => {
 
     const panel = panelOn(page);
     await expect(panel.saved).not.toBeEmpty();
-    for (const persian of [panel.meaning, panel.equivalents, panel.inThisSentence, panel.saved]) {
+    for (const persian of [panel.meaning, panel.equivalents, panel.saved]) {
       await expect(persian).toHaveCSS('direction', 'rtl');
       await expect(persian).toHaveCSS('text-align', 'right');
     }
-    for (const english of [panel.pronunciation, panel.expression, panel.sentence]) {
+    for (const english of [panel.pronunciation, panel.expression]) {
       await expect(english).toHaveCSS('direction', 'ltr');
       await expect(english).toHaveCSS('text-align', 'left');
     }
     // Right-aligned Persian ends at the panel's right side; left-aligned English starts at its left.
     const meaning = await panel.meaning.boundingBox();
-    const sentence = await panel.sentence.boundingBox();
+    const expression = await panel.expression.boundingBox();
     const box = await panel.box.boundingBox();
-    if (!meaning || !sentence || !box) throw new Error('The panel is not on screen.');
+    if (!meaning || !expression || !box) throw new Error('The panel is not on screen.');
     expect(meaning.x + meaning.width).toBeGreaterThan(box.x + box.width - 30);
-    expect(sentence.x).toBeLessThan(box.x + 30);
+    expect(expression.x).toBeLessThan(box.x + 30);
   });
 
   test('Persian is set in Vazirmatn, which comes with the extension', async ({ page, tray, site }) => {
@@ -215,10 +221,10 @@ test.describe('Persian and English', () => {
 
     const panel = panelOn(page);
     await expect(panel.saved).not.toBeEmpty();
-    for (const persian of [panel.meaning, panel.equivalents, panel.inThisSentence, panel.saved, panel.kind]) {
+    for (const persian of [panel.meaning, panel.equivalents, panel.saved, panel.kind]) {
       await expect(persian).toHaveCSS('font-family', new RegExp(`^"?${PERSIAN_FONT}`));
     }
-    await expect(panel.sentence).not.toHaveCSS('font-family', new RegExp(PERSIAN_FONT));
+    await expect(panel.expression).not.toHaveCSS('font-family', new RegExp(PERSIAN_FONT));
     await expect.poll(() => persianFontIsLoaded(page)).toBe(true);
   });
 
@@ -286,7 +292,7 @@ test.describe('the look', () => {
     await expect(panel.meaning).toHaveCSS('color', 'rgb(28, 28, 28)');
     await expect(panel.meaning).toHaveCSS('font-size', '15.5px');
     await expect(panel.meaning).toHaveCSS('letter-spacing', 'normal');
-    await expect(panel.sentence).toHaveCSS('direction', 'ltr');
+    await expect(panel.expression).toHaveCSS('direction', 'ltr');
     await expect(panel.close).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(panel.close).toHaveCSS('float', 'none');
 
@@ -306,7 +312,7 @@ test.describe('the keyboard stays with the page', () => {
     await page.keyboard.type('ab');
 
     await panel.meaning.click();
-    await panel.sentence.click();
+    await panel.expression.click();
     await page.keyboard.type('cd');
 
     await expect(note).toBeFocused();
@@ -425,7 +431,7 @@ test.describe('closing', () => {
     const panel = panelOn(page);
     await expect(panel.saved).not.toBeEmpty();
 
-    await panel.inThisSentence.click();
+    await panel.equivalents.click();
     await panel.saved.click();
 
     await expect(panel.box).toBeVisible();
@@ -443,12 +449,11 @@ test.describe('when no answer came', () => {
     const panel = panelOn(page);
     await expect(panel.notice).toHaveText(COULD_NOT);
     await expect(panel.expression).toBeEmpty();
-    await expect(panel.sentence).toBeEmpty();
 
     tray.reply(TURNED_DOWN);
     await panel.notice.click();
 
-    await expect(panel.inThisSentence).toHaveText('«شغل را به او پیشنهاد دادند، ولی او قبول نکرد.»');
+    await expect(panel.equivalents).toHaveText('«رد کردن»، «قبول نکردن»');
     await expect(panel.notice).toBeEmpty();
     await expect.poll(() => highlightedIn(page)).toEqual(['turned', 'down']);
     expect(tray.explains).toHaveLength(2);

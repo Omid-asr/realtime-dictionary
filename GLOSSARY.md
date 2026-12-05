@@ -29,7 +29,7 @@ The language the Explanation is written in: English or Persian. The text being r
 _Avoid_: target language, translation language
 
 **Translation**:
-A stretch of text the reader selected (part of a sentence, a sentence, a paragraph or more), rendered whole in Persian. It is a second thing the app does beside the Lookup: it explains no Expression, picks no Sense, and is not saved in the Notebook. The Persian sentence inside an Explanation is part of that Explanation, not a Translation.
+A stretch of text the reader selected (part of a sentence, a sentence, a paragraph or more), rendered whole in Persian. It is a second thing the app does beside the Lookup: it explains no Expression, picks no Sense, and is not saved in the Notebook. An Explanation never holds the reader's sentence in Persian: putting a sentence into Persian is always a Translation.
 _Avoid_: Lookup, Explanation (for a translated selection)
 
 **Example**:

@@ -34,7 +34,6 @@ test('the panel shows the Explanation the tray app streams', async ({ page, tray
   await expect(panel.kind).toHaveText('فعل عبارتی');
   await expect(panel.meaning).toHaveText('پیشنهاد یا درخواستی را قبول نکردن و رد کردن (معمولاً مؤدبانه ولی قاطع).');
   await expect(panel.equivalents).toHaveText('«رد کردن»، «قبول نکردن»');
-  await expect(panel.inThisSentence).toHaveText('«شغل را به او پیشنهاد دادند، ولی او قبول نکرد.»');
   await expect(panel.panel).toBeInViewport();
 });
 
@@ -52,7 +51,7 @@ test('the first words show before the answer is complete', async ({ page, tray, 
 
   sendTheRest();
   await expect(panel.meaning).toHaveText('پیشنهاد یا درخواستی را قبول نکردن و رد کردن (معمولاً مؤدبانه ولی قاطع).');
-  await expect(panel.inThisSentence).toHaveText('«شغل را به او پیشنهاد دادند، ولی او قبول نکرد.»');
+  await expect(panel.equivalents).toHaveText('«رد کردن»، «قبول نکردن»');
 });
 
 test('the extension has its fixed id and calls the tray app from its background script', async ({ page, tray, site }) => {
@@ -121,7 +120,7 @@ test('a new Ctrl+click replaces the Explanation in the panel', async ({ page, tr
   await page.goto(site.url('article.html'));
   const panel = panelOn(page);
   await ctrlClick(page, '#offer', 'down');
-  await expect(panel.inThisSentence).toHaveText('«شغل را به او پیشنهاد دادند، ولی او قبول نکرد.»');
+  await expect(panel.equivalents).toHaveText('«رد کردن»، «قبول نکردن»');
 
   tray.reply([
     { type: 'start', repeat: false },
@@ -134,7 +133,7 @@ test('a new Ctrl+click replaces the Explanation in the panel', async ({ page, tr
   await expect(panel.expression).toHaveText('wait');
   await expect(panel.kind).toHaveText('word');
   await expect(panel.meaning).toBeEmpty();
-  await expect(panel.inThisSentence).toBeEmpty();
+  await expect(panel.equivalents).toBeEmpty();
   await expect(page.locator('#realtime-dictionary-panel')).toHaveCount(1);
 });
 

@@ -12,7 +12,7 @@ test('the panel says the Lookup is in the Notebook once it is saved, not before'
   await ctrlClick(page, '#offer', 'down');
 
   const panel = panelOn(page);
-  await expect(panel.inThisSentence).toHaveText('«شغل را به او پیشنهاد دادند، ولی او قبول نکرد.»');
+  await expect(panel.equivalents).toHaveText('«رد کردن»، «قبول نکردن»');
   await expect(panel.saved).toBeEmpty();
 
   sendTheEnd();
@@ -27,7 +27,7 @@ test('the panel does not say so when the Lookup could not be saved', async ({ pa
 
   const panel = panelOn(page);
   await expect(panel.panel).toHaveAttribute('data-all-ms');   // the end has arrived
-  await expect(panel.inThisSentence).not.toBeEmpty();
+  await expect(panel.equivalents).not.toBeEmpty();
   await expect(panel.saved).toBeEmpty();
 });
 
@@ -78,7 +78,7 @@ test('a repeat shows the saved answer and its saved line, and reports no times',
   await ctrlClick(page, '#offer', 'down');
 
   await expect(panel.expression).toHaveText('turn (something) down');
-  await expect(panel.inThisSentence).toHaveText('«شغل را به او پیشنهاد دادند، ولی او قبول نکرد.»');
+  await expect(panel.equivalents).toHaveText('«رد کردن»، «قبول نکردن»');
   await expect(panel.saved).toHaveText(SAVED);
 
   // A new Lookup after it proves the repeat sent no report: the one report is the new Lookup's.

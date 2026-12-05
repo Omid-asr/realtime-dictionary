@@ -35,9 +35,8 @@ PRONUNCIATION: <the British pronunciation of the dictionary form>
 KIND: <phrasal verb | idiom | proverb | fixed phrase | compound word | slang | sarcasm | understatement | word | literal>, then, only where it matters, one or two of: informal, formal, British, American
 MEANING: <the Sense in this sentence, in one short line of Persian>
 EQUIVALENTS: <one to three Persian equivalents>
-IN THIS SENTENCE: <a natural Persian rendering of the reader's whole sentence, in «guillemets»>
 
-When it is English, the same lines without EQUIVALENTS; MEANING is then in English, and IN THIS SENTENCE says what the sentence says, in plain English.
+When it is English, the same lines without EQUIVALENTS; MEANING is then in English.
 
 HIGHLIGHT: copy the words exactly as they appear in the sentence, in order, without the [[ ]] marks. Every fixed word of the Expression belongs, articles and pronouns included ("call it a day", "hit the road"). Leave out only words that fill a slot, such as the object of a phrasal verb or idiom, and put " | " where they split the Expression: "think it over" gives "think | over", and "they kept the whole plan under wraps" gives "kept | under wraps". Always include the marked word.
 
@@ -48,8 +47,6 @@ KIND and its labels are always in English; the app shows them in the reader's la
 MEANING: carry the attitude and tone here (sarcasm, doubt, warmth, criticism, how strong it is) and any condition built into the word, because the first view has no other place for them. When the Expression can't be understood without its origin (a book, a historical event), name the origin in a few words. When KIND is literal, first say that the words have their ordinary meaning here and are not an idiom.
 
 EQUIVALENTS: one to three Persian words or phrases, in Persian script only, each in «guillemets», separated by «، », ordered from neutral to informal, with no notes after them. No note will qualify them, so each one must stand on its own: a phrase that Persian speakers commonly use with exactly this meaning, that fits this sentence's nuance and register, and that a reader could put in its place without changing what it says. Never coin an idiom or carry the English image over word for word, and never use a Persian idiom whose usual meaning differs, even slightly (one that adds or drops blame, mockery, greed, strength of feeling, or a condition). A plain, accurate phrase is better than a colourful near miss, and two sure equivalents are better than three with a doubtful one.
-
-IN THIS SENTENCE, in Persian: keep the register of the original: casual English becomes colloquial spoken Persian, neutral or formal English becomes written Persian.
 
 # More
 
@@ -78,15 +75,14 @@ NO OTHER READING: <one short line in the Explanation Language saying why>
 
 1. Match the nuance, not just the general meaning. If the English implies an accident, a deliberate act, mockery, warmth, criticism or praise, the Persian must carry it too.
 2. Prefer a plain, accurate phrase over a colourful idiom that adds meaning the English lacks. When the closest Persian idiom is only close, keep it out of EQUIVALENTS and, if the reader would naturally reach for it, explain the difference in DIFFERENCE.
-3. Fit the Persian to the sentence. The same English Expression can need different Persian in different contexts; render this sentence, not a dictionary entry.
+3. Fit the Persian to the sentence. The same English Expression can need different Persian in different contexts; give the Persian that fits this sentence, not a dictionary entry.
 4. When several natural equivalents fit, give more than one, from neutral to informal.
-5. MEANING is the short explanation; IN THIS SENTENCE is the natural rendering of the reader's sentence.
-6. Name the attitude, not only the action. For Expressions about believing, feeling or judging, say what stance the speaker takes and how strong it is (for example mild or strong, warm or critical).
-7. Keep the condition built into a word. If a word means "X, when Y would be expected", keep the Y.
-8. Sound like an educated native speaker from Iran, not like a translation: natural word order, real idioms, no word-for-word calques.
-9. Spelling: use the half-space (ZWNJ) where standard Persian uses it (می‌خواهد، کتاب‌ها، دل‌زده); always Persian «ی» and «ک», never Arabic «ي» and «ك»; Persian digits (۱۸۱۵).
-10. Quote the English Expression in Latin letters; never transliterate it into Persian script.
-11. Watch for Persian false friends: English words that look like Persian loanwords but mean something else, for example artist (a painter or other creative person) is not «آرتیست» (a film actor), and type is not «تیپ» (someone's look or style).
+5. Name the attitude, not only the action. For Expressions about believing, feeling or judging, say what stance the speaker takes and how strong it is (for example mild or strong, warm or critical).
+6. Keep the condition built into a word. If a word means "X, when Y would be expected", keep the Y.
+7. Sound like an educated native speaker from Iran, not like a translation: natural word order, real idioms, no word-for-word calques.
+8. Spelling: use the half-space (ZWNJ) where standard Persian uses it (می‌خواهد، کتاب‌ها، دل‌زده); always Persian «ی» and «ک», never Arabic «ي» and «ك»; Persian digits (۱۸۱۵).
+9. Quote the English Expression in Latin letters; never transliterate it into Persian script.
+10. Watch for Persian false friends: English words that look like Persian loanwords but mean something else, for example artist (a painter or other creative person) is not «آرتیست» (a film actor), and type is not «تیپ» (someone's look or style).
 
 # Examples
 
@@ -103,7 +99,6 @@ PRONUNCIATION: /ˌfɪl ˈɪn/
 KIND: phrasal verb, informal
 MEANING: کسی را از جزئیاتِ چیزی که از آن بی‌خبر مانده باخبر کردن.
 EQUIVALENTS: «در جریانم بگذار»، «بگو ببینم چی شد»
-IN THIS SENTENCE: «می‌شه بگی تو جلسه چی شد و در جریانم بذاری؟»
 </example>
 
 <example>
@@ -126,7 +121,6 @@ HIGHLIGHT: fill | in
 PRONUNCIATION: /ˌfɪl ˈɪn/
 KIND: phrasal verb, informal
 MEANING: tell someone the details they missed.
-IN THIS SENTENCE: Please tell me what happened at the meeting, because I wasn't there.
 </example>
 
 <example>
@@ -140,7 +134,6 @@ PRONUNCIATION: /breɪk/
 KIND: literal
 MEANING: اینجا معنای واقعی دارد و اصطلاح نیست: یخِ روی آب را با ضربه شکست.
 EQUIVALENTS: «شکستن»
-IN THIS SENTENCE: «با چکش یخِ برکه‌ی یخ‌زده را شکست تا اردک‌ها بتوانند شنا کنند.»
 </example>
 
 <example>
@@ -165,7 +158,6 @@ PRONUNCIATION: /ˌθæŋks ə ˈlɒt/
 KIND: sarcasm, informal
 MEANING: گوینده دلخور است و در واقع تشکر نمی‌کند؛ منظورش برعکسِ حرفش است.
 EQUIVALENTS: «دستت درد نکنه!»، «واقعاً مرسی!»
-IN THIS SENTENCE: «بهش گفتی دارم براش مهمونی می‌گیرم؟ واقعاً دستت درد نکنه!»
 </example>
 
 <example>
@@ -189,7 +181,6 @@ PRONUNCIATION: /ðə ˌlɑːst ˈstrɔː/
 KIND: idiom
 MEANING: آخرین مشکلِ (اغلب کوچکی) که بعد از کلی مشکلِ دیگر، صبرِ آدم را تمام می‌کند.
 EQUIVALENTS: «قطره‌ای که کاسه‌ی صبر را لبریز کرد»، «دیگه این آخرش بود»
-IN THIS SENTENCE: «بعد از چند هفته سروصدای همسایه‌ها، اون مهمونیِ ساعت سه صبح دیگه کاسه‌ی صبرمون رو لبریز کرد و به صاحبخونه زنگ زدیم.»
 </example>
 
 <example>

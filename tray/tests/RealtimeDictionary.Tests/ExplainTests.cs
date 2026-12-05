@@ -28,9 +28,23 @@ public class ExplainTests
                 ("KIND", "phrasal verb"),
                 ("MEANING", "پیشنهاد یا درخواستی را قبول نکردن و رد کردن (معمولاً مؤدبانه ولی قاطع)."),
                 ("EQUIVALENTS", "«رد کردن»، «قبول نکردن»"),
-                ("IN THIS SENTENCE", "«شغل را به او پیشنهاد دادند، ولی او قبول نکرد.»"),
             ],
             LinesIn(events));
+    }
+
+    [Fact]
+    public async Task The_Explanation_has_no_Persian_version_of_the_sentence_even_when_Claude_writes_one()
+    {
+        await using var tray = await TrayUnderTest.StartAsync();
+        tray.Claude.PlayBack(TurnedDownAnswer.TrimEnd() + "\nIN THIS SENTENCE: «شغل را به او پیشنهاد دادند، ولی او قبول نکرد.»\n");
+
+        var events = await tray.ExplainAsync(TurnedDown).ToListAsync();
+
+        // Rendering a whole sentence is a Translation, which the reader asks for by selecting text.
+        Assert.Equal("EQUIVALENTS", LinesIn(events)[^1].Label);
+        Assert.DoesNotContain(LinesIn(events), l => l.Label == "IN THIS SENTENCE");
+        Assert.True(events[^1].GetProperty("saved").GetBoolean());
+        Assert.DoesNotContain("IN THIS SENTENCE", (string)Assert.Single(tray.Notebook.Rows("answer"))["lines"]!);
     }
 
     [Fact]
@@ -54,11 +68,11 @@ public class ExplainTests
         restOfAnswer.SetResult();
         while (await reply.MoveNextAsync()) arrived.Add(reply.Current);
         Assert.Equal("end", TypeOf(arrived[^1]));
-        Assert.Contains(LinesIn(arrived), l => l.Label == "IN THIS SENTENCE");
+        Assert.Contains(LinesIn(arrived), l => l.Label == "EQUIVALENTS");
     }
 
     [Fact]
-    public async Task Short_lines_arrive_whole_and_long_lines_arrive_in_pieces()
+    public async Task Short_lines_arrive_whole_and_the_meaning_arrives_in_pieces()
     {
         await using var tray = await TrayUnderTest.StartAsync();
         tray.Claude.PlayBack(TrayUnderTest.Recording("explain-turned-down-persian.txt"));
@@ -72,7 +86,6 @@ public class ExplainTests
         Assert.Equal(1, EventsFor("KIND"));
         Assert.Equal(1, EventsFor("EQUIVALENTS"));
         Assert.True(EventsFor("MEANING") > 1);
-        Assert.True(EventsFor("IN THIS SENTENCE") > 1);
     }
 
     [Fact]
@@ -87,9 +100,8 @@ public class ExplainTests
             "PRONUNCIATION: /daʊn/\n" +
             "KIND: literal\n" +
             "MEANING: پایین.\n" +
-            "EQUIVALENTS: «پایین»\n" +
             "\n" +
-            "IN THIS SENTENCE: «آن را پایین آورد.»\n" +
+            "EQUIVALENTS: «پایین»\n" +
             "I hope this helps!");
 
         var events = await tray.ExplainAsync(TurnedDown).ToListAsync();
@@ -98,13 +110,13 @@ public class ExplainTests
         Assert.Equal(
             [
                 ("EXPRESSION", "down — down"), ("HIGHLIGHT", "down"), ("PRONUNCIATION", "/daʊn/"), ("KIND", "literal"),
-                ("MEANING", "پایین."), ("EQUIVALENTS", "«پایین»"), ("IN THIS SENTENCE", "«آن را پایین آورد.»"),
+                ("MEANING", "پایین."), ("EQUIVALENTS", "«پایین»"),
             ],
             LinesIn(events));
         Assert.Equal("end", TypeOf(events[^1]));
         Assert.Equal(
             "EXPRESSION: down — down\nHIGHLIGHT: down\nPRONUNCIATION: /daʊn/\nKIND: literal\n" +
-            "MEANING: پایین.\nEQUIVALENTS: «پایین»\nIN THIS SENTENCE: «آن را پایین آورد.»",
+            "MEANING: پایین.\nEQUIVALENTS: «پایین»",
             Assert.Single(tray.Notebook.Rows("answer"))["lines"]);
     }
 
@@ -137,6 +149,8 @@ public class ExplainTests
         Assert.StartsWith("You explain English to one reader: an advanced learner of English whose first language is Persian.", instructions);
         Assert.EndsWith("the last straw روی همان آخرین اتفاقی تأکید دارد که کار را تمام کرد.\n</example>\n", instructions);
         Assert.DoesNotContain("\r", instructions);
+        // Nothing in them asks for the reader's whole sentence in Persian.
+        Assert.DoesNotContain("IN THIS SENTENCE", instructions);
         Assert.Equal("ephemeral", system[0].GetProperty("cache_control").GetProperty("type").GetString());
         Assert.Equal("1h", system[0].GetProperty("cache_control").GetProperty("ttl").GetString());
         Assert.Equal("Explanation Language: Persian", system[1].GetProperty("text").GetString());

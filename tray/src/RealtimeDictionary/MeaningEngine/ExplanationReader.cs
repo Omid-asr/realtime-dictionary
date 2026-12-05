@@ -10,7 +10,7 @@ namespace RealtimeDictionary.MeaningEngine;
 public sealed class ExplanationReader(string explanationLanguage)
 {
     private static readonly string[] PersianLines =
-        ["EXPRESSION", "HIGHLIGHT", "PRONUNCIATION", "KIND", "MEANING", "EQUIVALENTS", "IN THIS SENTENCE"];
+        ["EXPRESSION", "HIGHLIGHT", "PRONUNCIATION", "KIND", "MEANING", "EQUIVALENTS"];
 
     /// <summary>An English Explanation has no EQUIVALENTS line.</summary>
     private static readonly string[] EnglishLines = [.. PersianLines.Where(label => label != "EQUIVALENTS")];

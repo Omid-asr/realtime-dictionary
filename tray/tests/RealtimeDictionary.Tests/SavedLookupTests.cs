@@ -44,7 +44,7 @@ public class SavedLookupTests
         Assert.Equal(TurnedDownAnswer.ReplaceLineEndings("\n").Trim(), answer["lines"]);
         Assert.Equal("claude-sonnet-5-5", answer["model"]);
         Assert.Equal("low", answer["effort"]);
-        Assert.Equal("v2", answer["prompt_version"]);
+        Assert.Equal("v3", answer["prompt_version"]);
         Assert.Equal(0L, answer["rejected"]);
     }
 

@@ -7,7 +7,7 @@
 **Status:** ready-for-agent
 
 - [ ] The Lookup settings have the Explanation Language, Persian by default. There is no language switch on the panel.
-- [ ] With English chosen, the panel shows the pronunciation, the Expression and its kind, the sentence, the meaning in English and the sentence in plain English, with no Persian equivalents, all left-to-right, with English labels ("Example and more", "Not this meaning?", "Saved to Notebook").
+- [ ] With English chosen, the panel shows the pronunciation, the Expression and its kind, and the meaning in English, with no Persian equivalents, all left-to-right, with English labels ("Example and more", "Not this meaning?", "Saved to Notebook").
 - [ ] With English chosen, "Example and more" gives the Example and, only when they matter, the nuance line and the warning.
 - [ ] The windows, the tray menu and the notifications follow the same setting; in English they are left-to-right.
 - [ ] A Lookup saved in one language is not served as a repeat for the other language.

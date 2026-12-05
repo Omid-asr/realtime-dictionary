@@ -72,7 +72,6 @@ function startLookup(pointed) {
   const look = lookAround(pointed.block);
   const panel = openPanel({
     word: pointed.word,
-    sentence: pointed.sentence,
     look,
     onClosed: endLookup,
     onRetry: () => startLookup(pointed),
@@ -133,12 +132,11 @@ function startLookup(pointed) {
   });
 
   /**
-   * Lights up the Expression's words, in the page and in the sentence the panel repeats.
+   * Lights up the Expression's words in the page.
    *
    * @param {[number, number][]} spans
    */
   function lightUp(spans) {
-    panel.markSentence(spans);
     const places = spans.map(([start, length]) => pointed.placeOf(start, length));
     showPageHighlight(places.filter((place) => place !== null), look);
   }

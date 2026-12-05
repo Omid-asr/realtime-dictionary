@@ -34,7 +34,7 @@ public class RealClaudeTests(ITestOutputHelper output)
         Assert.Equal("end", events[^1].GetProperty("type").GetString());
         var labels = events.Where(e => e.TryGetProperty("label", out _)).Select(e => e.GetProperty("label").GetString()).Distinct();
         Assert.Equal(
-            ["EXPRESSION", "HIGHLIGHT", "PRONUNCIATION", "KIND", "MEANING", "EQUIVALENTS", "IN THIS SENTENCE"],
+            ["EXPRESSION", "HIGHLIGHT", "PRONUNCIATION", "KIND", "MEANING", "EQUIVALENTS"],
             labels);
     }
 

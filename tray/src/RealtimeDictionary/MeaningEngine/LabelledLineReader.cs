@@ -10,16 +10,17 @@ public readonly record struct LinePiece(string Label, string Text, bool First);
 
 /// <summary>
 /// Turns the model's text, which arrives in arbitrary pieces, into the labelled lines
-/// of an answer. Short lines come out whole, once their line has ended. The two long
-/// lines come out piece by piece, so the reader can start reading before they finish.
-/// Lines without a known label are ignored.
+/// of an answer. Short lines come out whole, once their line has ended. The long line,
+/// the meaning, comes out piece by piece, so the reader can start reading before it
+/// finishes. Lines without a known label are ignored.
 /// </summary>
 public sealed class LabelledLineReader
 {
     private static readonly string[] Labels =
-        ["EXPRESSION", "HIGHLIGHT", "PRONUNCIATION", "KIND", "MEANING", "EQUIVALENTS", "IN THIS SENTENCE"];
+        ["EXPRESSION", "HIGHLIGHT", "PRONUNCIATION", "KIND", "MEANING", "EQUIVALENTS"];
 
-    private static readonly HashSet<string> StreamedInPieces = ["MEANING", "IN THIS SENTENCE"];
+    /// <summary>The one long line.</summary>
+    private const string StreamedInPieces = "MEANING";
 
     private readonly StringBuilder _line = new();
     private string? _label;      // set once the current line's label has been read
@@ -67,7 +68,7 @@ public sealed class LabelledLineReader
 
     private LinePiece? FlushStreamed()
     {
-        if (_label is null || !StreamedInPieces.Contains(_label)) return null;
+        if (_label != StreamedInPieces) return null;
         var text = _line.ToString();
         if (!_started) text = text.TrimStart();
         if (text.Length == 0) return null;

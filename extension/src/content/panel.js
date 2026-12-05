@@ -1,7 +1,9 @@
 // @ts-check
-// The panel at the right edge of the window, as approved in the popup design. It lives
-// in its own isolated container, so the page's styles can't change it and it can't
-// change the page. It never takes the keyboard focus.
+// The panel at the right edge of the window. It explains the Expression and nothing
+// else: the reader's sentence stays in the page, where the Expression is lit up, and
+// is not repeated or put into Persian here (that is a Translation, asked for by
+// selecting text). It lives in its own isolated container, so the page's styles can't
+// change it and it can't change the page. It never takes the keyboard focus.
 
 const PANEL_ID = 'realtime-dictionary-panel';
 
@@ -16,7 +18,6 @@ const FIELD_OF_LABEL = /** @type {const} */ ({
   KIND: 'kind',
   MEANING: 'meaning',
   EQUIVALENTS: 'equivalents',
-  'IN THIS SENTENCE': 'in-this-sentence',
 });
 
 /** The one line shown when no Explanation came, by the kind of notice. */
@@ -41,7 +42,7 @@ const LATIN_RUN = /\p{Script=Latin}[\p{Script=Latin}\p{N}'’-]*(?:\s+[\p{Script
 const PANEL_STYLES = `
   .panel {
     --bg: #ffffff; --fg: #1c1c1c; --border: #e2ded4; --muted: #6f6b63;
-    --lit: ${HIGHLIGHT_COLOURS.light}; --chip-bg: #edf2fc; --chip-fg: #2c4d8f;
+    --chip-bg: #edf2fc; --chip-fg: #2c4d8f;
     --shadow: 0 10px 30px rgba(0, 0, 0, .13), 0 2px 6px rgba(0, 0, 0, .07);
     --persian: "${PERSIAN_FONT}", Tahoma, sans-serif;
     color-scheme: light;
@@ -55,7 +56,7 @@ const PANEL_STYLES = `
   }
   .panel[data-look="dark"] {
     --bg: #25272b; --fg: #eeeae2; --border: #3a3d43; --muted: #a29e95;
-    --lit: ${HIGHLIGHT_COLOURS.dark}; --chip-bg: #2e3850; --chip-fg: #c1d3ff;
+    --chip-bg: #2e3850; --chip-fg: #c1d3ff;
     --shadow: 0 10px 30px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .3);
     color-scheme: dark;
   }
@@ -75,7 +76,7 @@ const PANEL_STYLES = `
   [data-action="close"]:hover { background: var(--chip-bg); }
 
   [data-field="pronunciation"] { color: var(--muted); font-size: 13.5px; }
-  .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+  .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 10px; }
   .head:not(:has(:not(:empty))) { display: none; }
   [data-field="expression"] { font-size: 21px; font-weight: 650; line-height: 1.3; }
   [data-field="expression"].pointed { opacity: .7; }
@@ -86,13 +87,7 @@ const PANEL_STYLES = `
   .looking-up { color: var(--muted); font-size: 12.5px; animation: pulse 1s infinite alternate; }
   @keyframes pulse { from { opacity: .45; } to { opacity: 1; } }
 
-  [data-field="sentence"] {
-    margin: 6px 0 12px; padding: 6px 0 6px 12px; border-left: 3px solid var(--border);
-    color: var(--muted); font: 15.5px/1.55 Georgia, "Times New Roman", serif;
-  }
-  [data-field="sentence"] mark { background: var(--lit); color: var(--fg); border-radius: 2px; }
-
-  [data-field="meaning"], [data-field="equivalents"], [data-field="in-this-sentence"], [data-field="notice"] {
+  [data-field="meaning"], [data-field="equivalents"], [data-field="notice"] {
     margin: 0 0 7px; font-size: 15.5px; line-height: 1.9;
   }
   [data-field="equivalents"] { font-weight: 600; }
@@ -132,16 +127,15 @@ function loadPersianFont() {
 
 /**
  * Opens the panel, replacing one that is already open. Until the answer arrives it shows
- * the pointed word and the reader's sentence.
+ * the pointed word.
  *
  * @param {object} lookup
  * @param {string} lookup.word        The pointed word.
- * @param {string} lookup.sentence    The reader's sentence.
  * @param {Look} lookup.look          The look of the page around the word.
  * @param {() => void} lookup.onClosed  Called when the reader clicks the ✕; the caller then closes the panel.
  * @param {() => void} lookup.onRetry   Called when the reader clicks "couldn't explain this".
  */
-function openPanel({ word, sentence, look, onClosed, onRetry }) {
+function openPanel({ word, look, onClosed, onRetry }) {
   document.getElementById(PANEL_ID)?.remove();
   loadPersianFont();
 
@@ -204,10 +198,8 @@ function openPanel({ word, sentence, look, onClosed, onRetry }) {
     group('top', 'Realtime Dictionary', close),
     field('pronunciation', 'ltr'),
     group('head', field('expression', 'ltr', 'span'), field('kind', 'rtl', 'span'), lookingUp),
-    field('sentence', 'ltr'),
     field('meaning', 'rtl'),
     field('equivalents', 'rtl'),
-    field('in-this-sentence', 'rtl'),
     field('notice', 'rtl'),
     group('foot', field('saved', 'rtl')),
   );
@@ -219,7 +211,6 @@ function openPanel({ word, sentence, look, onClosed, onRetry }) {
   fields.expression.textContent = word;
   fields.expression.classList.add('pointed');
   lookingUp.textContent = LOOKING_UP_LINE;
-  fields.sentence.textContent = sentence;
 
   root.append(panel);
   document.documentElement.append(host);
@@ -260,31 +251,10 @@ function openPanel({ word, sentence, look, onClosed, onRetry }) {
         fields[name].textContent = received[label];
       }
     },
-    /**
-     * Lights up the Expression's words in the reader's sentence.
-     *
-     * @param {[number, number][]} spans  Where the words are, as [start, length], in order.
-     */
-    markSentence(spans) {
-      /** @type {(Node | string)[]} */
-      const pieces = [];
-      let from = 0;
-      for (const [start, length] of spans) {
-        if (start < from || start + length > sentence.length) continue;
-        const mark = document.createElement('mark');
-        mark.textContent = sentence.slice(start, start + length);
-        pieces.push(sentence.slice(from, start), mark);
-        from = start + length;
-      }
-      fields.sentence.replaceChildren(...pieces, sentence.slice(from));
-    },
-    /** Empties the answer for one that starts again from its first line. The sentence stays. */
+    /** Empties the answer for one that starts again from its first line. */
     startOver() {
       received = {};
-      for (const [name, element] of Object.entries(fields)) {
-        if (name !== 'sentence') element.textContent = '';
-      }
-      fields.sentence.textContent = sentence;
+      for (const element of Object.values(fields)) element.textContent = '';
     },
     /** Shows the quiet line that tells the reader the Lookup is in the Notebook. */
     showSaved() {

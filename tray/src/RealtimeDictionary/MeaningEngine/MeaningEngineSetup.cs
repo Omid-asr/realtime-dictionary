@@ -6,7 +6,7 @@ namespace RealtimeDictionary.MeaningEngine;
 /// <summary>
 /// The one place that says which model answers Lookups and how it is asked.
 /// This is the setup the Meaning quality test approved: Sonnet 5.5, effort low,
-/// adaptive thinking, the server-side refusal fallback, and the approved instructions.
+/// adaptive thinking, the server-side refusal fallback, and the instructions.
 /// </summary>
 public static class MeaningEngineSetup
 {
@@ -24,10 +24,15 @@ public static class MeaningEngineSetup
     public const string ExplanationLanguage = "Persian";
 
     /// <summary>The version of the instructions below. Saved with every answer.</summary>
-    public const string PromptVersion = "v2";
+    public const string PromptVersion = "v3";
 
-    /// <summary>The approved instructions, byte for byte as tested (line ends as "\n").</summary>
-    public static readonly string Instructions = ReadPrompt("system-prompt-v2.txt");
+    /// <summary>
+    /// The instructions (line ends as "\n"): version 2, which the Meaning quality test
+    /// approved, without its last Explain line, the reader's whole sentence in Persian.
+    /// The user took that line out on 2026-12-05; nothing else was changed, and the Test
+    /// Set was not run again for it.
+    /// </summary>
+    public static readonly string Instructions = ReadPrompt("system-prompt-v3.txt");
 
     private static string ReadPrompt(string name)
     {
