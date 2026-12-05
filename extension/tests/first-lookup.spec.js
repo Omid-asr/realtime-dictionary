@@ -1,5 +1,5 @@
 // @ts-check
-import { test, expect, ctrlClick, middleOf, panelOn } from './support/browser.js';
+import { test, expect, backgroundScriptGoesAway, ctrlClick, middleOf, panelOn } from './support/browser.js';
 import { EXTENSION_ORIGIN, TURNED_DOWN } from './support/fake-tray.js';
 
 test('Ctrl+click on a word sends the word, its sentence and the page to the tray app', async ({ page, tray, site }) => {
@@ -156,4 +156,29 @@ test('the panel says so when the tray app has no API key', async ({ page, tray, 
   await ctrlClick(page, '#offer', 'down');
 
   await expect(panelOn(page).notice).toHaveText('کلید Anthropic در برنامه‌ی دیکشنری وارد نشده است.');
+});
+
+test('a notice stays in the panel after the background script has gone to sleep', async ({ page, tray, site, context }) => {
+  await page.goto(site.url('article.html'));
+  tray.reply([{ type: 'notice', kind: 'key-missing' }]);
+  await ctrlClick(page, '#offer', 'down');
+  const notice = panelOn(page).notice;
+  await expect(notice).toHaveText('کلید Anthropic در برنامه‌ی دیکشنری وارد نشده است.');
+
+  await backgroundScriptGoesAway(context);
+
+  await expect(notice).toHaveText('کلید Anthropic در برنامه‌ی دیکشنری وارد نشده است.');
+});
+
+test('the panel says so when the background script goes away in the middle of an answer', async ({ page, tray, site, context }) => {
+  await page.goto(site.url('article.html'));
+  const equivalents = 7;
+  tray.replyAndHold(TURNED_DOWN, equivalents);
+  await ctrlClick(page, '#offer', 'down');
+  const panel = panelOn(page);
+  await expect(panel.meaning).not.toBeEmpty();
+
+  await backgroundScriptGoesAway(context);
+
+  await expect(panel.notice).toHaveText('نشد این را توضیح بدهم. دوباره امتحان کنید.');
 });

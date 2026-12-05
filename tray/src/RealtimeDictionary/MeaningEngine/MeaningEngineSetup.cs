@@ -17,9 +17,6 @@ public static class MeaningEngineSetup
     /// <summary>Lets Anthropic's servers re-serve a refused request with another model.</summary>
     public const string FallbackBeta = "server-side-fallback-2026-07-01";
 
-    /// <summary>The version of the instructions; saved with each answer from ticket 02 on.</summary>
-    public const string PromptVersion = "v2";
-
     /// <summary>The Explanation Language until the setting exists (ticket 13).</summary>
     public const string ExplanationLanguage = "Persian";
 

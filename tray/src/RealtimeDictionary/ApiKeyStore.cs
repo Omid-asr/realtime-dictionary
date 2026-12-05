@@ -12,7 +12,8 @@ public sealed class ApiKeyStore(string dataFolder)
 {
     private readonly string _file = Path.Combine(dataFolder, "api-key.bin");
 
-    public bool HasKey => File.Exists(_file);
+    /// <summary>Whether a key is stored that this Windows user can read.</summary>
+    public bool HasKey => Read() is { Length: > 0 };
 
     public void Save(string apiKey)
     {

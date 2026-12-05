@@ -18,7 +18,7 @@ chrome.runtime.onConnect.addListener((port) => {
   };
 
   port.onMessage.addListener((message) => {
-    if (message?.type !== 'explain' || typeof message.request !== 'object') return;
+    if (message?.type !== 'explain' || !message.request || typeof message.request !== 'object') return;
     pass({ type: 'received' });
     // The page around the content script isn't trusted: only the known fields go on.
     const { word, wordStart, sentence, before, after, pageTitle, pageUrl, site, trigger } = message.request;

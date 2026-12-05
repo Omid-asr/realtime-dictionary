@@ -60,33 +60,28 @@ export const test = base.extend({
 export { expect };
 
 /**
- * Where a word sits on the screen: the middle of its nth occurrence inside an element.
+ * Where a word sits on the screen: the middle of its first occurrence inside an element.
  *
  * @param {import('@playwright/test').Page} page
  * @param {string} selector
  * @param {string} word
- * @param {number} [nth]
  */
-export async function middleOf(page, selector, word, nth = 0) {
-  const point = await page.evaluate(([selector, word, nth]) => {
-    const root = document.querySelector(/** @type {string} */ (selector));
+export async function middleOf(page, selector, word) {
+  return page.evaluate(([selector, word]) => {
+    const root = document.querySelector(selector);
     if (!root) throw new Error(`Nothing matches ${selector}`);
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    let seen = 0;
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = node.textContent ?? '';
-      for (let at = text.indexOf(/** @type {string} */ (word)); at >= 0; at = text.indexOf(/** @type {string} */ (word), at + 1)) {
-        if (seen++ !== nth) continue;
-        const range = document.createRange();
-        range.setStart(node, at);
-        range.setEnd(node, at + /** @type {string} */ (word).length);
-        const box = range.getBoundingClientRect();
-        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-      }
+      const at = (node.textContent ?? '').indexOf(word);
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + word.length);
+      const box = range.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
     }
     throw new Error(`"${word}" is not in ${selector}`);
-  }, [selector, word, nth]);
-  return point;
+  }, [selector, word]);
 }
 
 /**
@@ -95,10 +90,9 @@ export async function middleOf(page, selector, word, nth = 0) {
  * @param {import('@playwright/test').Page} page
  * @param {string} selector
  * @param {string} word
- * @param {number} [nth]
  */
-export async function ctrlClick(page, selector, word, nth = 0) {
-  const { x, y } = await middleOf(page, selector, word, nth);
+export async function ctrlClick(page, selector, word) {
+  const { x, y } = await middleOf(page, selector, word);
   await page.keyboard.down('Control');
   await page.mouse.click(x, y);
   await page.keyboard.up('Control');
@@ -122,4 +116,19 @@ export function panelOn(page) {
     notice: panel.locator('[data-field="notice"]'),
     close: panel.locator('[data-action="close"]'),
   };
+}
+
+/**
+ * Ends the extension's background script, as the browser does with an idle one. The
+ * channel it had open to the page closes with it.
+ *
+ * @param {import('@playwright/test').BrowserContext} context
+ */
+export async function backgroundScriptGoesAway(context) {
+  const [background] = context.serviceWorkers();
+  const gone = new Promise((resolve) => background.once('close', resolve));
+  await background.evaluate(() => chrome.runtime.reload()).catch(() => {});
+  await gone;
+  // The page hears of it a moment later.
+  await new Promise((resolve) => setTimeout(resolve, 300));
 }

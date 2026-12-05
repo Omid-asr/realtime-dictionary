@@ -25,8 +25,8 @@ public sealed record ExplainRequest
 
     /// <summary>The page around the extension isn't trusted, so nothing is acted on unchecked.</summary>
     public bool IsValid =>
-        Word.Length > 0
-        && Sentence.Length <= MaxSentenceLength
+        Word is { Length: > 0 }
+        && Sentence is { Length: <= MaxSentenceLength }
         && WordStart >= 0
         && WordStart <= Sentence.Length - Word.Length
         && string.CompareOrdinal(Sentence, WordStart, Word, 0, Word.Length) == 0;

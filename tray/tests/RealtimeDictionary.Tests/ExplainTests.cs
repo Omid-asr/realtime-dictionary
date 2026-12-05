@@ -175,6 +175,9 @@ public class ExplainTests
     [InlineData("""{"word":"","wordStart":0,"sentence":"They offered him the job."}""")]
     [InlineData("""{"word":"down","wordStart":-1,"sentence":"down"}""")]
     [InlineData("""{"word":"down","wordStart":43}""")]
+    [InlineData("""{"word":null,"wordStart":0,"sentence":"They offered him the job."}""")]
+    [InlineData("""{"word":"down","wordStart":0,"sentence":null}""")]
+    [InlineData("""null""")]
     [InlineData("""not json""")]
     public async Task A_request_that_does_not_point_at_a_word_in_its_sentence_is_refused(string body)
     {

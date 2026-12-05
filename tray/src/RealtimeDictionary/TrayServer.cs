@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Http.Features;
 using RealtimeDictionary.MeaningEngine;
 
@@ -71,8 +70,9 @@ public sealed class TrayServer : IAsyncDisposable
                 await app.StartAsync();
                 return new TrayServer(app, claudeHttp, port);
             }
-            catch (IOException e) when (e.InnerException is AddressInUseException)
+            catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException)
             {
+                // Taken by another program, or set aside by Windows: the next one may be free.
                 await app.DisposeAsync();
                 claudeHttp.Dispose();
             }

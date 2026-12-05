@@ -26,44 +26,38 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp)
         var client = new AnthropicClient { ApiKey = apiKey, HttpClient = claudeHttp, Timeout = AnswerTimeout };
         var lines = new LabelledLineReader();
         var started = false;
+        var ended = false;
         string? problem = null;
 
         await using var answer = client.Beta.Messages
             .CreateStreaming(RequestFor(request), cancel)
             .GetAsyncEnumerator(cancel);
-        while (true)
+        while (!ended && problem is null)
         {
-            string? text = null;
+            IEnumerable<LinePiece> ready = [];
             try
             {
-                if (!await answer.MoveNextAsync()) break;
-                if (answer.Current.TryPickContentBlockDelta(out var delta) && delta.Delta.TryPickText(out var piece))
-                    text = piece.Text;
+                if (!await answer.MoveNextAsync())
+                {
+                    ready = lines.Finish();
+                    ended = true;
+                }
+                else if (answer.Current.TryPickContentBlockDelta(out var delta) && delta.Delta.TryPickText(out var piece))
+                {
+                    ready = lines.Read(piece.Text);
+                }
             }
             catch (AnthropicUnauthorizedException)
             {
                 problem = ExplainEvent.KeyRejected;
-                break;
             }
             catch (Exception e) when (e is AnthropicException or HttpRequestException or IOException
                 || (e is OperationCanceledException && !cancel.IsCancellationRequested))
             {
                 problem = ExplainEvent.Failed;
-                break;
             }
 
-            if (text is null) continue;
-            foreach (var line in lines.Read(text))
-            {
-                if (!started) yield return ExplainEvent.Start();
-                started = true;
-                yield return ExplainEvent.Line(line.Label, line.Text);
-            }
-        }
-
-        if (problem is null)
-        {
-            foreach (var line in lines.Finish())
+            foreach (var line in ready)
             {
                 if (!started) yield return ExplainEvent.Start();
                 started = true;

@@ -54,7 +54,8 @@ export async function explain(request, onEvent, signal) {
 
 /**
  * Posts Explain to the tray app, looking for it again once if it is no longer where
- * it was. Returns null when the tray app can't be found.
+ * it was: nothing answers there, or another program does. Returns null when the tray
+ * app can't be found.
  *
  * @param {object} request
  * @param {AbortSignal} signal
@@ -65,12 +66,13 @@ async function send(request, signal) {
     const port = trayPort ?? await findTray();
     if (port === null) return null;
     try {
-      return await fetch(`http://127.0.0.1:${port}/explain`, {
+      const reply = await fetch(`http://127.0.0.1:${port}/explain`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),
         signal,
       });
+      if (reply.ok || lookAgain) return reply;
     } catch (error) {
       if (signal.aborted) throw error;
       // Nothing answered there any more: the tray app was closed, or restarted on another port.

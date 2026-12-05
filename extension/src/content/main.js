@@ -36,7 +36,8 @@ function startLookup(pointed) {
   /** @type {chrome.runtime.Port} */
   let port;
   try {
-    // The channel stays open while the panel is open, so the background script stays awake.
+    // One channel per Lookup. The messages on it keep the background script awake while
+    // the answer arrives; after that the browser may put it to sleep, which closes the channel.
     port = chrome.runtime.connect({ name: 'lookup' });
   } catch {
     // The extension was reloaded or removed; this page's copy can no longer reach it.
@@ -46,6 +47,7 @@ function startLookup(pointed) {
   current = { panel, port };
 
   const since = () => String(Math.round(performance.now() - clickedAt));
+  let answered = false;
   port.onMessage.addListener((event) => {
     if (current?.port !== port) return;
     if (event.type === 'received') {
@@ -54,14 +56,16 @@ function startLookup(pointed) {
       panel.host.dataset.firstWordsMs ??= since();
       panel.addLine(event.label, event.text);
     } else if (event.type === 'end') {
+      answered = true;
       panel.host.dataset.allMs = since();
     } else if (event.type === 'notice') {
+      answered = true;
       panel.showNotice(event.kind);
     }
   });
   port.onDisconnect.addListener(() => {
-    // The background script went away before the answer ended.
-    if (current?.port === port && !panel.host.dataset.allMs) panel.showNotice('failed');
+    // Only a background script that went away mid-answer is a failure.
+    if (current?.port === port && !answered) panel.showNotice('failed');
   });
 
   port.postMessage({
