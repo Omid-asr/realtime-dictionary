@@ -13,3 +13,7 @@
 - [ ] A little text before and after the sentence goes along as context.
 - [ ] Nothing happens in text fields and editable areas.
 - [ ] Text the reader had selected is ignored and left selected; the word under the pointer is looked up.
+
+## Comments
+
+**2026-12-05, from the review of [First Lookup, end to end](01-first-lookup-end-to-end.md):** a word cut by markup (a drop cap, `<b>un</b>believable`) sends only the part under the pointer, because `find-word.js` takes the word from one text node. Its place in the sentence is still right. Join the parts here.
