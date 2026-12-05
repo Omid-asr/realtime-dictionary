@@ -51,3 +51,11 @@ Left as they are, on purpose:
 - **Glossary:** "repeat" and "cost ledger" are used as the spec uses them but have no entries of their own in `GLOSSARY.md`. ADR-0003 says "cost counter" for the same thing.
 - **For ticket 04:** a Lookup whose answers were all rejected is skipped when looking for a repeat but still matched after a call. **For ticket 10:** a deleted Reading Source is joined again by its address.
 - Only the Sonnet 5.5 row of the price list is used today; the other rows are there for the fallback model and for the day the model changes.
+
+### Tried by the user in Chrome (2026-12-05)
+
+With the real tray app, the real Claude and the reloaded extension, on a search results page. The user's words: the second time the answer came at once, and the saved line was there.
+
+The Notebook file after the try agrees: one Lookup under a Reading Source for that page, one answer, two repeats of the same pointed word, and one ledger row (outcome `done`, 2.6 cents, most of it the first write of the cached instructions). The repeats added no ledger row.
+
+One thing to look at in `STEP-BY-STEP.md` step D6: this Lookup's first words reached the screen 5.9 s after the click, while the tray app counted 2.2 s from its call to Claude's first words. So about 3.7 s went by outside the call. It was the first Lookup after both the tray app and the extension were restarted, and it is one sample; where the time went is not measured.
