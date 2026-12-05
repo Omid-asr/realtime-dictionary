@@ -30,20 +30,20 @@ Change `[ ]` to `[x]` as you finish each step.
 **Part D: Milestone 1, browser extension + Meaning Engine + Notebook**
 - [ ] D1 Write the spec
 - [ ] D2 Split into tickets
-- [ ] D3 Build tickets one by one (repeat)
-- [ ] D4 Build the quality test (eval)
-- [ ] D5 Tune quality, speed and cost
-- [ ] D6 Use it for a week and fix what bothers you
-- [ ] D7 Retro
+- [ ] D3 Install .NET and make the app's own workspace
+- [ ] D4 Build tickets one by one (repeat)
+- [ ] D5 Build the quality test (eval)
+- [ ] D6 Tune quality, speed and cost
+- [ ] D7 Use it for a week and fix what bothers you
+- [ ] D8 Retro
 
-**Part E: Milestone 2, Windows helper for PDF/EPUB readers**
-- [ ] E1 Install the .NET SDK
-- [ ] E2 Settle the remaining decisions
-- [ ] E3 Spec + tickets
-- [ ] E4 Build tickets
-- [ ] E5 Test in every reader
-- [ ] E6 Install it for daily use
-- [ ] E7 Retro
+**Part E: Milestone 2, the tray app in the Windows readers (PDF, EPUB, Kindle)**
+- [ ] E1 Settle the remaining decisions
+- [ ] E2 Spec + tickets
+- [ ] E3 Build tickets
+- [ ] E4 Test in every reader
+- [ ] E5 Install it for daily use
+- [ ] E6 Retro
 
 **Part F: Milestone 3, mobile + sync**
 - [ ] F1 Prepare the phone and tools
@@ -65,7 +65,7 @@ Change `[ ]` to `[x]` as you finish each step.
 Already on your PC: Git 2.56, Node.js 26, npm, Python 3.12, Chrome, Edge, GitHub CLI.
 
 Missing (installed later, when needed):
-- **.NET SDK**: step E1
+- **.NET SDK**: step D3
 - **Android Studio**: step F1
 
 **Done when:** nothing to do now. Go to Part B.
@@ -247,7 +247,7 @@ Claude writes `to-questionnaire-<name>.md`. Email it to your reviewer. When it c
 
 **Type** (in the same session as C3):
 ```
-/to-spec Milestone 1 only: the Meaning Engine service, the browser extension for Chrome and Edge, and the Notebook. Use the decisions in .scratch/<name>/map.md and its resolved tickets. The Windows helper app and mobile are out of scope for this spec.
+/to-spec Milestone 1 only: the tray app (the backend near the clock that holds the Meaning Engine, the Notebook and the main window) and the browser extension for Chrome and Edge. Use the decisions in .scratch/<name>/map.md and its resolved tickets. Lookups in the Windows readers (PDF, EPUB, Kindle) and mobile are out of scope for this spec.
 ```
 
 Claude first proposes **test seams** (the places where automated tests check behaviour). Accept them if they look like this:
@@ -275,7 +275,25 @@ Ask for changes if needed, then say `Approved, publish them`.
 
 **Done when:** `.scratch/<m1-name>/issues/01-....md`, `02-....md` … exist. Type `/clear`.
 
-### D3: Build tickets, one per session (repeat)
+### D3: Install .NET and make the app's own workspace
+
+The tray app (the icon near the clock) is the part 1 backend: it holds the Meaning Engine, the API key and the Notebook (decided in `.scratch/v1/issues/19-part-1-setup-decisions.md`). It is written in .NET, so .NET is installed before the first build.
+
+**1. Install the .NET SDK.** Where: VS Code terminal.
+```
+winget install Microsoft.DotNet.SDK.10
+```
+Close and reopen VS Code, then check `dotnet --list-sdks` shows a 10.x version.
+
+**2. Make the app's own Anthropic workspace. Type:**
+```
+/wizard Set up a dedicated Anthropic workspace for the Realtime Dictionary app, with a $20 monthly spend limit, an email notification at $10, and a new API key made inside that workspace.
+```
+Never paste the key into the chat: the wizard tells you where it goes.
+
+**Done when:** `dotnet --list-sdks` shows 10.x, and the workspace has its $20 limit, its $10 email and its own key. Type `/clear`.
+
+### D4: Build tickets, one per session (repeat)
 
 **Type:**
 ```
@@ -285,7 +303,7 @@ Ask for changes if needed, then say `Approved, publish them`.
 2. Claude writes the tests and code, runs a code review on its own work, and commits.
 3. **You try it.** Claude tells you how. For the browser extension it is usually:
    - In the VS Code terminal: `npm install` then `npm run build` (the exact commands come from Claude).
-   - Start the backend in a second terminal (Claude gives the command, often `npm run dev`).
+   - Start the tray app in a second terminal (Claude gives the command, often `dotnet run --project <folder>`). Its icon appears near the clock.
    - In Chrome, open `chrome://extensions` (in Edge, `edge://extensions`), turn on **Developer mode**, click **Load unpacked**, and choose the build folder Claude names.
    - Open a real article and try the ticket's feature.
 4. Open the ticket file and check every acceptance criterion against what you saw. If something is wrong, say so **in the same session** so Claude fixes it with full context.
@@ -294,7 +312,7 @@ Ask for changes if needed, then say `Approved, publish them`.
 
 > Once you trust the flow, you can build all the remaining tickets in one go with `/implement-spec .scratch/<m1-name>/spec.md`.
 
-### D4: Build the quality test (eval)
+### D5: Build the quality test (eval)
 
 **When:** as soon as a ticket makes the Meaning Engine answer real lookups (usually ticket 01 or 02).
 
@@ -306,7 +324,7 @@ Claude asks you to approve three things: the test inputs, how answers are graded
 
 **Done when:** there is one command that runs the eval and prints a score. Write down the first score (the **baseline**). Type `/clear`.
 
-### D5: Tune quality, speed and cost
+### D6: Tune quality, speed and cost
 
 Run each in its own session, with `/clear` between them:
 ```
@@ -323,7 +341,7 @@ Each one tells you its plan and asks before spending money. A cheaper model is o
 
 **Done when:** the eval score is where you want it and the popup feels fast.
 
-### D6: Use it for a week and fix what bothers you
+### D7: Use it for a week and fix what bothers you
 
 Read normally with the extension on. Keep `notes/m1-feedback.md` with one line per problem.
 
@@ -332,7 +350,7 @@ Read normally with the extension on. Keep `notes/m1-feedback.md` with one line p
 - **Small change** (for example "make the font bigger"): new session, just ask for it.
 - **Bigger new idea**: `/grill-with-docs <idea>`, then `/to-spec`, then `/to-tickets` in the same session.
 
-### D7: Retro
+### D8: Retro
 
 In the last session of the milestone, before `/clear`:
 ```
@@ -344,28 +362,20 @@ Accept the improvements you agree with. Then type `Commit everything.` and `/cle
 
 ---
 
-## Part E: Milestone 2: Windows helper for PDF/EPUB readers
+## Part E: Milestone 2: the tray app in the Windows readers (PDF, EPUB, Kindle)
 
-### E1: Install the .NET SDK
-
-**Where:** VS Code terminal.
-```
-winget install Microsoft.DotNet.SDK.10
-```
-Close and reopen VS Code, then check `dotnet --list-sdks` shows a 10.x version.
-
-### E2: Settle the remaining decisions
+### E1: Settle the remaining decisions
 
 **Type:**
 ```
-/grill-with-docs Milestone 2: a Windows helper app that gives the same popup in my PDF and EPUB readers. Start from the Windows capture test results in .scratch/<name>/ and the Milestone 1 code. Only ask about what is still undecided: hotkey, how the popup is positioned, what happens in readers where text can't be read directly, start with Windows, tray icon.
+/grill-with-docs Milestone 2: the tray app from Milestone 1 gives the same panel in my PDF and EPUB readers and the Kindle app. Start from the Windows capture test results in .scratch/<name>/ and the Milestone 1 code. Only ask about what is still undecided.
 ```
 Answer the rounds until Claude confirms shared understanding.
 
-### E3: Spec + tickets (same session)
+### E2: Spec + tickets (same session)
 
 ```
-/to-spec Milestone 2 only: the Windows helper app. It reuses the Meaning Engine and Notebook from Milestone 1.
+/to-spec Milestone 2 only: Lookups in the Windows readers, added to the tray app. It reuses the Meaning Engine and Notebook from Milestone 1.
 ```
 Review the spec, then:
 ```
@@ -373,13 +383,13 @@ Review the spec, then:
 ```
 Approve the tickets, then `/clear`.
 
-### E4: Build tickets
+### E3: Build tickets
 
-Same loop as D3: `/implement <ticket file>`, try it, check criteria, `/clear`.
+Same loop as D4: `/implement <ticket file>`, try it, check criteria, `/clear`.
 
 To try the app, Claude gives you a command, usually `dotnet run --project <folder>`. A tray icon appears near the clock.
 
-### E5: Test in every reader
+### E4: Test in every reader
 
 When all tickets are done, fill in this table for every reader you use:
 
@@ -390,17 +400,17 @@ When all tickets are done, fill in this table for every reader you use:
 
 For every failing cell: new session, `/diagnosing-bugs <reader name>: <what failed>`.
 
-### E6: Install it for daily use
+### E5: Install it for daily use
 
 **Type:**
 ```
-Make the Windows helper start automatically when I sign in, and give me an installer or a published folder I can keep outside the source code.
+Make sure the tray app starts automatically when I sign in, and give me an installer or a published folder I can keep outside the source code.
 ```
 Follow Claude's instructions. Windows may warn about an unknown publisher. That's expected for an unsigned personal app: click **More info → Run anyway**.
 
-### E7: Retro
+### E6: Retro
 
-Same as D7: `/retro`, then `Commit everything.` and `/clear`.
+Same as D8: `/retro`, then `Commit everything.` and `/clear`.
 
 ---
 
@@ -440,7 +450,7 @@ Then in the same session: `/to-spec Milestone 3 only: ...`, then `/to-tickets`. 
 
 ### F4: Build tickets
 
-Same loop as D3. Claude tells you how to install the app on your phone (Android: usually a run command with the phone connected by USB).
+Same loop as D4. Claude tells you how to install the app on your phone (Android: usually a run command with the phone connected by USB).
 
 ### F5: Test on the phone
 
