@@ -24,6 +24,7 @@ The trigger on the phone is decided separately, once "Android: point at a word w
 **2026-12-04, the user's wish (raised during "Explanation contract"):** while reading, nothing of the app is on screen. The app starts once and runs in the background, in the system tray. A Lookup starts with a mouse action the user picks in the app's settings, for example **Ctrl+click** or a **plain click**. Test both. A plain click is also how a reader places the cursor, follows a link or starts a selection, so check it carefully for accidental Lookups.
 
 **2026-12-04, from [Part 1 architecture](18-part-1-architecture.md):** on web pages the panel lives inside the page, so the extension catches Esc and clicks itself; "the popup can't receive keys" is a part 2 (Windows readers) problem. The trigger the user picks is a tray-app setting that the extension keeps a copy of. One case to settle in the spec: a trigger while the tray app isn't running shows a one-line message ([ticket 19](19-part-1-setup-decisions.md)).
+**2026-12-05, from [Main window and settings](20-main-window-and-settings.md):** the tray menu (right-click on the tray icon) has a tick for Dictionary Mode and a tick for double-click, and the small window by the clock has the same two switches. They are independent: both can be on. There is no Ctrl+click item, since it is always on. A **Pause** switch stops every trigger, Ctrl+click included, until it is turned off.
 
 ## Answer
 

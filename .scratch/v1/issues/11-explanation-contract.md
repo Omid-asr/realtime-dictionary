@@ -79,3 +79,7 @@ Settled with the user in a grilling session (2026-12-04). The user's rule: **sho
 - **Settings (fog):** the Explanation Language is one setting, Persian by default. Where settings live is still open.
 
 Recorded as [ADR 0001](../../../docs/adr/0001-minimal-explanation.md). Glossary: "Examples" became **Example** (one), and **Details** was added.
+
+## Comments
+
+**2026-12-05, from [Main window and settings](20-main-window-and-settings.md):** the one language setting now also sets the language of the app's own windows, the tray menu and the notifications, not only the Explanation and the panel's labels.

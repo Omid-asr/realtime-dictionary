@@ -63,3 +63,5 @@ Glossary: added **Flag** and **Test Set**. No ADR: every choice here is easy to 
 ## Comments
 
 **2026-12-05, changed by [Re-test the minimal Explanation](17-retest-minimal-explanation.md):** Opus flags about 21 of 54 answers "worse" even for an unchanged prompt, so "usually a few" did not hold. In later checks the user sees only answers with a different meaning, and Claude compares the "worse" count with a fresh run of the approved prompt. Normal use now costs about $5.40 a month, not ~$3; the $10 notice and $20 stop stay.
+
+**2026-12-05, from [Main window and settings](20-main-window-and-settings.md):** the $10 notice is a Windows notification, once, plus a yellow box in the app's two windows until the month ends; nothing in the panel. The $20 stop (and the workspace limit) also raise a Windows notification, once.

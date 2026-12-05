@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE · Main window and settings</title>
+<!--
+  PROTOTYPE: throwaway. Not production code.
+  Question (ticket .scratch/v1/issues/20-main-window-and-settings.md): what does the tray app's main window look like,
+  and exactly which settings does it have?
+  Plan: three structurally different main windows on a mock Windows desktop (a browser with the side panel, a taskbar with
+  the tray icon), switchable with ?variant=A|B|C and the black bar at the bottom. The same bar switches the situation
+  (normal day, $10 passed, $20 reached, no internet, account limit) and where the $10 notice shows.
+  Every setting shown is a candidate, not a decision. Numbers are made up.
+  2026-12-05: the user dropped C and asked for A and B together. Variant AB (now the default): one click on the tray
+  icon opens the small window A; a double-click on it, or starting the app from the desktop / Start menu, opens the main window B.
+  Later the same day the user refined it: a click on the tray icon opens A; a RIGHT-click opens a menu (open the main window,
+  Dictionary Mode, double-click, pause, exit); the main window B opens from that menu, from A's last row, or by starting the app
+  from the desktop / Start menu. A double-click on the tray icon is no longer special.
+  Then the user asked for Ctrl+click in that menu too, "so we can switch to it from the others": the three triggers are now ONE
+  three-way choice (Ctrl+click only / double-click / Dictionary Mode) in the menu, in A and in B. Ctrl+click keeps working in all three.
+  Once told that Ctrl+click always works, the user dropped that: no Ctrl+click item. Back to two independent ticks
+  (double-click, Dictionary Mode); the main window keeps one line saying Ctrl+click is always on.
+  Next round: the main window can be dragged by its title bar, and the Notebook is a section INSIDE the main window
+  ("دفترچه‌ی کلمه‌ها", second in the side list), not a separate window; the small window's big button opens it there.
+  The Notebook rows are scenery only: its design was settled in ticket 13.
+  Then: the main window closes ONLY by its own X. A click or right-click on the tray icon must not close it, so in AB the
+  small window (#smallwin) and the main window (#mainwin) are two separate windows that can be open together.
+  Last: the $20 stop (and the account limit) also raise a Windows notification, once, like the $10 notice.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700&family=Source+Serif+4:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --fa: "Vazirmatn", Tahoma, sans-serif;
+    --ui: "Segoe UI", system-ui, sans-serif;
+    --serif: "Source Serif 4", Georgia, serif;
+    --bg: #ffffff; --fg: #1d1d1f; --muted: #6b6860; --line: #e6e2d9; --soft: #f6f4ef;
+    --accent: #2b65d9; --accent-soft: #edf2fc; --hl: #ffe68f;
+    --ok: #1e8a4c; --warn: #b26a00; --warn-bg: #fff4d6; --stop: #b3261e; --stop-bg: #fde9e7;
+    --shadow: 0 18px 50px rgba(0,0,0,.28), 0 3px 10px rgba(0,0,0,.14);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; flex-direction: column; font-family: var(--fa); color: var(--fg); background: #111; }
+  bdi, kbd { font-family: var(--ui); }
+  kbd { border: 1px solid #c9c5bb; border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: .86em; background: #faf9f6; }
+
+  /* ---------- prototype notice (not part of the design) ---------- */
+  .proto-note { font-size: 13.5px; line-height: 1.8; background: #fff7d1; color: #4a3d00; border-bottom: 2px dashed #d9b800; padding: 7px 16px; }
+  .proto-cap { font-size: 12.5px; line-height: 1.7; background: #fff7d1; color: #4a3d00; border: 1.5px dashed #d9b800; border-radius: 8px; padding: 6px 10px; direction: rtl; }
+
+  /* ---------- mock desktop ---------- */
+  #screen { flex: 1; min-height: 0; position: relative; overflow: hidden; direction: ltr;
+    background: linear-gradient(135deg, #2d5b8c, #6a8fb5 55%, #b7c7d6); }
+  .browser { position: absolute; left: 12px; top: 10px; right: 388px; bottom: 54px; background: #fbfaf7; border-radius: 9px; overflow: hidden;
+    box-shadow: 0 8px 28px rgba(0,0,0,.3); display: flex; flex-direction: column; font-family: var(--ui); }
+  .b-tabs { background: #dfe3e8; padding: 7px 10px 0; display: flex; gap: 6px; font-size: 12.5px; }
+  .b-tabs span { background: #fbfaf7; border-radius: 8px 8px 0 0; padding: 6px 14px; }
+  .b-addr { padding: 6px 10px; border-bottom: 1px solid #e3e0d8; font-size: 12.5px; color: #555; }
+  .b-addr span { display: inline-block; background: #eeece6; border-radius: 99px; padding: 4px 14px; min-width: 60%; }
+  .b-body { flex: 1; min-height: 0; display: flex; }
+  .article { flex: 1; min-width: 0; padding: 26px 34px; font-family: var(--serif); overflow: hidden; }
+  .article h1 { font-size: 28px; line-height: 1.2; margin: 0 0 6px; font-weight: 600; }
+  .article .by { font-family: var(--ui); font-size: 12.5px; color: #77736b; margin-bottom: 18px; }
+  .article p { font-size: 17px; line-height: 1.7; margin: 0 0 16px; max-width: 620px; }
+  .article mark { background: var(--hl); border-radius: 3px; box-shadow: 0 0 0 2px var(--hl); }
+  .article mark.off { background: none; box-shadow: none; }
+
+  /* the Lookup panel (decided in "Popup design"; here only as scenery) */
+  #panel { width: 330px; flex: none; border-left: 1px solid #e2ded4; background: #fff; padding: 14px 16px; overflow-y: auto; font-size: 15.5px; }
+  #panel[hidden] { display: none; }
+  #panel.s { font-size: 14px; } #panel.l { font-size: 17.5px; }
+  #panel .p-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-family: var(--ui); }
+  #panel .p-x { font-weight: 650; font-size: 1.08em; }
+  #panel .p-ipa { color: #6f6b63; font-size: .9em; }
+  #panel .chip { font-family: var(--fa); font-size: .74em; padding: 1px 9px; border-radius: 99px; background: var(--accent-soft); color: #2c4d8f; }
+  #panel .p-sent { font-family: var(--serif); color: #6f6b63; margin: 10px 0; line-height: 1.5; }
+  #panel .p-sent mark { background: none; color: #1c1c1c; font-weight: 600; border-bottom: 2.5px solid var(--accent); }
+  #panel .fa { direction: rtl; text-align: right; font-family: var(--fa); line-height: 1.95; margin: 0 0 6px; }
+  #panel .p-foot { direction: rtl; font-family: var(--fa); font-size: .8em; color: #6f6b63; border-top: 1px solid #e2ded4; margin-top: 10px; padding-top: 8px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  #panel .p-foot a { color: #6f6b63; cursor: pointer; text-decoration: underline; }
+  /* prototype help: the panel's last lines stay visible even in a short browser window */
+  #panel .p-bottom { position: sticky; bottom: 0; background: #fff; padding-bottom: 8px; margin-top: 10px; }
+  #panel .p-bottom .proto-cap { font-size: 12px; margin-bottom: 4px; }
+  #panel .p-bottom .p-foot { margin-top: 0; }
+  /* prototype hint (not part of the design): a pink frame so the reader can find this link */
+  #panel .p-foot a[data-act="paneloff"] { outline: 2px solid #ff3d7f; outline-offset: 3px; border-radius: 4px; animation: pingo 1.1s infinite alternate; }
+  @keyframes pingo { from { outline-color: rgba(255,61,127,.15); } to { outline-color: #ff3d7f; } }
+  #panel .p-line { direction: rtl; font-family: var(--fa); font-size: .86em; line-height: 1.8; border-radius: 8px; padding: 7px 10px; margin-bottom: 10px; }
+  #panel .p-line.warn { background: var(--warn-bg); color: #5c3b00; }
+  #panel .p-line.stop { background: var(--stop-bg); color: #7a1a14; }
+  #panel-cap { position: absolute; right: 400px; bottom: 66px; max-width: 320px; }
+  #panel-cap[hidden] { display: none; }
+
+  .taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 44px; background: rgba(238,240,244,.93); display: flex; align-items: center;
+    justify-content: space-between; padding: 0 12px; font-family: var(--ui); font-size: 12px; color: #222; }
+  .taskbar .apps { display: flex; gap: 14px; font-size: 19px; }
+  .taskbar .tray { display: flex; align-items: center; gap: 12px; }
+  #trayicon { font-size: 18px; line-height: 1; border: 0; background: none; border-radius: 6px; padding: 5px 7px; cursor: pointer; position: relative; }
+  #trayicon:hover { background: rgba(0,0,0,.08); }
+  #trayicon.closed::after { content: ""; position: absolute; inset: -2px; border: 2px solid #ff3d7f; border-radius: 8px; animation: ping 1.1s infinite alternate; }
+  #trayicon.dim { filter: grayscale(1); opacity: .55; }
+  @keyframes ping { from { opacity: .25; } to { opacity: 1; } }
+  .clock { text-align: right; line-height: 1.25; }
+
+  #deskicon { position: absolute; right: 292px; top: 4px; width: 84px; border: 0; background: none; cursor: pointer; color: #fff; font: 12.5px var(--fa); text-shadow: 0 1px 3px rgba(0,0,0,.7); border-radius: 6px; padding: 6px 2px; }
+  #deskicon:hover { background: rgba(255,255,255,.18); }
+  #deskicon span { display: block; font-size: 34px; line-height: 1.25; text-shadow: none; }
+  #desk-cap { position: absolute; right: 12px; top: 10px; width: 270px; }
+
+  /* right-click menu of the tray icon */
+  #traymenu { position: absolute; right: 40px; bottom: 50px; width: 236px; background: #f9f9f9; border: 1px solid #cfcfcf; border-radius: 8px; padding: 5px;
+    box-shadow: var(--shadow); direction: rtl; font: 13.5px/1.7 var(--fa); z-index: 60; }
+  #traymenu[hidden] { display: none; }
+  #traymenu button { display: flex; gap: 4px; width: 100%; text-align: right; font: inherit; border: 0; background: none; padding: 5px 8px; border-radius: 5px; cursor: pointer; }
+  #traymenu button:hover { background: #e6e6e6; }
+  #traymenu .ck { width: 18px; flex: none; color: var(--accent); font-weight: 700; }
+  #traymenu hr { border: 0; border-top: 1px solid #dcdcdc; margin: 4px 0; }
+
+  /* Windows notification */
+  #toast { position: absolute; right: 10px; bottom: 54px; width: 350px; background: #f3f3f3; border: 1px solid #d0d0d0; border-radius: 9px; padding: 11px 14px 12px;
+    box-shadow: var(--shadow); direction: rtl; font-family: var(--fa); font-size: 13.5px; line-height: 1.8; z-index: 40; }
+  #toast[hidden] { display: none; }
+  #toast .t-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #555; margin-bottom: 3px; }
+  #toast .t-head button { border: 0; background: none; cursor: pointer; font-size: 14px; color: #555; }
+  #toast b { display: block; }
+
+  /* ---------- shared controls inside the main window ---------- */
+  .win { position: absolute; z-index: 30; direction: rtl; font-family: var(--fa); font-size: 14.5px; line-height: 1.75; background: var(--bg); color: var(--fg);
+    border-radius: 10px; box-shadow: var(--shadow); overflow: hidden; display: flex; flex-direction: column; }
+  .win[hidden] { display: none; }
+  #smallwin { z-index: 35; }
+  .scroll { overflow-y: auto; min-height: 0; flex: 1; }
+  .titlebar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 14px; background: var(--soft); border-bottom: 1px solid var(--line); flex: none; }
+  .titlebar .name { font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .titlebar .x { border: 0; background: none; font-size: 15px; cursor: pointer; color: #555; border-radius: 6px; padding: 2px 9px; }
+  .titlebar .x:hover { background: #e9e5db; }
+  .pill { font-size: 12px; font-weight: 500; border-radius: 99px; padding: 1px 11px; white-space: nowrap; }
+  .pill.ok { background: #e3f4ea; color: var(--ok); } .pill.warn { background: var(--warn-bg); color: var(--warn); } .pill.stop { background: var(--stop-bg); color: var(--stop); }
+  .pill.off { background: #ececec; color: #555; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .row.stack { flex-direction: column; align-items: stretch; gap: 7px; }
+  .row.stack .seg { display: flex; flex: 1; }
+  .row.stack .seg button { flex: 1; padding: 4px 6px; }
+  .row .lbl { min-width: 0; }
+  .row .lbl b { font-weight: 500; display: block; }
+  .hint { color: var(--muted); font-size: 12.5px; line-height: 1.7; margin: 0; }
+  .row .ctl { flex: none; display: flex; align-items: center; gap: 8px; }
+  .sw { display: inline-flex; width: 40px; height: 22px; border-radius: 11px; background: #c9c5bb; padding: 2px; border: 0; cursor: pointer; justify-content: flex-start; }
+  .sw i { width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+  .sw.on { background: var(--accent); justify-content: flex-end; }
+  .locked { font-size: 12.5px; color: var(--muted); }
+  .seg { display: inline-flex; border: 1px solid #cfcabf; border-radius: 8px; overflow: hidden; }
+  .seg button { font: inherit; font-size: 13px; border: 0; background: #fff; padding: 3px 12px; cursor: pointer; }
+  .seg button + button { border-inline-start: 1px solid #cfcabf; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .btn { font: inherit; font-size: 13px; border: 1px solid #cfcabf; background: #fff; border-radius: 8px; padding: 3px 12px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--soft); }
+  .primary { font: inherit; font-weight: 700; font-size: 15px; border: 0; background: var(--accent); color: #fff; border-radius: 10px; padding: 10px 16px; cursor: pointer; width: 100%; }
+  .primary:hover { filter: brightness(1.08); }
+  .box { border-radius: 9px; padding: 9px 12px; margin-bottom: 10px; font-size: 13.5px; line-height: 1.8; }
+  .box b { display: block; }
+  .box.warn { background: var(--warn-bg); color: #5c3b00; } .box.stop { background: var(--stop-bg); color: #7a1a14; } .box.off { background: #efefef; color: #444; }
+  .box .btn { margin-top: 5px; }
+  .bar { position: relative; height: 10px; background: #ebe7de; border-radius: 5px; margin: 8px 0 26px; }
+  .bar .fill { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 5px; background: var(--ok); }
+  .bar .fill.warn { background: #e09a1a; } .bar .fill.stop { background: var(--stop); }
+  .bar .tick { position: absolute; top: -3px; width: 2px; height: 16px; background: #8a857b; }
+  .bar .tl { position: absolute; top: 15px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .sites .site-row { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  .sites .site-row button { border: 0; background: none; cursor: pointer; color: #777; font-size: 13px; }
+  .addsite { display: flex; gap: 8px; margin: 9px 0 6px; }
+  .addsite input { flex: 1; min-width: 0; font: 13px var(--ui); border: 1px solid #cfcabf; border-radius: 8px; padding: 4px 10px; }
+  .flash { flex: none; background: #20242b; color: #fff; font-size: 13px; padding: 6px 14px; }
+  h3 { font-size: 13px; color: var(--muted); font-weight: 700; margin: 16px 0 2px; }
+
+  /* ---------- A · small window by the clock ---------- */
+  .win.A { right: 10px; bottom: 54px; width: 360px; max-height: calc(100% - 150px); }
+  .win.A.lifted { bottom: 176px; max-height: calc(100% - 272px); }
+  .A .body { padding: 12px 14px 6px; }
+  .A .month { background: var(--soft); border-radius: 10px; padding: 9px 12px 2px; margin: 10px 0 4px; }
+  .A .month .top { display: flex; justify-content: space-between; align-items: baseline; }
+  .A .month .cost { font-weight: 700; font-size: 17px; }
+  .A .month .nums { font-size: 12.5px; color: var(--muted); margin: 0 0 8px; }
+  .A .go { display: flex; justify-content: space-between; width: 100%; font: inherit; border: 0; background: none; padding: 10px 0; cursor: pointer; font-weight: 500; }
+  .A .back { font: inherit; border: 0; background: none; cursor: pointer; color: var(--accent); padding: 0; margin-bottom: 4px; }
+
+  /* ---------- B · window with a side list ---------- */
+  .win.B { left: 26px; top: 22px; width: max(600px, min(740px, calc(100% - 440px))); height: min(540px, calc(100% - 86px)); }
+  .B .cols { flex: 1; min-height: 0; display: flex; }
+  .B nav { width: 190px; flex: none; background: var(--soft); border-inline-end: 1px solid var(--line); padding: 12px 10px; display: flex; flex-direction: column; gap: 3px; }
+  .B nav .item { font: inherit; text-align: right; border: 0; background: none; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  .B nav .item:hover { background: #ebe7de; }
+  .B nav .item.on { background: var(--accent-soft); color: #1f4aa8; font-weight: 700; }
+  .B nav .primary { margin-bottom: 10px; font-size: 14px; padding: 8px 10px; }
+  .B nav .foot { margin-top: auto; padding: 8px 6px 0; }
+  .B .page { padding: 14px 22px; }
+  .B .page h2 { font-size: 17px; margin: 0 0 8px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 6px 0 14px; }
+  .tile { background: var(--soft); border-radius: 10px; padding: 8px 12px; }
+  .tile .n { font-size: 21px; font-weight: 700; line-height: 1.4; }
+  .tile .t { font-size: 12px; color: var(--muted); }
+
+  .B .titlebar { cursor: move; user-select: none; }
+  .nb-tools { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+  .nb-tools input { flex: 1; min-width: 0; font: 13px var(--fa); border: 1px solid #cfcabf; border-radius: 8px; padding: 4px 10px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; align-items: center; font-size: 12px; color: var(--muted); }
+  .chipb { font: inherit; font-size: 12px; border: 1px solid #cfcabf; background: #fff; border-radius: 99px; padding: 0 10px; cursor: pointer; color: var(--fg); }
+  .nb-row { border-bottom: 1px solid var(--line); padding: 9px 0 7px; }
+  .nb-row .en { direction: ltr; text-align: left; font-family: var(--ui); font-size: 13.5px; line-height: 1.5; }
+  .nb-row .en .x { font-weight: 650; margin-right: 10px; }
+  .nb-row .en .snt { color: var(--muted); font-family: var(--serif); font-size: 14px; }
+  .nb-row .en .snt b { color: var(--fg); font-weight: 600; }
+  .nb-row .meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .nb-row .meta .btn { font-size: 12px; padding: 1px 9px; }
+  .nb-foot { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
+
+  /* ---------- C · one long page ---------- */
+  .win.C { left: 26px; top: 16px; width: max(520px, min(620px, calc(100% - 440px))); height: calc(100% - 76px); }
+  .C .hero { background: #20242b; color: #f3f1ec; padding: 14px 22px 16px; flex: none; }
+  .C .hero .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .C .hero .name { font-weight: 700; font-size: 16px; }
+  .C .hero .x { border: 0; background: none; color: #cfcbc2; font-size: 15px; cursor: pointer; }
+  .C .hero .big { display: flex; gap: 26px; margin: 10px 0 2px; }
+  .C .hero .big .n { font-size: 26px; font-weight: 700; line-height: 1.3; }
+  .C .hero .big .t { font-size: 12px; color: #b5b1a8; }
+  .C .hero .bar { background: #3b4049; margin-bottom: 30px; }
+  .C .hero .bar .tl { color: #b5b1a8; } .C .hero .bar .tick { background: #b5b1a8; }
+  .C .hero .primary { background: #fff; color: #1d1d1f; }
+  .C .page { padding: 12px 22px 18px; }
+
+  /* ---------- prototype switcher bar (not part of the design) ---------- */
+  #bar-space { height: 58px; flex: none; }
+  #proto-bar { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 100; display: flex; align-items: center; gap: 10px; white-space: nowrap;
+    background: #111; color: #fff; border: 1px solid #333; border-radius: 999px; padding: 6px 14px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.4); direction: rtl; }
+  #proto-bar button, #proto-bar select { font: inherit; color: #fff; background: #222; border: 1px solid #444; border-radius: 999px; padding: 2px 10px; cursor: pointer; }
+  #proto-bar .arrow { font-size: 15px; }
+  #proto-bar #vlabel { min-width: 200px; text-align: center; font-weight: 700; }
+  #proto-bar .sep { width: 1px; height: 18px; background: #444; }
+  #proto-bar label { display: flex; align-items: center; gap: 4px; color: #ddd; }
+  #proto-bar .dim { opacity: .4; }
+</style>
+</head>
+<body>
+
+<div class="proto-note">
+  <b>نمونه‌ی آزمایشی · پنجره‌ی اصلی و تنظیمات.</b>
+  چیدمان اول همان ترکیبی است که خواستید: <b>کلیک</b> روی آیکون 📖 کنار ساعت پنجره‌ی کوچک را باز می‌کند؛ <b>راست‌کلیک</b> روی همان آیکون یک منو می‌آورد؛ پنجره‌ی اصلی از همان منو، یا با <b>دوبار کلیک</b> روی آیکون دسکتاپ (بالا، سمت راست) باز می‌شود. پنجره‌ی اصلی با گرفتن نوار بالایش جابه‌جا می‌شود. چیدمان‌های قبلی هم با فلش‌های نوار سیاه هنوز هستند. از منوی «وضعیت» ببینید در هر حالت چه دیده می‌شود. همه‌ی کلیدها کار می‌کنند، ولی چیزی ذخیره نمی‌شود و عددها ساختگی‌اند. هر تنظیمی که اینجاست فقط پیشنهاد است.
+</div>
+
+<div id="screen">
+  <div class="browser">
+    <div class="b-tabs"><span>Is now the time to buy? · The Daily Reader</span></div>
+    <div class="b-addr"><span>🔒 dailyreader.example/money/is-now-the-time-to-buy</span></div>
+    <div class="b-body">
+      <div class="article">
+        <h1>Is now the time to buy?</h1>
+        <div class="by">By A. Writer · 4 min read</div>
+        <p>Prices have dipped for the third month in a row, and estate agents are once again talking up a recovery. Some first-time buyers are tempted to move quickly.</p>
+        <p>Most economists we spoke to urged patience. With rates likely to fall again in the spring, buying a house now would be <mark id="amark">jumping the gun</mark>, one said, and a few months of waiting could save thousands.</p>
+        <p>Others are less sure. Nobody rings a bell at the bottom of the market, and those who wait for certainty often wait too long.</p>
+      </div>
+      <div id="panel"></div>
+    </div>
+  </div>
+  <div id="panel-cap" class="proto-cap" hidden></div>
+
+  <button id="deskicon" data-act="desk" title="دوبار کلیک: اجرای برنامه"><span>📖</span>دیکشنری</button>
+  <div id="desk-cap" class="proto-cap">یادداشت نمونه: دوبار کلیک روی این آیکون یعنی اجرای برنامه از دسکتاپ یا منوی استارت.</div>
+
+  <div id="mainwin" class="win"></div>
+  <div id="smallwin" class="win A" hidden></div>
+
+  <div id="traymenu" hidden></div>
+
+  <div id="toast" hidden>
+    <div class="t-head"><span>📖 دیکشنری · اعلان ویندوز</span><button data-act="toastx" title="بستن">✕</button></div>
+    <div id="toast-body"></div>
+  </div>
+
+  <div class="taskbar">
+    <div class="apps"><span>⊞</span><span>🔍</span><span>🌐</span><span>📁</span></div>
+    <div class="tray">
+      <span>⌃</span>
+      <button id="trayicon" data-act="tray" title="دیکشنری">📖</button>
+      <span>🔊</span>
+      <div class="clock">14:32<br>05/12/2026</div>
+    </div>
+  </div>
+</div>
+
+<div id="bar-space"></div>
+<div id="proto-bar">
+  <button class="arrow" data-act="prev" title="قبلی">▶</button>
+  <span id="vlabel"></span>
+  <button class="arrow" data-act="next" title="بعدی">◀</button>
+  <span class="sep"></span>
+  <label>وضعیت:
+    <select id="scenario"></select>
+  </label>
+  <span class="sep"></span>
+  <span id="nwrap" style="display:flex;gap:10px;align-items:center">
+    <span>یادآوری ۱۰ دلار در:</span>
+    <label><input type="checkbox" id="nWin" checked> پنجره</label>
+    <label><input type="checkbox" id="nToast" checked> اعلان ویندوز</label>
+    <label><input type="checkbox" id="nPanel" checked> پنل</label>
+  </span>
+</div>
+
+<script>
+const fa = s => String(s).replace(/\d/g, d => "۰۱۲۳۴۵۶۷۸۹"[d]).replace(/\./g, "٫");
+const K = k => `<kbd>${k}</kbd>`;
+const SITE = "dailyreader.example";
+
+const VARIANTS = [
+  { key: "AB", name: "ترکیب: کلیک، راست‌کلیک، اجرا" },
+  { key: "A", name: "پنجره‌ی کوچک کنار ساعت" },
+  { key: "B", name: "پنجره با فهرست کناری" },
+  { key: "C", name: "یک صفحه‌ی بلند" },
+];
+const SCEN = {
+  normal:  { name: "روز عادی",                     lookups: 412,  rejected: 6,  flagged: 4,  cost: 1.92 },
+  ten:     { name: "هزینه از ۱۰ دلار گذشت",        lookups: 2140, rejected: 31, flagged: 18, cost: 10.04 },
+  twenty:  { name: "هزینه به ۲۰ دلار رسید",        lookups: 4270, rejected: 60, flagged: 35, cost: 20.00 },
+  offline: { name: "اینترنت قطع است",              lookups: 412,  rejected: 6,  flagged: 4,  cost: 1.92 },
+  limit:   { name: "سقف حساب Anthropic پر شده",    lookups: 412,  rejected: 6,  flagged: 4,  cost: 1.92 },
+};
+
+const S = {
+  variant: "AB", openA: true, openB: false, scenario: "normal", open: true, menu: false, exited: false, page: "home", nav: "overview", flash: "",
+  nWin: true, nToast: true, nPanel: true, toastClosed: false,
+  set: { lang: "fa", dbl: false, dict: false, paused: false, size: "m", startup: true, sites: ["mail.google.com", "web.whatsapp.com"] },
+};
+const sc = () => SCEN[S.scenario];
+const siteOff = () => S.set.sites.includes(SITE);
+const AB = () => S.variant === "AB";                       // the combined design: small window + main window, side by side
+const kind = () => AB() ? "B" : S.variant;                 // which design #mainwin shows
+
+/* ---------- what the app is able to do right now ---------- */
+function status() {
+  if (S.scenario === "twenty") return { cls: "stop", pill: "متوقف", title: "جست‌وجو تا اول ماه بعد متوقف است",
+    text: "هزینه‌ی این ماه به ۲۰ دلار رسید. دفترچه و کلمه‌هایی که قبلاً دیده‌اید مثل همیشه کار می‌کنند." };
+  if (S.scenario === "limit") return { cls: "stop", pill: "متوقف", title: "جست‌وجو تا اول ماه بعد متوقف است",
+    text: "سقف ماهانه‌ی حساب <bdi>Anthropic</bdi> پر شده است، هرچند شمارنده‌ی این برنامه کمتر نشان می‌دهد. دفترچه مثل همیشه کار می‌کند." };
+  if (S.scenario === "offline") return { cls: "warn", pill: "بدون اینترنت", title: "به اینترنت وصل نیست",
+    text: "معنی کلمه‌های تازه نمی‌آید. دفترچه و کلمه‌هایی که قبلاً دیده‌اید بدون اینترنت کار می‌کنند.", retry: true };
+  if (S.set.paused) return { cls: "off", pill: "موقتاً خاموش", title: "دیکشنری موقتاً خاموش است",
+    text: "تا دوباره روشنش نکنید، هیچ جست‌وجویی انجام نمی‌شود." };
+  return { cls: "ok", pill: "آماده", title: "", text: "" };
+}
+const statusBox = () => { const s = status(); return s.cls === "ok" ? "" :
+  `<div class="box ${s.cls}"><b>${s.title}</b>${s.text}${s.retry ? `<br><button class="btn" data-act="retry">دوباره امتحان کن</button>` : ""}</div>`; };
+const noticeBox = () => S.scenario === "ten" && S.nWin ?
+  `<div class="box warn"><b>هزینه‌ی این ماه از ۱۰ دلار گذشت</b>مصرف عادی حدود ۵ دلار در ماه است. در ۲۰ دلار، جست‌وجو تا آخر ماه متوقف می‌شود.</div>` : "";
+
+/* ---------- shared bits ---------- */
+const sw = k => `<button class="sw ${S.set[k] ? "on" : ""}" data-act="sw:${k}" role="switch" aria-checked="${!!S.set[k]}"><i></i></button>`;
+const seg = (k, opts) => `<span class="seg">${opts.map(([v, t]) => `<button class="${S.set[k] === v ? "on" : ""}" data-act="seg:${k}:${v}">${t}</button>`).join("")}</span>`;
+const btn = (act, t) => `<button class="btn" data-act="${act}">${t}</button>`;
+const row = (title, hint, ctl, cls = "") => `<div class="row ${cls}"><div class="lbl"><b>${title}</b>${hint ? `<p class="hint">${hint}</p>` : ""}</div><div class="ctl">${ctl}</div></div>`;
+const money = n => `${fa(n.toFixed(2))} دلار`;
+const oneIn = () => fa(Math.round(sc().lookups / (sc().rejected + sc().flagged)));
+
+function costBar() {
+  const c = sc().cost, pct = Math.min(100, c / 20 * 100);
+  const cls = c >= 20 ? "stop" : c >= 10 ? "warn" : "";
+  return `<div class="bar"><div class="fill ${cls}" style="width:${pct}%"></div>
+    <i class="tick" style="inset-inline-start:50%"></i><span class="tl" style="inset-inline-start:50%;transform:translateX(50%)">۱۰ دلار: یادآوری</span>
+    <i class="tick" style="inset-inline-end:0"></i><span class="tl" style="inset-inline-end:0">۲۰ دلار: توقف</span></div>`;
+}
+
+const ROW = {
+  lang:    () => row("زبان توضیح", "معنی و توضیح به این زبان نوشته می‌شود.", seg("lang", [["fa", "فارسی"], ["en", "English"]])),
+  ctrl:    () => row(`${K("Ctrl")} + کلیک روی کلمه`, "راه اصلی. همیشه کار می‌کند، حتی وقتی دو راه پایین روشن‌اند.", `<span class="locked">همیشه روشن</span>`),
+  dbl:     () => row("دوبار کلیک روی کلمه", "وقتی روشن است، دوبار کلیک برای انتخاب کردن کلمه هم یک جست‌وجوی پولی حساب می‌شود.", sw("dbl")),
+  dict:    () => row("حالت دیکشنری", `تا وقتی روشن است، مکث کوتاه روی هر کلمه یک جست‌وجوی پولی است. با دو بار زدن ${K("Ctrl")} هم روشن و خاموش می‌شود.`, sw("dict")),
+  pause:   () => row("خاموش کردن موقت", "تا دوباره روشنش نکنید، هیچ جست‌وجویی انجام نمی‌شود.", sw("paused")),
+  size:    () => row("اندازه‌ی متن پنل", "همین حالا روی پنلِ سمت راست اثر می‌کند.", seg("size", [["s", "کوچک"], ["m", "متوسط"], ["l", "بزرگ"]])),
+  reset:   () => row("جای پنل", "اگر پنل را با ماوس جابه‌جا کرده‌اید، آن را به لبه‌ی راست برمی‌گرداند.", btn("reset", "برگرداندن به جای اول")),
+  startup: () => row("اجرا با روشن شدن ویندوز", "برنامه بی‌صدا کنار ساعت می‌نشیند.", sw("startup")),
+  key:     () => row(`کلید حساب <bdi>Anthropic</bdi>`, "رمزشده، فقط روی همین کامپیوتر نگه داشته می‌شود.", `<span class="locked">✓ وارد شده</span>${btn("key", "تغییر")}`),
+  quit:    () => row("بستن کامل برنامه", "تا دوباره بازش نکنید، دیکشنری کار نمی‌کند.", btn("quit", "بستن برنامه")),
+};
+const rows = (...ks) => ks.map(k => ROW[k]()).join("");
+
+function sites() {
+  const list = S.set.sites.map((s, i) => `<div class="site-row"><bdi>${s}</bdi><button data-act="rmsite:${i}" title="روشن کردن دوباره">✕</button></div>`).join("");
+  return `<div class="sites">
+    <p class="hint">در این سایت‌ها ${K("Ctrl")} + کلیک هیچ کاری نمی‌کند و چیزی هم ذخیره نمی‌شود. با ✕ دوباره روشن می‌شود.</p>
+    ${list || `<p class="hint"><b>هیچ سایتی خاموش نیست.</b></p>`}
+    <div class="addsite"><input id="siteInput" dir="ltr" placeholder="example.com"><button class="btn" data-act="addsite">افزودن</button></div>
+    <p class="hint">راه دیگر: وقتی در همان سایت هستید، از پایین پنل «در این سایت خاموش شود» را بزنید.</p>
+  </div>`;
+}
+const flash = () => S.flash ? `<div class="flash">${S.flash}</div>` : "";
+const pill = () => { const s = status(); return `<span class="pill ${s.cls}">${s.pill}</span>`; };
+
+/* ---------- A · small window by the clock ---------- */
+function renderA(slim) {
+  const head = `<div class="titlebar"><span class="name">📖 دیکشنری ${pill()}</span><button class="x" data-act="close" title="بستن پنجره (برنامه کنار ساعت می‌ماند)">✕</button></div>`;
+  if (S.page === "settings" && !slim) return `${head}<div class="scroll"><div class="body">
+      <button class="back" data-act="page:home">→ برگشت</button>
+      <h3>زبان</h3>${rows("lang")}
+      <h3>شروع جست‌وجو</h3>${rows("ctrl", "dbl", "dict")}
+      <h3>پنل</h3>${rows("size", "reset")}
+      <h3>سایت‌های خاموش</h3>${sites()}
+      <h3>برنامه</h3>${rows("startup", "key", "quit")}
+    </div></div>${flash()}`;
+  const d = sc();
+  return `${head}<div class="scroll"><div class="body">
+      ${statusBox()}${noticeBox()}
+      <button class="primary" data-act="notebook">📒 دفترچه‌ی کلمه‌ها</button>
+      <div class="month">
+        <div class="top"><span>این ماه</span><span class="cost">${money(d.cost)}</span></div>
+        ${costBar()}
+        <div class="nums">${fa(d.lookups)} جست‌وجو · ${fa(d.rejected)} معنیِ ردشده · ${fa(d.flagged)} «جواب خوب نبود»</div>
+      </div>
+      ${rows("pause", "dict", "dbl")}
+      ${slim ? `<button class="go" data-act="openB"><span>⚙ تنظیمات و پنجره‌ی اصلی</span><span>←</span></button>`
+             : `<button class="go" data-act="page:settings"><span>⚙ همه‌ی تنظیمات</span><span>←</span></button>`}
+    </div></div>${flash()}`;
+}
+
+/* ---------- B · window with a side list ---------- */
+const NB = [   // scenery only: sentences from notes/hard-sentences.md, made-up sources
+  { x: "jump the gun", s: "… buying a house now would be <b>jumping the gun</b>, one said …", fa: "زودتر از موقع دست به کاری زدن", src: "<bdi>Is now the time to buy?</bdi> · <bdi>dailyreader.example</bdi>", when: "امروز" },
+  { x: "put up with", s: "She <b>puts up with</b> the long commute because she loves the job.", fa: "تحمل کردن، با چیزی ساختن", src: "<bdi>The commuter's diary</bdi> · <bdi>dailyreader.example</bdi>", when: "دیروز · ۳ بار دیده‌شده" },
+  { x: "turn down", s: "I invited him to dinner, but he <b>turned</b> me <b>down</b>.", fa: "رد کردن، نپذیرفتن", src: "عمومی · <bdi>Kindle</bdi>", when: "۳ روز پیش" },
+  { x: "thin", s: "The plot of the novel is <b>thin</b>, but the characters are rich.", fa: "کم‌مایه، ضعیف", src: "عمومی · <bdi>Kindle</bdi>", when: "هفته‌ی پیش" },
+];
+const notebookPage = () => `<h2>دفترچه‌ی کلمه‌ها</h2>
+  <div class="nb-tools"><input placeholder="جست‌وجو در دفترچه…">
+    <span class="seg"><button class="on" data-act="nbdemo">تازه‌ترین</button><button data-act="nbdemo">بر اساس منبع</button><button data-act="nbdemo">الفبا</button></span></div>
+  <div class="chips"><span>فقط:</span>${["«جواب خوب نبود»", "معنیِ ردشده", "عمومی", "بلدم"].map(t => `<button class="chipb" data-act="nbdemo">${t}</button>`).join("")}</div>
+  ${NB.map(r => `<div class="nb-row">
+      <div class="en"><span class="x">${r.x}</span><span class="snt">${r.s}</span></div>
+      <div>${r.fa}</div>
+      <div class="meta"><span>${r.src} · ${r.when}</span><span><button class="btn" data-act="nbdemo">بلدم</button> <button class="btn" data-act="nbdemo">جواب خوب نبود</button></span></div>
+    </div>`).join("")}
+  <div class="nb-foot"><button class="btn" data-act="nbdemo">خروجی برای <bdi>Anki</bdi></button><button class="btn" data-act="nbdemo">پشتیبان کامل</button><span class="hint">۴ تا از ${fa(sc().lookups)} کلمه</span></div>
+  <div class="proto-cap">یادداشت نمونه: این فهرست فقط جای دفترچه را نشان می‌دهد و کلیدهایش کار نمی‌کنند. خودِ دفترچه قبلاً طراحی شده است.</div>`;
+const NAV = [["overview", "نمای کلی"], ["notebook", "دفترچه‌ی کلمه‌ها"], ["lookup", "جست‌وجو"], ["panel", "پنل"], ["sites", "سایت‌های خاموش"], ["app", "برنامه"]];
+function renderB() {
+  const d = sc();
+  const PAGE = {
+    overview: () => `<h2>نمای کلی</h2>${statusBox()}${noticeBox()}
+      <h3>این ماه</h3>
+      <div class="tiles">
+        <div class="tile"><div class="n">${fa(d.lookups)}</div><div class="t">جست‌وجو</div></div>
+        <div class="tile"><div class="n">${fa(d.rejected)}</div><div class="t">معنیِ ردشده</div></div>
+        <div class="tile"><div class="n">${fa(d.flagged)}</div><div class="t">«جواب خوب نبود»</div></div>
+        <div class="tile"><div class="n">${fa(d.cost.toFixed(2))}</div><div class="t">دلار هزینه</div></div>
+      </div>
+      ${costBar()}
+      <p class="hint">جواب‌های بد: حدود ۱ از هر ${oneIn()} جست‌وجو. میانگین زمان تا دیدن معنی: ۲٫۶ ثانیه.</p>`,
+    notebook: notebookPage,
+    lookup: () => `<h2>جست‌وجو</h2>${rows("lang", "ctrl", "dbl", "dict", "pause")}`,
+    panel:  () => `<h2>پنل</h2>${rows("size", "reset")}`,
+    sites:  () => `<h2>سایت‌های خاموش</h2>${sites()}`,
+    app:    () => `<h2>برنامه</h2>${rows("startup", "key", "quit")}`,
+  };
+  return `<div class="titlebar"><span class="name">📖 دیکشنری</span><button class="x" data-act="close" title="بستن پنجره (برنامه کنار ساعت می‌ماند)">✕</button></div>
+    <div class="cols">
+      <nav>
+        ${NAV.map(([k, t]) => `<button class="item ${S.nav === k ? "on" : ""}" data-act="nav:${k}">${t}</button>`).join("")}
+        <div class="foot">${pill()}</div>
+      </nav>
+      <div class="scroll"><div class="page">${PAGE[S.nav]()}</div></div>
+    </div>${flash()}`;
+}
+
+/* ---------- C · one long page ---------- */
+function renderC() {
+  const d = sc();
+  return `<div class="hero">
+      <div class="top"><span class="name">📖 دیکشنری &nbsp;${pill()}</span><button class="x" data-act="close" title="بستن پنجره (برنامه کنار ساعت می‌ماند)">✕</button></div>
+      <div class="big">
+        <div><div class="n">${fa(d.lookups)}</div><div class="t">جست‌وجو در این ماه</div></div>
+        <div><div class="n">${fa(d.rejected + d.flagged)}</div><div class="t">جواب بد (۱ از هر ${oneIn()})</div></div>
+        <div><div class="n">${money(d.cost)}</div><div class="t">هزینه‌ی این ماه</div></div>
+      </div>
+      ${costBar()}
+      <button class="primary" data-act="notebook">📒 باز کردن دفترچه</button>
+    </div>
+    <div class="scroll"><div class="page">
+      ${statusBox()}${noticeBox()}
+      ${rows("pause", "lang")}
+      <h3>شروع جست‌وجو</h3>${rows("ctrl", "dbl", "dict")}
+      <h3>پنل</h3>${rows("size", "reset")}
+      <h3>سایت‌های خاموش</h3>${sites()}
+      <h3>برنامه</h3>${rows("startup", "key", "quit")}
+    </div></div>${flash()}`;
+}
+const RENDER = { A: renderA, B: renderB, C: renderC, AB: renderB };
+
+/* ---------- the Lookup panel on the mock page ---------- */
+function renderPanel() {
+  const panel = document.getElementById("panel"), cap = document.getElementById("panel-cap"), mark = document.getElementById("amark");
+  if (S.exited) { panel.hidden = false; cap.hidden = true; mark.classList.add("off"); panel.className = S.set.size;
+    panel.innerHTML = `<div class="p-line warn">برنامه‌ی دیکشنری در حال اجرا نیست. آن را از منوی استارت باز کنید.</div>`; return; }
+  const s = status();
+  const silent = siteOff() ? "دیکشنری در این سایت خاموش است: پنلی باز نمی‌شود. برای روشن کردن دوباره: پنجره‌ی اصلی، بخش «سایت‌های خاموش»."
+    : S.set.paused && s.cls === "off" ? "دیکشنری موقتاً خاموش است: پنلی باز نمی‌شود." : "";
+  panel.hidden = !!silent; cap.hidden = !silent; cap.textContent = silent ? "یادداشت نمونه: " + silent : "";
+  mark.classList.toggle("off", !!silent || s.cls === "stop" || s.cls === "warn");
+  if (silent) return;
+  panel.className = S.set.size;
+  if (s.cls === "stop") { panel.innerHTML = `<div class="p-line stop">${s.title}${S.scenario === "twenty" ? " (سقف ۲۰ دلار در ماه)." : "."}</div>`; return; }
+  if (s.cls === "warn") { panel.innerHTML = `<div class="p-line warn">به اینترنت وصل نیست. کمی بعد دوباره امتحان کنید.</div>`; return; }
+  const line = S.scenario === "ten" && S.nPanel ? `<div class="p-line warn">هزینه‌ی این ماه از ۱۰ دلار گذشت.</div>` : "";
+  const body = S.set.lang === "fa"
+    ? `<p class="fa">زودتر از موقع دست به کاری زدن.</p><p class="fa">«عجله‌ی بی‌جا»، «زودتر از موقع اقدام کردن»</p><p class="fa">الان خانه خریدن عجله‌ی بی‌جاست.</p>`
+    : `<p>To do something too soon, before the right time.</p>`;
+  const foot = S.set.lang === "fa"
+    ? `<span>در دفترچه ذخیره شد</span><a>معنی دیگری؟</a><a>بیشتر</a><a data-act="paneloff">در این سایت خاموش شود</a>`
+    : `<span>Saved to Notebook</span><a>Not this meaning?</a><a>More</a><a data-act="paneloff">Turn off on this site</a>`;
+  panel.innerHTML = `${line}
+    <div class="p-head"><span class="p-x">jump the gun</span><span class="p-ipa">/ˌdʒʌmp ðə ˈɡʌn/</span><span class="chip">${S.set.lang === "fa" ? "اصطلاح" : "idiom"}</span></div>
+    <div class="p-sent">… buying a house now would be <mark>jumping the gun</mark>, one said …</div>
+    ${body}
+    <div class="p-bottom">
+      <div class="proto-cap">یادداشت نمونه: برای خاموش کردن دیکشنری در این سایت، روی نوشته‌ی قاب‌صورتیِ همین پایین کلیک کنید. 👇</div>
+      <div class="p-foot" ${S.set.lang === "fa" ? "" : 'style="direction:ltr;font-family:var(--ui)"'}>${foot}</div>
+    </div>`;
+}
+
+/* ---------- right-click menu of the tray icon ---------- */
+function renderMenu() {
+  const m = document.getElementById("traymenu");
+  m.hidden = !S.menu || S.exited;
+  const ck = k => `<span class="ck">${S.set[k] ? "✓" : ""}</span>`;
+  m.innerHTML = `<button data-act="openB"><span class="ck"></span><b>باز کردن پنجره‌ی اصلی</b></button><hr>
+    <button data-act="sw:dict">${ck("dict")}حالت دیکشنری</button>
+    <button data-act="sw:dbl">${ck("dbl")}دوبار کلیک روی کلمه</button><hr>
+    <button data-act="sw:paused">${ck("paused")}خاموش کردن موقت</button><hr>
+    <button data-act="quit"><span class="ck"></span>خروج از برنامه</button>`;
+}
+
+/* ---------- render ---------- */
+function render() {
+  const win = document.getElementById("mainwin");
+  const top = win.querySelector(".scroll")?.scrollTop || 0;
+  const stopped = S.scenario === "twenty" || S.scenario === "limit";       // the stop is announced once too
+  const toastOn = ((S.scenario === "ten" && S.nToast) || stopped) && !S.toastClosed;
+  document.getElementById("toast-body").innerHTML = stopped
+    ? `<b>جست‌وجو تا اول ماه بعد متوقف شد</b>${S.scenario === "twenty" ? "هزینه‌ی این ماه به ۲۰ دلار رسید." : "سقف ماهانه‌ی حساب پر شده است."} دفترچه‌ی کلمه‌ها مثل همیشه کار می‌کند.`
+    : `<b>هزینه‌ی این ماه از ۱۰ دلار گذشت</b>مصرف عادی حدود ۵ دلار در ماه است. در ۲۰ دلار، جست‌وجو تا آخر ماه متوقف می‌شود.`;
+  win.className = `win ${kind()}${kind() === "A" && toastOn ? " lifted" : ""}`;
+  win.hidden = S.exited || !(AB() ? S.openB : S.open);
+  const moved = kind() === "B" && S.pos;                     // the main window stays where the reader dragged it
+  win.style.left = moved ? S.pos.x + "px" : ""; win.style.top = moved ? S.pos.y + "px" : "";
+  win.innerHTML = RENDER[S.variant]();
+  const sbox = win.querySelector(".scroll"); if (sbox) sbox.scrollTop = top;
+  document.getElementById("toast").hidden = !toastOn;
+  const tray = document.getElementById("trayicon");
+  tray.hidden = S.exited; renderMenu();
+  tray.classList.toggle("closed", AB() ? !(S.openA || S.openB) : !S.open);
+  const small = document.getElementById("smallwin");          // the small window by the clock (AB only)
+  small.className = `win A${toastOn ? " lifted" : ""}`;
+  small.hidden = S.exited || !AB() || !S.openA;
+  small.innerHTML = AB() ? renderA(true) : "";
+  tray.classList.toggle("dim", status().cls !== "ok");
+  renderPanel();
+  const i = VARIANTS.findIndex(v => v.key === S.variant);
+  document.getElementById("vlabel").textContent = `${S.variant} · ${VARIANTS[i].name} · ${fa(i + 1)} از ${fa(VARIANTS.length)}`;
+  document.getElementById("scenario").value = S.scenario;
+  document.getElementById("nwrap").classList.toggle("dim", S.scenario !== "ten");
+  history.replaceState(null, "", "?" + new URLSearchParams({ variant: S.variant, scenario: S.scenario }));
+}
+let flashTimer;
+function say(t) { S.flash = t; clearTimeout(flashTimer); flashTimer = setTimeout(() => { S.flash = ""; render(); }, 3200); }
+function cycle(step) {
+  const i = VARIANTS.findIndex(v => v.key === S.variant);
+  S.variant = VARIANTS[(i + step + VARIANTS.length) % VARIANTS.length].key; S.open = true; S.openA = true; S.openB = false; S.exited = false; S.menu = false; render();
+}
+
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-act]");
+  let changed = false;
+  if (S.menu) { S.menu = false; changed = true; }                     // any click closes the right-click menu
+  // the small window by the clock closes when the reader clicks anywhere else, like other tray windows
+  if (AB() && S.openA && !e.target.closest("#smallwin, #proto-bar, #trayicon, #toast, #traymenu")) { S.openA = false; changed = true; }
+  if (!t) { if (changed) render(); return; }
+  const [act, a, b] = t.dataset.act.split(":");
+  if (act === "prev") return cycle(-1);
+  if (act === "next") return cycle(1);
+  if (act === "sw") S.set[a] = !S.set[a];
+  else if (act === "seg") S.set[a] = b;
+  else if (act === "nav") S.nav = a;
+  else if (act === "page") S.page = a;
+  else if (act === "close") { if (t.closest("#smallwin")) S.openA = false; else if (AB()) S.openB = false; else S.open = false; }   // the main window closes only here
+  else if (act === "tray") { if (AB()) S.openA = !S.openA; else S.open = !S.open; }
+  else if (act === "openB") { S.variant = "AB"; S.openB = true; S.openA = false; }
+  else if (act === "desk") return;
+  else if (act === "toastx") S.toastClosed = true;
+  else if (act === "rmsite") S.set.sites.splice(+a, 1);
+  else if (act === "addsite") { const v = document.getElementById("siteInput").value.trim(); if (v && !S.set.sites.includes(v)) S.set.sites.push(v); }
+  else if (act === "paneloff") { if (!siteOff()) S.set.sites.push(SITE); }
+  else if (act === "notebook") { if (S.variant === "C") say("دفترچه در پنجره‌ی اصلی باز می‌شود."); else { if (S.variant === "A") S.variant = "AB"; S.nav = "notebook"; S.open = true; S.openB = true; S.openA = false; } }
+  else if (act === "nbdemo") say("در این نمونه فقط جای دفترچه نشان داده شده است.");
+  else if (act === "reset") say("پنل به لبه‌ی راست برگشت.");
+  else if (act === "retry") say("دوباره امتحان شد: هنوز به اینترنت وصل نیست.");
+  else if (act === "key") say("اینجا جای وارد کردن کلید تازه است. (در این نمونه ساخته نشده است.)");
+  else if (act === "quit") { S.exited = true; S.open = S.openA = S.openB = false; }
+  render();
+});
+document.addEventListener("dblclick", e => {
+  if (e.target.closest("#trayicon")) { if (AB()) { S.openA = true; render(); } return; }   // not special: the small window stays
+  if (!e.target.closest("#deskicon")) return;
+  S.exited = false; S.variant = "AB"; S.openB = true; S.openA = false; render();   // starting the app (desktop or Start menu): the main window
+});
+document.addEventListener("contextmenu", e => {
+  if (!e.target.closest("#trayicon")) return;
+  e.preventDefault();
+  S.menu = true; S.openA = false; render();
+});
+/* the main window is an ordinary window: drag it by its title bar */
+let drag = null;
+document.addEventListener("pointerdown", e => {
+  if (kind() !== "B" || !e.target.closest("#mainwin .titlebar") || e.target.closest(".x")) return;
+  const r = document.getElementById("mainwin").getBoundingClientRect(), sr = document.getElementById("screen").getBoundingClientRect();
+  drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, sr, w: r.width };
+  e.preventDefault();
+});
+document.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const x = Math.max(80 - drag.w, Math.min(drag.sr.width - 80, e.clientX - drag.sr.left - drag.dx));
+  const y = Math.max(0, Math.min(drag.sr.height - 90, e.clientY - drag.sr.top - drag.dy));
+  S.pos = { x, y };
+  const win = document.getElementById("mainwin"); win.style.left = x + "px"; win.style.top = y + "px";
+});
+document.addEventListener("pointerup", () => { drag = null; });
+document.addEventListener("keydown", e => {
+  if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  if (e.key === "ArrowLeft") cycle(1);
+  if (e.key === "ArrowRight") cycle(-1);
+});
+const sel = document.getElementById("scenario");
+sel.innerHTML = Object.entries(SCEN).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join("");
+sel.onchange = () => { S.scenario = sel.value; S.toastClosed = false; render(); };
+for (const id of ["nWin", "nToast", "nPanel"]) document.getElementById(id).onchange = e => { S[id] = e.target.checked; S.toastClosed = false; render(); };
+
+const p = new URLSearchParams(location.search);
+if (VARIANTS.some(v => v.key === p.get("variant"))) S.variant = p.get("variant");
+if (SCEN[p.get("scenario")]) S.scenario = p.get("scenario");
+render();
+</script>
+</body>
+</html>

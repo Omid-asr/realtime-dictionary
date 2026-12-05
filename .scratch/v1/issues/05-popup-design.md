@@ -50,3 +50,5 @@ The prototype stays in `.scratch/v1/prototypes/` on `master`, like the research 
 3. Otherwise (the reader is maximized, with text across the screen) a card just above or below the sentence.
 
 The user also asked that **the panel can be dragged anywhere**, with later panels opening where it was left. This was tried and confirmed. The request was general, not Windows-only, so the part 1 spec should carry it for web pages too.
+
+**2026-12-05, from [Main window and settings](20-main-window-and-settings.md):** the quiet line at the bottom of the panel gains one more link, «در این سایت خاموش شود» ("Turn off on this site"). The site is turned back on from the main window.
