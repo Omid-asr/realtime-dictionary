@@ -77,7 +77,7 @@ test('a sentence is found across line ends in the page source, markup and abbrev
     word: 'shot',
     wordStart: 36,
     sentence: 'Mr. Carter said the plan was a long shot, e.g. a gamble.',
-    before: '',
+    before: 'Nobody understood why.',   // the last sentence of the paragraph before
     after: "She didn't agree.",
   });
 });

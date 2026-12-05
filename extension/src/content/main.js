@@ -24,16 +24,21 @@ const NO_OTHER_READING = 'NO OTHER READING';
 let current = null;
 
 document.addEventListener('click', (event) => {
-  if (!event.ctrlKey || event.button !== 0 || event.shiftKey || event.altKey || event.metaKey) return;
-  const target = event.target;
-  if (target instanceof Element && (target.id === PANEL_ID || isWrittenIn(target))) return;
+  const pointed = wordToLookUp(event);
+  if (!pointed) return; // not a Lookup: the click is the browser's
 
-  const pointed = findPointedWord(event.clientX, event.clientY);
-  if (!pointed) return; // not on a word: the click is the browser's
-
+  // The link under the word doesn't open, and the button under it isn't pressed.
   event.preventDefault();
   event.stopPropagation();
   startLookup(pointed);
+}, true);
+
+// The press that begins such a click would unselect what the reader had selected in the
+// page. It is not a click in the text, so the selection stays.
+document.addEventListener('mousedown', (event) => {
+  if (getSelection()?.isCollapsed === false && isForLookup(event) && isOnWordToLookUp(event.clientX, event.clientY)) {
+    event.preventDefault();
+  }
 }, true);
 
 // Esc closes the panel. That Esc is the panel's: the page doesn't get it, so it doesn't
@@ -61,6 +66,28 @@ window.addEventListener('blur', () => {
     if (current && focused instanceof HTMLIFrameElement && focused.matches(':hover')) endLookup();
   });
 });
+
+/**
+ * The word a click would look up, or null when the click does not start a Lookup: it
+ * is not one for a Lookup, or it is not on a word.
+ *
+ * @param {MouseEvent} event
+ */
+function wordToLookUp(event) {
+  return isForLookup(event) ? findPointedWord(event.clientX, event.clientY) : null;
+}
+
+/**
+ * Whether a click or a press of the mouse is one that asks for a Lookup: Ctrl with the
+ * left button alone, not on the panel and not where the reader types.
+ *
+ * @param {MouseEvent} event
+ */
+function isForLookup(event) {
+  if (!event.ctrlKey || event.button !== 0 || event.shiftKey || event.altKey || event.metaKey) return false;
+  const target = event.target;
+  return !(target instanceof Element && (target.id === PANEL_ID || isWrittenIn(target)));
+}
 
 /**
  * Whether the reader types in this element.

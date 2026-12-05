@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Places to click | Example Stories</title>
+  <style>
+    body { font: 18px/1.6 Georgia, serif; max-width: 620px; margin: 40px; }
+    nav a { padding: 0 14px; }
+    .dropcap { float: left; margin-right: 6px; font-size: 54px; line-height: 48px; }
+    td, th { padding: 4px 10px; border: 1px solid #999; }
+    #glyph { margin-right: 6px; font-family: monospace; }
+  </style>
+</head>
+<body>
+  <a id="skip" href="#heading" style="position: absolute; left: -9999px">Skip to content</a>
+
+  <nav id="menu"><a href="#home">Home</a><a href="#stories">Stories</a><a href="#contact">Contact</a></nav>
+
+  <p hidden>Not shown to the reader.</p>
+
+  <h2 id="heading">Bank holiday getaway</h2>
+
+  <p id="story"><span class="dropcap">O</span>nce the roads had cleared, the journey felt almost <b>un</b>believable. Everyone agreed.</p>
+
+  <figure>
+    <figcaption id="caption">Queues at the ferry terminal</figcaption>
+  </figure>
+
+  <ul>
+    <li id="item">Pack light</li>
+    <li>Leave early</li>
+  </ul>
+
+  <table>
+    <tr><th id="board">Departure board</th><td id="cell">Running late</td></tr>
+  </table>
+
+  <p id="digits">It was a B2B deal from the 1990s, signed on 12/03/2019 for 40% &amp; more → see https://www.example.com/deals or write to sales@example.com, or visit example.org today.</p>
+
+  <p id="links">Read <a id="link" href="dark.html">the full report</a> or look at <a id="picture-link" href="dark.html"><img alt="" width="40" height="40" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' fill='%23888'/%3E%3C/svg%3E"></a>.</p>
+
+  <p id="split">A <i>dis</i><b>agree</b>ment followed.</p>
+
+  <p><button id="press" type="button"><span id="glyph">close</span>Send feedback</button> pressed <span id="pressed">0</span> times</p>
+
+  <p><textarea id="area" rows="2" cols="40">Some words typed here</textarea> <input id="field" value="Typed words"></p>
+
+  <div id="editable" contenteditable="true">Words the reader edits</div>
+
+  <p id="note">The roads had cleared<sup>1</sup> by noon.</p>
+
+  <ul>
+    <li id="badge"><span style="float: right">New</span>Inbox</li>
+  </ul>
+
+  <p id="marked"><mark style="padding: 0 3px">walk</mark>ing home</p>
+
+  <p id="aside">Press <button id="save" type="button">Save</button> to keep your changes.</p>
+
+  <p id="form"><label id="first">First name <input size="8"></label><label id="second">Surname <input size="8"></label></p>
+
+  <p id="unseen">The price <span hidden>(was 40)</span> fell <span style="visibility: hidden">again</span> today.</p>
+
+  <p id="addresses">Try shop.example.ca/sale or shop.example.com.au — example.com's page.</p>
+
+  <div id="rest" style="height: 1200px"></div>
+
+  <script>
+    const pressed = document.getElementById('pressed');
+    document.getElementById('press').addEventListener('click', () => {
+      pressed.textContent = String(Number(pressed.textContent) + 1);
+    });
+  </script>
+</body>
+</html>

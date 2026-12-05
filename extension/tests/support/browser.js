@@ -96,7 +96,16 @@ export async function middleOf(page, selector, word) {
  * @param {string} word
  */
 export async function ctrlClick(page, selector, word) {
-  const { x, y } = await middleOf(page, selector, word);
+  await ctrlClickAt(page, await middleOf(page, selector, word));
+}
+
+/**
+ * Holds Ctrl and clicks a point of the page.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {{ x: number, y: number }} point
+ */
+export async function ctrlClickAt(page, { x, y }) {
   await page.keyboard.down('Control');
   await page.mouse.click(x, y);
   await page.keyboard.up('Control');
