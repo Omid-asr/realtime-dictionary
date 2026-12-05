@@ -180,6 +180,13 @@ Every Lookup that gets an Explanation is saved in the Notebook automatically, un
 128. As the owner, I want to be told plainly that the sentences I look up are sent to the company whose model I chose, so that I decide knowingly.
 129. As the owner, I want to remove a model or a company's key, so that I can stop using it.
 
+**Translation** (added 2026-12-05 at the user's request; ticket [19](issues/19-translate-selected-text.md))
+
+130. As a reader, I want to select any stretch of text on a page, hold Ctrl and click on it, so that the panel shows its Persian Translation.
+131. As a reader, I want Ctrl+click on a word outside my selection to stay a Lookup, so that selecting text never gets in the way of looking a word up.
+132. As a reader, I want a Translation to stream into the same panel and close the same ways, so that there is one panel behaviour to learn.
+133. As the owner, I want Translations left out of the Notebook but counted in the month's cost and limits, so that the Notebook stays a list of Expressions to learn and the budget stays one budget.
+
 ## Implementation Decisions
 
 ### The two programs
@@ -196,6 +203,7 @@ Every Lookup that gets an Explanation is saved in the Notebook automatically, un
 All Notebook and settings operations are plain request and reply. The three Meaning Engine operations stream.
 
 - **Explain.** In: the pointed word and where it sits in the sentence; the whole sentence; for a long sentence, the shown part; a little text before and after; the page's title, address and website; the browser (Chrome or Edge); what started it (Ctrl+click, double-click, Dictionary Mode). Out, as a stream of events: a start event (saying whether this is a repeat), then each labelled line of the Explanation as it arrives (long lines such as the meaning and the sentence in Persian arrive in pieces; short lines such as HIGHLIGHT arrive whole, after the guards below), then an end event with the Lookup's id and whether it was saved; or a single notice event (not English, nothing to explain, paused, site off, $20 stop, workspace limit, no internet, key missing or rejected, failed).
+- **Translate.** In: the selected text; the page's title, address and website; the browser. Out, as a stream: a start event, the Translation in pieces, then an end event or a notice. Nothing is saved; the cost is recorded. A selection above about 1,500 words is refused with a notice and no model call.
 - **More.** In: the Lookup's id. Out: the Example and any Details, streamed the same way. A saved More is replayed free.
 - **Another meaning.** In: the Lookup's id. Out: a new Explanation, streamed; the answer it replaces is marked rejected. Always a new model call.
 - **Timing report.** In: the Lookup's id, and the times from the click to the first words and to the whole first view, measured by the extension (only it sees both ends).
@@ -213,6 +221,7 @@ All Notebook and settings operations are plain request and reply. The three Mean
 - **Output:** plain labelled lines, saved as received. The app shows KIND labels in the reader's language from a fixed table (phrasal verb, idiom, proverb, fixed phrase, compound word, slang, sarcasm, understatement, word, literal, name, abbreviation; informal, formal, British, American; language names).
 - **Guards for rare format slips** ([Re-test the minimal Explanation](../v1/issues/17-retest-minimal-explanation.md)): strip `[[ ]]` from HIGHLIGHT; drop a Persian equivalent that contains Latin letters; ignore unlabelled lines; if the model repeats itself, keep the last complete answer. The guards run in the tray app, so what is shown and what is saved are the same.
 - **Each answer records** the prompt (contract) version, the model that served it and the effort.
+- **Translation** uses the model the reader chose for Lookups, with its own short instructions (natural Persian, the whole text, nothing but the Translation). It was not part of the Meaning quality test and, by the user's decision, gets no quality test of its own.
 - **No dictionary data** in part 1.
 
 ### Models from other companies
@@ -268,6 +277,7 @@ Asked for by the user on 2026-12-05, after the spec's first draft. Built last (t
 - **Long sentences:** above about 40 words the shown part is cut at clause punctuation on both sides of the pointed word; if HIGHLIGHT names words outside it, the shown part widens to include them. If no sentence end is found within about 300 words, about 150 words on each side are sent.
 - **Not English:** before calling, the extension may ask the browser's built-in language detector about the paragraph and show "This text isn't English" without a call when it is sure. Otherwise the model decides.
 - **No Lookup** in text fields and editable areas, on sites turned off, or while paused.
+- **Selected text:** Ctrl+click on the reader's selection asks for its Translation; a one-word selection is a Lookup. Ctrl+click anywhere else is a Lookup and leaves the selection alone.
 - **Ctrl+click** on a word stops the browser's own action (opening a link, pressing a button). **Double-click** (when on) leaves the browser's word selection alone. **Dictionary Mode** (when on) starts a Lookup after the pointer rests about 0.7 s on a word, not again on the same word, and never while the pointer is over the panel. **Ctrl twice** flips Dictionary Mode and shows a short notice on the page; it ignores Ctrl used with another key, with the mouse wheel, or while typing in a text box.
 - **The panel** is drawn inside the page in its own isolated container, so the page's styles can't change it and it can't change the page. It carries the Vazirmatn font inside the extension (SIL Open Font License). It never takes focus. Placement: the right edge when that misses the clicked paragraph's column; otherwise the left edge; otherwise a card just above or below the sentence. Once the reader drags it, later panels open where it was left, until "Put the panel back".
 - **The highlight** is drawn over the page's text without changing the page's structure (the browser's custom highlight feature), over every HIGHLIGHT word, so a split Expression lights up in parts. It stays while the page scrolls and goes when the panel closes.
@@ -325,7 +335,7 @@ A good test here checks what the reader would see or what ends up saved, through
 
 ## Out of Scope
 
-- Lookups in the Windows readers (Acrobat, Foxit, the Kindle app, Thorium): Milestone 2. This includes OCR, the low-level mouse hook, and the panel and highlight as windows over another program.
+- Lookups in the Windows readers (Acrobat, Foxit, the Kindle app, Thorium): Milestone 2. This includes OCR, the low-level mouse hook, and the panel and highlight as windows over another program. Decided on 2026-12-05 for that milestone: Word and the other Office programs join the list, and Translation works there too (see ticket [19](issues/19-translate-selected-text.md), Comments).
 - The phone, syncing the Notebook, a hosted backend, user accounts, payments, app stores: later milestones. Part 1 only keeps those doors open.
 - Browsers other than Chrome and Edge.
 - PDFs opened in the browser's built-in viewer, the browser's own pages (settings, the extension store), and text drawn as a picture (scanned pages, some online editors): the extension can't read their text. PDFs are handled in Milestone 2.

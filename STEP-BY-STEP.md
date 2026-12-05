@@ -370,6 +370,10 @@ Accept the improvements you agree with. Then type `Commit everything.` and `/cle
 ```
 Answer the rounds until Claude confirms shared understanding.
 
+Already decided on 2026-12-05 (details in `.scratch/m1-web/issues/19-translate-selected-text.md`, Comments), so the session should start from these:
+- **Word and the other Office programs** (PowerPoint, Excel, Outlook) are supported too. They were not in the Windows capture test and need the same hands-on test.
+- **Translation of a marked text** works in every supported program, the Kindle app included: hold Ctrl and drag a box around the text.
+
 ### E2: Spec + tickets (same session)
 
 ```

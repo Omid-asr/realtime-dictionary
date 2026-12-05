@@ -12,7 +12,7 @@
 - [ ] A word in a heading, a caption, a list item or a table cell is looked up, with that block's text standing in for the sentence.
 - [ ] A little text before and after the sentence goes along as context.
 - [ ] Nothing happens in text fields and editable areas.
-- [ ] Text the reader had selected is ignored and left selected; the word under the pointer is looked up.
+- [ ] Text the reader had selected is left selected. Ctrl+click on a word outside the selection looks that word up. (Ctrl+click on the selection itself is [19 Translate selected text](19-translate-selected-text.md); until that is built, it looks up the word under the pointer.)
 
 ## Comments
 
