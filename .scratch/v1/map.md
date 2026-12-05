@@ -56,9 +56,11 @@ A clear way to the **part 1 spec** (web pages in Chrome and Edge, plus the Meani
 - [Part 1 setup: the tray app as the backend](issues/19-part-1-setup-decisions.md): **the tray app is the part 1 backend**, with the API key encrypted on the PC (personal use only, flagged; [ADR 0003](../../docs/adr/0003-tray-app-is-the-part-1-backend.md)); a separate Anthropic workspace with a $20 monthly limit and an email at $10 as a safety net; if the tray app isn't running, one line in the panel, and the extension doesn't start it; installing .NET moves to `STEP-BY-STEP.md` step D3.
 - [Main window and settings](issues/20-main-window-and-settings.md): a **click** on the tray icon opens a small window by the clock (Notebook button, the month's cost, three switches); a **right-click** opens a menu (main window, Dictionary Mode, double-click, pause, exit); the **main window** opens from that menu or by starting the app, can be dragged, and closes only with its ✕. The Notebook is a section inside it. One language setting also sets the app's own language. $10: a Windows notification once plus a box in the windows, nothing in the panel; $20: a notification too. A site is turned off from the panel and back on from the main window.
 
+- [Lookups on text that isn't an English word](issues/21-not-an-english-word.md): **only a real Explanation is saved.** Empty space, numbers, addresses, symbols and other scripts: nothing happens, free. A foreign word inside an English sentence is explained and saved like any Expression. A text that isn't English: one line in the panel, not saved. A plain name: a short panel (pronunciation, what it names, Persian spelling), **not saved**. A selection is ignored. Headings, captions and buttons work like sentences; boxes the reader types in don't. A very long sentence: the model reads it all, the panel shows and translates only about 40 words around the Expression.
+
 ## Not yet specified
 
-- Nothing at the moment. The last patch became [Lookups on text that isn't an English word](issues/21-not-an-english-word.md), the one ticket still open.
+- Nothing. Every ticket is closed and no fog is left: **the way to the part 1 spec is clear.** The next step is `/to-spec` (step D1 of `STEP-BY-STEP.md`).
 
 ## Out of scope
 

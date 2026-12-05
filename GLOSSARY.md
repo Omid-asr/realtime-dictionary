@@ -5,7 +5,7 @@ A personal in-context dictionary: while reading in someone else's app, the reade
 ## Language
 
 **Lookup**:
-One act of pointing at a word while reading, started on purpose, and getting the meaning of its Expression in that sentence. Every Lookup is saved automatically. Looking up the same Expression in the same sentence again is a repeat of that Lookup, not a new one.
+One act of pointing at a word while reading, started on purpose, and getting the meaning of its Expression in that sentence. Every Lookup that gets an Explanation is saved automatically; a Lookup on a plain name gets only a short note saying what it names, and is not saved. Looking up the same Expression in the same sentence again is a repeat of that Lookup, not a new one.
 _Avoid_: search, query, translation
 
 **Dictionary Mode**:
@@ -13,7 +13,7 @@ A switch the reader turns on when they want Lookups without clicking. While it i
 _Avoid_: hover mode, scan mode, auto mode
 
 **Expression**:
-The unit that gets explained: a single word, a phrasal verb, an idiom, a collocation or another fixed phrase. It can be larger than the word pointed at ("turned it down" when the reader pointed at "down"), or split by other words.
+The unit that gets explained: a single word, a phrasal verb, an idiom, a collocation or another fixed phrase. It can be larger than the word pointed at ("turned it down" when the reader pointed at "down"), or split by other words. A foreign word or phrase inside an English sentence ("déjà vu") is an Expression too. A plain name (a person, a place, a company) is not, unless it is used with a meaning of its own ("a Trojan horse").
 _Avoid_: term, phrase (for the unit itself)
 
 **Sense**:

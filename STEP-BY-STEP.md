@@ -24,8 +24,8 @@ Change `[ ]` to `[x]` as you finish each step.
 
 **Part C: Planning with wayfinder** (many short sessions)
 - [x] C1 Chart the map
-- [ ] C2 Resolve tickets one by one (repeat)
-- [ ] C3 Map finished
+- [x] C2 Resolve tickets one by one (repeat)
+- [x] C3 Map finished
 
 **Part D: Milestone 1, browser extension + Meaning Engine + Notebook**
 - [ ] D1 Write the spec

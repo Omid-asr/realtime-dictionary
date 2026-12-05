@@ -83,3 +83,5 @@ Recorded as [ADR 0001](../../../docs/adr/0001-minimal-explanation.md). Glossary:
 ## Comments
 
 **2026-12-05, from [Main window and settings](20-main-window-and-settings.md):** the one language setting now also sets the language of the app's own windows, the tray menu and the notifications, not only the Explanation and the panel's labels.
+
+**2026-12-05, from [Lookups on text that isn't an English word](21-not-an-english-word.md):** the Explain answer gains two KIND labels, `name` and `abbreviation`, and a language tag for foreign words (`word, French`). A `name` answer is short: no `IN THIS SENTENCE`, no More link, and it isn't saved. One new line, `NO EXPLANATION: <why>`, replaces the Explain lines when the sentence isn't English or the text is no language at all. For a sentence above about 40 words the model reads all of it but writes `IN THIS SENTENCE` only for the marked part the panel shows.
