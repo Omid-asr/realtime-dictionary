@@ -14,3 +14,12 @@ Map: [Realtime Dictionary v1](../map.md)
 3. **When the tray app isn't running** (or hasn't started yet after sign-in): is a one-line message in the panel enough, or should the extension be able to start it (this needs native messaging's registry entries)?
 
 The answers decide whether `STEP-BY-STEP.md` moves the .NET install (E1) before the first backend step (D3).
+
+## Comments
+
+**2026-12-05, from [Windows capture test](08-windows-capture-test.md):** the two cheap checks.
+
+- **Listening on `127.0.0.1` raises no Windows Firewall prompt.** A brand-new program that had no firewall rules was tested; it raised no prompt and no rule was added.
+- **A single `.exe` starting at sign-in was not tried by hand.** It's the standard per-user Run key or Startup folder (no admin needed), to be checked once part 1 has a real `.exe`.
+
+The test's throwaway tray app also showed that low-level mouse and keyboard hooks, a panel that never takes focus and a status server can live in one tray program.

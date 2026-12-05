@@ -40,3 +40,13 @@ Tested with the throwaway page [prototypes/popup-design.prototype.html](../proto
 - **Phone (part 3):** a panel at the right edge doesn't fit a phone screen. Its phone form is in the map's fog.
 
 The prototype stays in `.scratch/v1/prototypes/` on `master`, like the research files, not on a throwaway branch.
+
+## Comments
+
+**2026-12-05, from [Windows capture test](08-windows-capture-test.md):** in a wide Kindle window the right-edge panel **did** cover the paragraph being read. The placement that worked on Windows:
+
+1. The right edge, if it misses the clicked paragraph's column.
+2. Otherwise the left edge.
+3. Otherwise (the reader is maximized, with text across the screen) a card just above or below the sentence.
+
+The user also asked that **the panel can be dragged anywhere**, with later panels opening where it was left. This was tried and confirmed. The request was general, not Windows-only, so the part 1 spec should carry it for web pages too.
