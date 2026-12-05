@@ -59,3 +59,7 @@ Settled with the user in a grilling session (2026-12-04). The user's two rules: 
 - **Part 1 spec:** stream the answer to meet the speed targets; set the spend limit on the Anthropic account.
 
 Glossary: added **Flag** and **Test Set**. No ADR: every choice here is easy to change later.
+
+## Comments
+
+**2026-12-05, changed by [Re-test the minimal Explanation](17-retest-minimal-explanation.md):** Opus flags about 21 of 54 answers "worse" even for an unchanged prompt, so "usually a few" did not hold. In later checks the user sees only answers with a different meaning, and Claude compares the "worse" count with a fresh run of the approved prompt. Normal use now costs about $5.40 a month, not ~$3; the $10 notice and $20 stop stay.

@@ -7,3 +7,4 @@ The answer the user rated 42/54 native in Persian also carried a DIFFERENCE line
 - A reader who doesn't click never sees a literal-trap warning or a second reading. The kind "literal" and the meaning line must carry that on their own.
 - The 42/54 baseline was for the fuller answer, so this shape has to be re-tested on the 54 sentences before it becomes the baseline.
 - Saved Lookups follow this shape. Each saved Explanation records the contract version that produced it.
+- **Re-tested on 2026-12-05** ([Re-test the minimal Explanation](../../.scratch/v1/issues/17-retest-minimal-explanation.md)): the Persian quality holds and this shape is now the baseline. The cost is about $5.40 a month, not $3: each first view is cheaper, but the longer prompt it needs costs more to keep cached.
