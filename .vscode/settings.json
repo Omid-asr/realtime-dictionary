@@ -1,0 +1,7 @@
+{
+    "python.terminal.useEnvFile": true,
+    "terminal.integrated.env.windows": {
+        "PATH": "${env:LOCALAPPDATA}\\Microsoft\\dotnet;${env:PATH}",
+        "DOTNET_ROOT": "${env:LOCALAPPDATA}\\Microsoft\\dotnet"
+    }
+}

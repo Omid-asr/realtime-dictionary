@@ -30,7 +30,7 @@ Change `[ ]` to `[x]` as you finish each step.
 **Part D: Milestone 1, browser extension + Meaning Engine + Notebook**
 - [x] D1 Write the spec
 - [x] D2 Split into tickets
-- [ ] D3 Install .NET and make the app's own workspace
+- [x] D3 Install .NET and make the app's own workspace
 - [ ] D4 Build tickets one by one (repeat)
 - [ ] D5 Build the quality test (eval)
 - [ ] D6 Tune quality, speed and cost
@@ -279,17 +279,15 @@ Ask for changes if needed, then say `Approved, publish them`.
 
 The tray app (the icon near the clock) is the part 1 backend: it holds the Meaning Engine, the API key and the Notebook (decided in `.scratch/v1/issues/19-part-1-setup-decisions.md`). It is written in .NET, so .NET is installed before the first build.
 
-**1. Install the .NET SDK.** Where: VS Code terminal.
-```
-winget install Microsoft.DotNet.SDK.10
-```
-Close and reopen VS Code, then check `dotnet --list-sdks` shows a 10.x version.
+**1. Install the .NET SDK.** Done on 2026-12-05: SDK 10.0.404.
 
-**2. Make the app's own Anthropic workspace. Type:**
-```
-/wizard Set up a dedicated Anthropic workspace for the Realtime Dictionary app, with a $20 monthly spend limit, an email notification at $10, and a new API key made inside that workspace.
-```
-Never paste the key into the chat: the wizard tells you where it goes.
+This PC has no administrator rights, so `winget install Microsoft.DotNet.SDK.10` is refused. The SDK was installed for this user only, with Microsoft's `dotnet-install.ps1` script, into `%LOCALAPPDATA%\Microsoft\dotnet`. `.vscode/settings.json` makes VS Code terminals in this folder use it. Open a new terminal and check `dotnet --list-sdks` shows a 10.x version.
+
+**2. Make the app's own Anthropic workspace.** Done on 2026-12-05 with a one-time `/wizard` script.
+
+- The workspace is called **Realtime Dictionary**, in the Claude Console (`platform.claude.com`). Its $20 monthly limit and $10 email are on the Console's **Spend limits** page, under **Workspace limits**.
+- Its key is called `realtime-dictionary-app`. It is saved on this PC in `.env` as `APP_ANTHROPIC_API_KEY` (git ignores that file). A free test call confirmed that the key works and sits in a different workspace from the older `ANTHROPIC_API_KEY`, which the prototypes use.
+- When the tray app first asks for the key (ticket 01), ask Claude to copy `APP_ANTHROPIC_API_KEY` to the clipboard, then paste it into the app. Never paste the key into the chat.
 
 **Done when:** `dotnet --list-sdks` shows 10.x, and the workspace has its $20 limit, its $10 email and its own key. Type `/clear`.
 
