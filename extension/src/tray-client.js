@@ -1,6 +1,8 @@
 // @ts-check
 // Talks to the tray app on this PC: finds its port, sends Explain, More and Another
-// meaning, reads the reply as it arrives, and reports how long the reader waited. Only the background script uses this; a page never calls the tray app.
+// meaning, reads the reply as it arrives, reports how long the reader waited, and reads
+// and changes the settings that change how a Lookup starts. Only the background script
+// uses this; a page never calls the tray app.
 
 /** The ports the tray app may listen on. It takes the first free one. */
 export const TRAY_PORTS = [47613, 47631, 47659, 48213, 48227];
@@ -90,6 +92,43 @@ async function ask(path, request, onEvent, signal) {
     if (!finished) onEvent({ type: 'notice', kind: 'failed' });
   } catch {
     if (!signal.aborted && !finished) onEvent({ type: 'notice', kind: 'failed' });
+  }
+}
+
+/**
+ * The tray app's settings that change how a Lookup starts, or null when the app can't be
+ * reached or answers with something else.
+ *
+ * @returns {Promise<{ paused: boolean, doubleClick: boolean, dictionaryMode: boolean } | null>}
+ */
+export function readSettings() {
+  return askForSettings('/settings', {});
+}
+
+/**
+ * Tells the tray app of a change made on the page, and gives back its settings after; null
+ * when the app can't be reached.
+ *
+ * @param {{ dictionaryMode: boolean }} change
+ */
+export function changeSettings(change) {
+  return askForSettings('/settings/change', change);
+}
+
+/**
+ * @param {string} path
+ * @param {object} request
+ * @returns {Promise<{ paused: boolean, doubleClick: boolean, dictionaryMode: boolean } | null>}
+ */
+async function askForSettings(path, request) {
+  try {
+    const reply = await send(path, request, AbortSignal.timeout(REPORT_TIMEOUT_MS));
+    if (!reply?.ok) return null;
+    const { paused, doubleClick, dictionaryMode } = await reply.json();
+    if (typeof paused !== 'boolean' || typeof doubleClick !== 'boolean' || typeof dictionaryMode !== 'boolean') return null;
+    return { paused, doubleClick, dictionaryMode };
+  } catch {
+    return null;
   }
 }
 

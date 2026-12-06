@@ -58,6 +58,9 @@ internal sealed class MainWindow : Form
         Activate();
     }
 
+    /// <summary>A switch was changed elsewhere (the tray menu, the small window, a page): the page shows it again.</summary>
+    public void SettingsChanged() => _web?.PostWebMessageAsJson("""{"changed":true}""");
+
     private async Task OpenPageAsync()
     {
         _web = await AppPage.StartAsync(this, _view, _server, _dataFolder);

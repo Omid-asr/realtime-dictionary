@@ -12,7 +12,7 @@
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],
-      "js": ["content/find-word.js", "content/page-look.js", "content/page-highlight.js", "content/panel.js", "content/panel-position.js", "content/main.js"],
+      "js": ["content/find-word.js", "content/page-look.js", "content/page-highlight.js", "content/panel.js", "content/panel-position.js", "content/settings.js", "content/page-notice.js", "content/main.js"],
       "run_at": "document_idle",
       "all_frames": false
     }

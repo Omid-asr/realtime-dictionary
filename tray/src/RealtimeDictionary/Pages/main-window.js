@@ -5,7 +5,11 @@
 
 const SECTIONS = ["overview", "notebook", "lookup", "panel", "sites", "app", "key"];
 
-/** @type {{ key: { entered: boolean, endsWith: string | null, rejected: boolean }, startWithWindows: { on: boolean, available: boolean } } | null} */
+/**
+ * @type {{ key: { entered: boolean, endsWith: string | null, rejected: boolean },
+ *   startWithWindows: { on: boolean, available: boolean },
+ *   paused: boolean, doubleClick: boolean, dictionaryMode: boolean } | null}
+ */
 let settings = null;
 /** @type {Overview | null} */
 let overview = null;
@@ -40,6 +44,10 @@ function askedSection() {
 function renderOverview() {
   if (!overview) return;
   showStatus(byId("status"), overview);
+  // A missing or refused key has its own box above every section.
+  const pausedBox = byId("paused-box");
+  if (overview.notice === "paused") showNotice(pausedBox, overview);
+  else pausedBox.hidden = true;
   byId("lookups").textContent = fa(overview.lookups);
   byId("rejected").textContent = fa(overview.rejected);
   byId("flagged").textContent = fa(overview.flagged);
@@ -67,6 +75,8 @@ function render() {
     byId("key-problem-title").textContent = problem.title;
     byId("key-problem-text").textContent = problem.text;
   }
+
+  showSwitches(settings);
 
   const startup = byId("startup");
   const { on, available } = settings.startWithWindows;
@@ -117,6 +127,7 @@ document.addEventListener("click", async event => {
   const go = /** @type {HTMLElement | null} */ (target.closest("[data-go]"));
   if (go?.dataset.go) return show(go.dataset.go);
 
+  const toggle = /** @type {HTMLElement | null} */ (target.closest("[data-switch]"));
   if (target.closest("#startup") && settings?.startWithWindows.available) {
     try {
       settings = await ask("api/settings", { startWithWindows: !settings.startWithWindows.on });
@@ -124,6 +135,14 @@ document.addEventListener("click", async event => {
     } catch {
       flash("تنظیم ذخیره نشد. دوباره امتحان کنید.");
     }
+  } else if (toggle) {
+    try {
+      await flipSwitch(toggle);
+    } catch {
+      flash("تنظیم ذخیره نشد. دوباره امتحان کنید.");
+    }
+    // Pause also changes the status.
+    load();
   } else if (target.closest("#key-cancel")) {
     /** @type {HTMLInputElement} */ (byId("key-input")).value = "";
     byId("key-error").hidden = true;
@@ -167,6 +186,9 @@ window.addEventListener("focus", () => {
   load();
   if (section === "notebook") notebookSection.shown();
 });
+
+// A switch was changed elsewhere: in the tray menu, the small window, or on a page (Ctrl twice).
+/** @type {any} */ (window).chrome?.webview?.addEventListener("message", load);
 
 // The small window by the clock opens this window on a section.
 window.addEventListener("hashchange", () => {

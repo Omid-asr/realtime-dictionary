@@ -10,8 +10,8 @@ namespace RealtimeDictionary;
 /// <summary>What the main window sends to enter or replace the API key.</summary>
 public sealed record KeyEntry(string? Key);
 
-/// <summary>What the main window sends to change settings; a setting left out stays as it is.</summary>
-public sealed record SettingsChange(bool? StartWithWindows);
+/// <summary>What the app's windows send to change settings; a setting left out stays as it is.</summary>
+public sealed record SettingsChange(bool? StartWithWindows, bool? Paused, bool? DoubleClick, bool? DictionaryMode);
 
 /// <summary>What the small window sends to open the main window; a null section is where it was.</summary>
 public sealed record MainWindowRequest(string? Section);
@@ -40,7 +40,7 @@ public sealed record MoveRequest(IReadOnlyList<Guid>? LookupIds, Guid? SourceId,
 /// <param name="onOpenMainWindow">Called when the small window asks for the main window, on a section or null.</param>
 /// <param name="chooseFileToSave">Asks the reader where to save a file; null for cancelled.</param>
 internal sealed class WindowApi(
-    ApiKeyStore keys, StartWithWindows startWithWindows, Notebook notebook, TimeProvider clock,
+    ApiKeyStore keys, StartWithWindows startWithWindows, LookupSwitches switches, Notebook notebook, TimeProvider clock,
     Action? onExitAsked, Action<string?>? onOpenMainWindow, Func<FileToSave, Task<string?>>? chooseFileToSave)
 {
     /// <summary>The pages' files, by the address under /app/ they are served at.</summary>
@@ -110,9 +110,11 @@ internal sealed class WindowApi(
         app.MapPost("/app/api/settings", async (HttpContext context) =>
         {
             if (await TrayServer.ReadAsync<SettingsChange>(context) is not { } change) return Results.BadRequest();
-            // Windows' list may be locked by a policy or another program: then the choice stays as it was.
+            // Windows' list may be locked by a policy or another program: then the choice stays
+            // as it was, and so does everything else asked for with it.
             if (change.StartWithWindows is { } on && !startWithWindows.Set(on))
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            switches.Set(change.Paused, change.DoubleClick, change.DictionaryMode);
             return Results.Json(Settings(), json);
         });
 
@@ -349,15 +351,23 @@ internal sealed class WindowApi(
     private static IEnumerable<int[]> Pairs(IEnumerable<(int Start, int Length)> spans) =>
         spans.Select(span => new[] { span.Start, span.Length });
 
-    private object Settings() => new
+    private object Settings()
     {
-        key = keys.Status(),
-        startWithWindows = new { on = startWithWindows.On, available = startWithWindows.Available },
-    };
+        var now = switches.Now;
+        return new
+        {
+            key = keys.Status(),
+            startWithWindows = new { on = startWithWindows.On, available = startWithWindows.Available },
+            paused = now.Paused,
+            doubleClick = now.DoubleClick,
+            dictionaryMode = now.DictionaryMode,
+        };
+    }
 
     /// <summary>
     /// This month's figures (a calendar month in UTC, named "yyyy-MM"), and what stops new
-    /// Lookups now, by the name the panel also gets for it, or "none".
+    /// Lookups now, by the name the panel also gets for it, or "none". A key that is missing
+    /// or refused comes before Pause: it is a problem to solve, and Pause is the reader's own choice.
     /// </summary>
     private object Overview()
     {
@@ -373,7 +383,10 @@ internal sealed class WindowApi(
             costNanoUsd = figures.CostNanoUsd,
             badAnswersOneIn = figures.BadAnswersOneIn,
             averageFirstViewMs = figures.AverageFirstViewMs,
-            notice = !key.Entered ? ExplainEvent.KeyMissing : key.Rejected ? ExplainEvent.KeyRejected : "none",
+            notice = !key.Entered ? ExplainEvent.KeyMissing
+                : key.Rejected ? ExplainEvent.KeyRejected
+                : switches.Paused ? ExplainEvent.Paused
+                : "none",
         };
     }
 }

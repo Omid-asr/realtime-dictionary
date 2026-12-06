@@ -48,6 +48,19 @@ public class SavedLookupTests
         Assert.Equal(0L, answer["rejected"]);
     }
 
+    [Theory]
+    [InlineData("double-click")]
+    [InlineData("dictionary-mode")]
+    public async Task A_Lookup_started_by_a_double_click_or_in_Dictionary_Mode_is_saved_with_what_started_it(string trigger)
+    {
+        await using var tray = await TrayUnderTest.StartAsync();
+        tray.Claude.PlayBack(TurnedDownAnswer);
+
+        await tray.ExplainAsync(TurnedDown(trigger: trigger)).ToListAsync();
+
+        Assert.Equal(trigger, Assert.Single(tray.Notebook.Rows("lookup"))["started_by"]);
+    }
+
     [Fact]
     public async Task The_Lookup_belongs_to_a_Reading_Source_named_by_the_page_title_with_its_website()
     {

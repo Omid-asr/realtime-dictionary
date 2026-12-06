@@ -75,6 +75,9 @@ internal sealed class SmallWindow : Form
         _web?.PostWebMessageAsJson("""{"show":true}""");
     }
 
+    /// <summary>A switch was changed elsewhere (the tray menu, the main window, a page): the page shows it again.</summary>
+    public void SettingsChanged() => _web?.PostWebMessageAsJson("""{"changed":true}""");
+
     /// <summary>Closes the window by hiding it, ready for the next click on the icon.</summary>
     public void Dismiss()
     {

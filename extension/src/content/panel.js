@@ -64,6 +64,7 @@ const NOTICE_LINES = /** @type {Record<string, string>} */ ({
   'key-missing': 'کلید Anthropic وارد نشده است. آن را در پنجره‌ی اصلی برنامه‌ی دیکشنری وارد کنید.',
   'key-rejected': 'Anthropic کلید واردشده را قبول نکرد. کلید درست را در پنجره‌ی اصلی برنامه‌ی دیکشنری وارد کنید.',
   failed: 'نشد این را توضیح بدهم. برای امتحان دوباره کلیک کنید.',
+  paused: 'دیکشنری موقتاً خاموش است. آن را در برنامه‌ی دیکشنری دوباره روشن کنید.',
 });
 
 /** Shown beside the pointed word until the first line of the answer arrives. */

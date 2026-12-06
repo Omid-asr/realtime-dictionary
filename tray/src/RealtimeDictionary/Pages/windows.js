@@ -20,15 +20,32 @@ const fa = value => String(value).replace(/\d/g, d => "۰۱۲۳۴۵۶۷۸۹"[Num
 /** Dollars, with two decimals, in Persian digits. */
 const dollars = costNanoUsd => fa((costNanoUsd / 1e9).toFixed(2));
 
-/** What stops new Lookups, by the name the app gives it. */
+/**
+ * What stops new Lookups, by the name the app gives it: the box's words, its colour (red
+ * for a problem, grey for the reader's own Pause), whether it offers to enter the key, and
+ * the status pill's word.
+ */
 const NOTICES = {
   "key-missing": {
     title: "کلید حساب Anthropic وارد نشده است",
     text: "تا کلید را وارد نکنید، معنی کلمه‌های تازه نمی‌آید.",
+    look: "stop",
+    key: true,
+    pill: "متوقف",
   },
   "key-rejected": {
     title: "Anthropic کلید واردشده را قبول نکرد",
     text: "کلید ممکن است باطل یا اشتباه باشد. کلید درست را از کنسول Anthropic بردارید و دوباره وارد کنید.",
+    look: "stop",
+    key: true,
+    pill: "متوقف",
+  },
+  paused: {
+    title: "دیکشنری موقتاً خاموش است",
+    text: "تا دوباره روشنش نکنید، هیچ جست‌وجویی انجام نمی‌شود.",
+    look: "off",
+    key: false,
+    pill: "موقتاً خاموش",
   },
 };
 
@@ -37,11 +54,43 @@ const NOTICES = {
  *   badAnswersOneIn: number | null, averageFirstViewMs: number | null, notice: string }} Overview
  */
 
-/** The pill that says whether the app is ready. */
+/** The pill that says whether the app is ready, stopped, or paused. */
 function showStatus(/** @type {HTMLElement} */ pill, /** @type {Overview} */ overview) {
-  const ready = overview.notice === "none";
-  pill.textContent = ready ? "آماده" : "متوقف";
-  pill.className = `pill ${ready ? "ok" : "stop"}`;
+  const notice = NOTICES[overview.notice];
+  pill.textContent = notice ? notice.pill : overview.notice === "none" ? "آماده" : "متوقف";
+  pill.className = `pill ${notice ? notice.look : overview.notice === "none" ? "ok" : "stop"}`;
+}
+
+/** Shows a box for what stops new Lookups, or hides it when nothing does. */
+function showNotice(/** @type {HTMLElement} */ box, /** @type {Overview} */ overview) {
+  const notice = NOTICES[overview.notice];
+  box.hidden = !notice;
+  if (!notice) return;
+  box.className = `box ${notice.look}`;
+  /** @type {HTMLElement} */ (box.querySelector(".notice-title")).textContent = notice.title;
+  /** @type {HTMLElement} */ (box.querySelector(".notice-text")).textContent = notice.text;
+  const enterKey = box.querySelector(".notice-key");
+  if (enterKey) /** @type {HTMLElement} */ (enterKey).hidden = !notice.key;
+}
+
+/**
+ * Puts the state of each switch of how a Lookup starts (paused, dictionaryMode,
+ * doubleClick) on the button that shows it: the one whose data-switch names it.
+ */
+function showSwitches(/** @type {Record<string, unknown>} */ settings) {
+  for (const button of document.querySelectorAll("[data-switch]")) {
+    const on = settings[/** @type {HTMLElement} */ (button).dataset.switch ?? ""] === true;
+    button.classList.toggle("on", on);
+    button.setAttribute("aria-checked", String(on));
+  }
+}
+
+/**
+ * Turns a switch's button over in the app; throws when the change wasn't made. The button
+ * itself shows the change once the window is read again (Pause changes the status too).
+ */
+function flipSwitch(/** @type {HTMLElement} */ button) {
+  return ask("api/settings", { [button.dataset.switch ?? ""]: button.getAttribute("aria-checked") !== "true" });
 }
 
 /** The month's cost, in dollars, at which the app reminds the reader, and at which Lookups stop. */

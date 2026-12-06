@@ -7,13 +7,14 @@ public static class Sentences
 {
     public const string TurnedDownSentence = "They offered him the job, but he turned it down.";
 
-    /// <summary>A Ctrl+click on a word of "They offered him the job, but he turned it down."</summary>
+    /// <summary>A Ctrl+click (or the trigger given) on a word of "They offered him the job, but he turned it down."</summary>
     public static object TurnedDown(
         string word = "down",
         string sentence = TurnedDownSentence,
         string pageTitle = "A job offer",
         string pageUrl = "https://example.com/stories/job-offer",
-        int? wordStart = null) => new
+        int? wordStart = null,
+        string trigger = "ctrl-click") => new
     {
         word,
         wordStart = wordStart ?? sentence.IndexOf(word, StringComparison.Ordinal),
@@ -24,7 +25,7 @@ public static class Sentences
         pageUrl,
         site = new Uri(pageUrl).Host,
         browser = "Chrome",
-        trigger = "ctrl-click",
+        trigger,
     };
 
     /// <summary>The recorded answer for "turned it down", as Claude wrote it.</summary>

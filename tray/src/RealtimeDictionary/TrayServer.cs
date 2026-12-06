@@ -104,17 +104,21 @@ public sealed class TrayServer : IAsyncDisposable
     private readonly LookupRunner _lookups;
 
     private TrayServer(WebApplication app, HttpClient claudeHttp, Notebook notebook, LookupRunner lookups,
-        int port, string windowSecret)
+        LookupSwitches switches, int port, string windowSecret)
     {
         _app = app;
         _claudeHttp = claudeHttp;
         _notebook = notebook;
         _lookups = lookups;
+        Switches = switches;
         Port = port;
         WindowSecret = windowSecret;
     }
 
     public int Port { get; }
+
+    /// <summary>Pause, double-click and Dictionary Mode: what the tray menu and the windows show and change.</summary>
+    public LookupSwitches Switches { get; }
 
     /// <summary>Where the main window was and how big, as the window wrote it; null before it was ever closed.</summary>
     public string? MainWindowPlacement => _notebook.Setting(MainWindowPlacementSetting);
@@ -134,16 +138,17 @@ public sealed class TrayServer : IAsyncDisposable
             lookups = new LookupRunner(new Engine(keys, claudeHttp, options.Clock), notebook);
             var startWithWindows = new StartWithWindows(notebook, options.StartWithWindowsKey, options.StartCommand);
             startWithWindows.Apply();
-            var windowApi = new WindowApi(keys, startWithWindows, notebook, options.Clock, options.OnExitAsked, options.OnOpenMainWindow,
-                options.ChooseFileToSave);
+            var switches = new LookupSwitches(notebook);
+            var windowApi = new WindowApi(keys, startWithWindows, switches, notebook, options.Clock, options.OnExitAsked,
+                options.OnOpenMainWindow, options.ChooseFileToSave);
             var windowSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             foreach (var port in options.Ports)
             {
-                var app = Build(port, notebook, lookups, windowApi, windowSecret);
+                var app = Build(port, notebook, lookups, switches, windowApi, windowSecret);
                 try
                 {
                     await app.StartAsync();
-                    return new TrayServer(app, claudeHttp, notebook, lookups, port, windowSecret);
+                    return new TrayServer(app, claudeHttp, notebook, lookups, switches, port, windowSecret);
                 }
                 catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException)
                 {
@@ -163,7 +168,8 @@ public sealed class TrayServer : IAsyncDisposable
         }
     }
 
-    private static WebApplication Build(int port, Notebook notebook, LookupRunner lookups, WindowApi windowApi, string windowSecret)
+    private static WebApplication Build(
+        int port, Notebook notebook, LookupRunner lookups, LookupSwitches switches, WindowApi windowApi, string windowSecret)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -199,6 +205,19 @@ public sealed class TrayServer : IAsyncDisposable
         // A POST, because the browser sends no Origin with a background script's GET.
         app.MapPost("/health", () => Results.Json(new { app = AppName }, Json));
 
+        // The extension's copy of the settings that change how a Lookup starts: Pause and the
+        // two extra ways in. It asks again whenever its tab gains focus, so a change made in
+        // the app reaches the page then.
+        app.MapPost("/settings", () => Results.Json(switches.Now, Json));
+
+        // A change made on the page: Ctrl twice turns Dictionary Mode on or off.
+        app.MapPost("/settings/change", async (HttpContext context) =>
+        {
+            if (await ReadAsync<PageSettingsChange>(context) is not { DictionaryMode: { } on }) return Results.BadRequest();
+            switches.Set(dictionaryMode: on);
+            return Results.Json(switches.Now, Json);
+        });
+
         app.MapPost("/explain", async (HttpContext context) =>
         {
             if (await ReadAsync<ExplainRequest>(context) is not { IsValid: true } request)
@@ -207,11 +226,12 @@ public sealed class TrayServer : IAsyncDisposable
                 return;
             }
 
-            await StreamAsync(context, lookups.ExplainAsync(request, context.RequestAborted));
+            // A page whose copy of the settings is older than the reader's Pause.
+            await StreamAsync(context, switches.Paused ? PausedReply() : lookups.ExplainAsync(request, context.RequestAborted));
         });
 
-        app.MapPost("/more", context => AnswerForSavedLookupAsync(context, lookups.MoreAsync));
-        app.MapPost("/another-meaning", context => AnswerForSavedLookupAsync(context, lookups.AnotherMeaningAsync));
+        app.MapPost("/more", context => AnswerForSavedLookupAsync(context, switches, lookups.MoreAsync));
+        app.MapPost("/another-meaning", context => AnswerForSavedLookupAsync(context, switches, lookups.AnotherMeaningAsync));
 
         app.MapPost("/timing", async (HttpContext context) =>
         {
@@ -224,16 +244,29 @@ public sealed class TrayServer : IAsyncDisposable
         return app;
     }
 
+    /// <summary>The reply to anything asked while the reader has paused the app: one notice, and nothing done.</summary>
+    private static async IAsyncEnumerable<ExplainEvent> PausedReply()
+    {
+        yield return ExplainEvent.Notice(ExplainEvent.Paused);
+        await Task.CompletedTask;
+    }
+
     /// <summary>
-    /// Answers a request about one saved Lookup: 400 when it names no Lookup, 404 when no
-    /// such Lookup is saved, and otherwise the reply as it is written.
+    /// Answers a request about one saved Lookup: 400 when it names no Lookup, one notice
+    /// while the app is paused, 404 when no such Lookup is saved, and otherwise the reply as
+    /// it is written.
     /// </summary>
     private static async Task AnswerForSavedLookupAsync(
-        HttpContext context, Func<Guid, CancellationToken, IAsyncEnumerable<ExplainEvent>?> answer)
+        HttpContext context, LookupSwitches switches, Func<Guid, CancellationToken, IAsyncEnumerable<ExplainEvent>?> answer)
     {
         if (await ReadAsync<SavedLookupRequest>(context) is not { LookupId: { } lookupId })
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+        if (switches.Paused)
+        {
+            await StreamAsync(context, PausedReply());
             return;
         }
         if (answer(lookupId, context.RequestAborted) is not { } reply)

@@ -86,8 +86,9 @@ function held(events, holdBefore) {
 
 /**
  * A small stand-in for the tray app. It answers the health check with the app's name,
- * records what the extension sends, and plays back a scripted reply to Explain, to More
- * and to Another meaning. The replies are as the tray app sends them: a saved Lookup ends with its id.
+ * records what the extension sends, plays back a scripted reply to Explain, to More and
+ * to Another meaning, and keeps the settings that change how a Lookup starts. The replies
+ * are as the tray app sends them: a saved Lookup ends with its id.
  *
  * @param {{ port?: number }} [options]
  */
@@ -102,6 +103,12 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
   const healthChecks = [];
   /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */
   const timings = [];
+  /** @type {http.IncomingHttpHeaders[]} */
+  const settingsReads = [];
+  /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */
+  const settingsChanges = [];
+  /** The settings that change how a Lookup starts, as the app keeps them: all off at first. */
+  const settings = { paused: false, doubleClick: false, dictionaryMode: false };
   let explainScript = whole(TURNED_DOWN);
   let moreScript = whole(TURNED_DOWN_MORE);
   let anotherScript = whole(DOWN_ALONE);
@@ -141,6 +148,24 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
       response.writeHead(204).end();
       return;
     }
+    if (request.method === 'POST' && request.url === '/settings') {
+      settingsReads.push(request.headers);
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify(settings));
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/settings/change') {
+      let text = '';
+      for await (const chunk of request) text += chunk;
+      const body = JSON.parse(text);
+      settingsChanges.push({ headers: request.headers, body });
+      // As the app: a page can change only Dictionary Mode.
+      if (typeof body.dictionaryMode !== 'boolean') return response.writeHead(400).end();
+      settings.dictionaryMode = body.dictionaryMode;
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify(settings));
+      return;
+    }
     response.writeHead(404).end();
   });
   await new Promise((resolve, reject) => {
@@ -159,6 +184,16 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
     healthChecks,
     /** Every timing report the extension sent, in order. */
     timings,
+    /** Every time the extension read the settings, in order. */
+    settingsReads,
+    /** Every change of the settings the extension sent, in order. */
+    settingsChanges,
+    /** The settings as the app keeps them now. */
+    settings,
+    /** Changes the settings as the reader does in the app's windows or the tray menu. */
+    setSettings(/** @type {Partial<typeof settings>} */ change) {
+      Object.assign(settings, change);
+    },
     /** Sets the reply to the next Explain. */
     reply(/** @type {object[]} */ events) {
       explainScript = whole(events);

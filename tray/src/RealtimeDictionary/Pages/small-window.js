@@ -1,6 +1,7 @@
-// The small window by the clock: whether the app is ready, the Notebook button, and this
-// month's cost and figures. Its buttons ask the app to open the main window. It tells the
-// window it runs in how tall it is, and when the reader closes it.
+// The small window by the clock: whether the app is ready, the Notebook button, this
+// month's cost and figures, and the three switches of how a Lookup starts. Its buttons ask
+// the app to open the main window. It tells the window it runs in how tall it is, and when
+// the reader closes it.
 "use strict";
 
 /** The window this page runs in, when it runs in the app's own. */
@@ -14,12 +15,7 @@ let overview = null;
 function render() {
   if (!overview) return;
   showStatus(byId("status"), overview);
-  const notice = NOTICES[overview.notice];
-  byId("notice").hidden = !notice;
-  if (notice) {
-    byId("notice-title").textContent = notice.title;
-    byId("notice-text").textContent = notice.text;
-  }
+  showNotice(byId("notice"), overview);
   byId("cost").textContent = `${dollars(overview.costNanoUsd)} دلار`;
   showCost(byId("cost-bar"), overview.costNanoUsd);
   byId("nums").textContent =
@@ -27,20 +23,29 @@ function render() {
 }
 
 async function load() {
+  let settings;
   try {
-    overview = await ask("api/overview");
+    [settings, overview] = await Promise.all([ask("api/settings"), ask("api/overview")]);
   } catch {
     return;
   }
+  showSwitches(settings);
   render();
 }
 
 document.addEventListener("click", async event => {
   const target = /** @type {HTMLElement} */ (event.target);
   const open = /** @type {HTMLElement | null} */ (target.closest("[data-open]"));
+  const toggle = /** @type {HTMLElement | null} */ (target.closest("[data-switch]"));
   if (open) {
     // An empty section is the main window as it was left.
     await ask("api/open-main-window", { section: open.dataset.open || null }).catch(() => {});
+  } else if (toggle) {
+    // Read again: Pause also changes the status. A switch the app couldn't change stays as
+    // it was; this small window has no room for a message, and the app's server failing is
+    // the only way that happens.
+    await flipSwitch(toggle).catch(() => {});
+    load();
   } else if (target.closest("#close")) {
     tell({ close: true });
   }
@@ -52,6 +57,6 @@ document.addEventListener("keydown", event => {
 
 new ResizeObserver(() => tell({ height: Math.ceil(document.body.getBoundingClientRect().height) })).observe(document.body);
 
-// The app asks again each time it shows the window.
+// The app asks again each time it shows the window, and when a switch was changed elsewhere.
 host?.addEventListener("message", load);
 load();

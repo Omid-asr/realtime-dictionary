@@ -1,4 +1,6 @@
 using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace RealtimeDictionary.Ui;
@@ -6,14 +8,20 @@ namespace RealtimeDictionary.Ui;
 /// <summary>
 /// The app as the reader sees it by the clock: the tray icon, its right-click menu, the
 /// small window a click on the icon opens, and the main window, of which there is only ever
-/// one. The app runs until Exit, with or without its windows.
+/// one. The app runs until Exit, with or without its windows. The icon is grey while the
+/// reader has paused the app.
 /// </summary>
 internal sealed class TrayApp : ApplicationContext
 {
     private readonly TrayServer _server;
     private readonly string _dataFolder;
     private readonly ContextMenuStrip _menu;
+    private readonly ToolStripMenuItem _dictionaryMode;
+    private readonly ToolStripMenuItem _doubleClick;
+    private readonly ToolStripMenuItem _paused;
     private readonly NotifyIcon _icon;
+    private readonly Icon _readyIcon;
+    private readonly Icon _pausedIcon;
     private readonly SynchronizationContext _ui;
     private readonly RegisteredWaitHandle _secondStart;
     private MainWindow? _mainWindow;
@@ -25,20 +33,32 @@ internal sealed class TrayApp : ApplicationContext
     {
         _server = server;
         _dataFolder = dataFolder;
+        var switches = server.Switches;
+
+        // The approved prototype's menu: the two extra ways in, then Pause, each with a tick when on.
         _menu = new ContextMenuStrip { RightToLeft = RightToLeft.Yes };
         var open = _menu.Items.Add("باز کردن پنجره‌ی اصلی", null, (_, _) => ShowMainWindow());
         open.Font = new Font(open.Font, FontStyle.Bold);
         _menu.Items.Add(new ToolStripSeparator());
+        _dictionaryMode = new ToolStripMenuItem("حالت دیکشنری", null, (_, _) => switches.Set(dictionaryMode: !switches.DictionaryMode));
+        _doubleClick = new ToolStripMenuItem("دوبار کلیک روی کلمه", null, (_, _) => switches.Set(doubleClick: !switches.DoubleClick));
+        _paused = new ToolStripMenuItem("خاموش کردن موقت", null, (_, _) => switches.Set(paused: !switches.Paused));
+        _menu.Items.AddRange([_dictionaryMode, _doubleClick, new ToolStripSeparator(), _paused, new ToolStripSeparator()]);
         _menu.Items.Add("خروج از برنامه", null, (_, _) => Exit());
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
 
+        _readyIcon = AppIcon(SystemInformation.SmallIconSize);
+        _pausedIcon = GreyCopy(_readyIcon);
         _icon = new NotifyIcon
         {
-            Icon = AppIcon(SystemInformation.SmallIconSize),
+            Icon = _readyIcon,
             Text = "دیکشنری",
             ContextMenuStrip = _menu,
             Visible = true,
         };
+        // Listening first, so that a change made in between (on a page: Ctrl twice) is not missed.
+        switches.Changed += OnSwitchesChanged;
+        ShowSwitches();
         // A click opens or closes the small window. A double-click is not special: it leaves
         // the small window open, as a click on a closed one does (the approved prototype).
         _icon.MouseClick += (_, e) =>
@@ -120,6 +140,26 @@ internal sealed class TrayApp : ApplicationContext
         return answer == DialogResult.OK ? window.FileName : null;
     }
 
+    /// <summary>A switch was changed: in the menu, in a window, or on a page (Ctrl twice), on whatever thread did it.</summary>
+    private void OnSwitchesChanged() => FromAnyThread(() =>
+    {
+        ShowSwitches();
+        // The windows show the switches too, and Pause in their status.
+        if (_smallWindow is { IsDisposed: false }) _smallWindow.SettingsChanged();
+        if (_mainWindow is { IsDisposed: false }) _mainWindow.SettingsChanged();
+    });
+
+    /// <summary>Puts the switches' state on the menu's ticks, and Pause on the icon: grey, and saying so when pointed at.</summary>
+    private void ShowSwitches()
+    {
+        var now = _server.Switches.Now;
+        _dictionaryMode.Checked = now.DictionaryMode;
+        _doubleClick.Checked = now.DoubleClick;
+        _paused.Checked = now.Paused;
+        _icon.Icon = now.Paused ? _pausedIcon : _readyIcon;
+        _icon.Text = now.Paused ? "دیکشنری: موقتاً خاموش" : "دیکشنری";
+    }
+
     /// <summary>Does this on the windows' thread. Asked once the app is ending, it does nothing.</summary>
     private void FromAnyThread(Action action)
     {
@@ -160,6 +200,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (_exiting) return;
         _exiting = true;
+        _server.Switches.Changed -= OnSwitchesChanged;
         _secondStart.Unregister(null);
         _smallWindow?.Dispose();
         _mainWindow?.Close();
@@ -174,14 +215,54 @@ internal sealed class TrayApp : ApplicationContext
         return new Icon(file, size);
     }
 
+    /// <summary>A grey copy of an icon, a little faded, as Windows shows a program that is switched off.</summary>
+    private static Icon GreyCopy(Icon icon)
+    {
+        using var colour = icon.ToBitmap();
+        using var grey = new Bitmap(colour.Width, colour.Height, PixelFormat.Format32bppArgb);
+        using (var canvas = Graphics.FromImage(grey))
+        using (var greying = new ImageAttributes())
+        {
+            // Each colour to its brightness; the see-through parts stay as they were, the rest a little fainter.
+            greying.SetColorMatrix(new ColorMatrix(
+            [
+                [0.299f, 0.299f, 0.299f, 0, 0],
+                [0.587f, 0.587f, 0.587f, 0, 0],
+                [0.114f, 0.114f, 0.114f, 0, 0],
+                [0, 0, 0, 0.7f, 0],
+                [0, 0, 0, 0, 1],
+            ]));
+            canvas.DrawImage(colour, new Rectangle(0, 0, grey.Width, grey.Height), 0, 0, colour.Width, colour.Height,
+                GraphicsUnit.Pixel, greying);
+        }
+
+        // Windows gives the bitmap's icon a handle that nobody owns; the copy owns its own.
+        var handle = grey.GetHicon();
+        try
+        {
+            using var borrowed = Icon.FromHandle(handle);
+            return (Icon)borrowed.Clone();
+        }
+        finally
+        {
+            DestroyIcon(handle);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr icon);
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            _server.Switches.Changed -= OnSwitchesChanged;
             _mainWindow?.Dispose();
             _smallWindow?.Dispose();
             _icon.Dispose();
             _menu.Dispose();
+            _readyIcon.Dispose();
+            _pausedIcon.Dispose();
         }
         base.Dispose(disposing);
     }

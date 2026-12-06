@@ -14,6 +14,9 @@ public sealed record ExplainEvent
     public const string KeyRejected = "key-rejected";
     public const string Failed = "failed";
 
+    /// <summary>The reader paused the app: no Lookup starts, and nothing is asked of a saved one.</summary>
+    public const string Paused = "paused";
+
     public required string Type { get; init; }
 
     /// <summary>On start: whether this Lookup is a repeat, answered from the Notebook.</summary>

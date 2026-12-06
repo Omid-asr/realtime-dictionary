@@ -1,8 +1,15 @@
 // @ts-check
-// Starts a Lookup when the reader holds Ctrl and clicks a word, shows the answer in the
-// panel as the background script passes it on, lights up the Expression in the page, asks
-// for More or for another meaning when the reader clicks their links, and closes all of
-// it again on Esc, a click outside, or the panel's ✕.
+// Starts a Lookup when the reader holds Ctrl and clicks a word; also, when the reader has
+// turned them on, on a double-click on a word, and in Dictionary Mode when the pointer
+// rests on a word. Pressing Ctrl twice turns Dictionary Mode on or off. While the reader
+// has paused the app, nothing starts a Lookup. It shows the answer in the panel as the
+// background script passes it on, lights up the Expression in the page, asks for More or
+// for another meaning when the reader clicks their links, and closes all of it again on
+// Esc, a click outside, or the panel's ✕.
+//
+// Only what the reader's own hand did counts (`isTrusted`): a script of the page could
+// otherwise make up clicks and key presses that start paid Lookups, or turn Dictionary
+// Mode on for every page.
 
 /** The label of the one line that answers Another meaning when the sentence allows no other reading. */
 const NO_OTHER_READING = 'NO OTHER READING';
@@ -10,13 +17,30 @@ const NO_OTHER_READING = 'NO OTHER READING';
 /** The label of the one line that answers Explain when the text isn't English, or is no language at all. */
 const NO_EXPLANATION = 'NO EXPLANATION';
 
+/** How long the pointer rests on a word, in Dictionary Mode, before its Lookup starts. */
+const REST_MS = 700;
+
+/** How far the pointer may drift, in pixels, and still be resting. */
+const REST_DRIFT_PX = 4;
+
+/** The longest a press of Ctrl may last and still be a tap. */
+const CTRL_TAP_MS = 350;
+
+/** The longest time between two taps of Ctrl that makes them one "Ctrl twice". */
+const CTRL_TWICE_MS = 450;
+
+/**
+ * What started a Lookup, as the tray app saves it.
+ * @typedef {'ctrl-click' | 'double-click' | 'dictionary-mode'} Trigger
+ */
+
 /**
  * A Lookup on screen: its panel, the word the reader pointed at and the look of the page
- * around it, the channel its Explanation arrives on, the channels for what the reader
- * asked of it once it was saved, and where the page is lit up now (stretches of the
- * reader's sentence, as [start, length]).
+ * around it, what started it, the channel its Explanation arrives on, the channels for
+ * what the reader asked of it once it was saved, and where the page is lit up now
+ * (stretches of the reader's sentence, as [start, length]).
  * @typedef {{
- *   panel: ReturnType<typeof openPanel>, pointed: PointedWord, look: Look,
+ *   panel: ReturnType<typeof openPanel>, pointed: PointedWord, look: Look, trigger: Trigger,
  *   port: chrome.runtime.Port | null,
  *   asked: { more: chrome.runtime.Port | null, 'another-meaning': chrome.runtime.Port | null },
  *   lit: [number, number][],
@@ -26,6 +50,13 @@ const NO_EXPLANATION = 'NO EXPLANATION';
 /** The Lookup on screen, if any. @type {LookupOnScreen | null} */
 let current = null;
 
+/**
+ * The word the last Lookup was of. A rest on it in Dictionary Mode starts nothing, also
+ * after its panel was closed, until the pointer has rested somewhere else.
+ * @type {PointedWord | null}
+ */
+let lookedUpLast = null;
+
 document.addEventListener('click', (event) => {
   const pointed = wordToLookUp(event);
   if (!pointed) return; // not a Lookup: the click is the browser's
@@ -33,8 +64,138 @@ document.addEventListener('click', (event) => {
   // The link under the word doesn't open, and the button under it isn't pressed.
   event.preventDefault();
   event.stopPropagation();
-  startLookup(pointed);
+  startLookup(pointed, 'ctrl-click');
 }, true);
+
+// A double-click on a word, when the reader has turned that on. The browser still selects
+// the word, as it always does.
+document.addEventListener('dblclick', (event) => {
+  if (!event.isTrusted || !settings.doubleClick || settings.paused || isCutOff()) return;
+  if (event.button !== 0 || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
+  if (isOffLimits(event.target)) return;
+  const pointed = findPointedWord(event.clientX, event.clientY);
+  if (pointed) startLookup(pointed, 'double-click');
+}, true);
+
+// Dictionary Mode: the pointer resting on a word starts its Lookup.
+
+/** The wait for the pointer to rest, and where it is waiting. */
+let rest = { timer: 0, x: -1, y: -1 };
+
+document.addEventListener('mousemove', (event) => {
+  if (!event.isTrusted || !settings.dictionaryMode || settings.paused || isCutOff()) return;
+  // A button held down: the reader is selecting or dragging.
+  if (event.buttons !== 0) {
+    stopResting();
+    return;
+  }
+  if (Math.abs(event.clientX - rest.x) <= REST_DRIFT_PX && Math.abs(event.clientY - rest.y) <= REST_DRIFT_PX) return;
+  clearTimeout(rest.timer);
+  const { clientX: x, clientY: y } = event;
+  rest = { timer: window.setTimeout(() => restedAt(x, y), REST_MS), x, y };
+}, true);
+
+// What moves the page under a still pointer, or is the reader doing something else, ends the wait.
+window.addEventListener('wheel', stopResting, { capture: true, passive: true });
+window.addEventListener('scroll', stopResting, { capture: true, passive: true });
+window.addEventListener('mousedown', stopResting, true);
+window.addEventListener('blur', stopResting);
+document.documentElement.addEventListener('mouseleave', stopResting);
+
+function stopResting() {
+  clearTimeout(rest.timer);
+  rest = { timer: 0, x: -1, y: -1 };
+}
+
+/**
+ * The pointer has rested at this point of the window. On a word, that word's Lookup
+ * starts; not on the panel, where the reader types, or on the word of the last Lookup.
+ *
+ * @param {number} x
+ * @param {number} y
+ */
+function restedAt(x, y) {
+  rest.timer = 0;
+  if (!settings.dictionaryMode || settings.paused || isCutOff()) return;
+  if (isOffLimits(document.elementFromPoint(x, y))) return;
+  const pointed = findPointedWord(x, y);
+  if (pointed && lookedUpLast && isSameWord(pointed, lookedUpLast)) return;
+  // A rest on empty space, a number or another word: the last word may be looked up again after it.
+  lookedUpLast = null;
+  if (pointed) startLookup(pointed, 'dictionary-mode');
+}
+
+/**
+ * Whether two pointed words are the same word in the same place of the page.
+ *
+ * @param {PointedWord} one
+ * @param {PointedWord} other
+ */
+function isSameWord(one, other) {
+  return one.block === other.block && one.sentence === other.sentence && one.wordStart === other.wordStart;
+}
+
+// Ctrl twice: two taps of Ctrl alone, each short, close together. Ctrl held for another key
+// (Ctrl+C, Ctrl+V), for the mouse wheel or a click, and Ctrl tapped where the reader types,
+// are no tap.
+
+/** When Ctrl went down, whether it is still alone, and when the last tap ended (0: none). */
+let ctrlTap = { downAt: 0, alone: false, lastAt: 0 };
+
+/** Forgets the taps so far: what came between them makes them no "Ctrl twice". */
+function forgetCtrlTaps() {
+  ctrlTap = { downAt: 0, alone: false, lastAt: 0 };
+}
+
+window.addEventListener('keydown', (event) => {
+  if (!event.isTrusted) return;
+  stopResting();
+  if (event.key !== 'Control') forgetCtrlTaps();
+  else if (!event.repeat) ctrlTap = { ...ctrlTap, downAt: event.timeStamp, alone: true };
+}, true);
+
+window.addEventListener('keyup', (event) => {
+  if (!event.isTrusted || event.key !== 'Control') return;
+  const tapped = ctrlTap.alone && event.timeStamp - ctrlTap.downAt <= CTRL_TAP_MS && !isWrittenIn(focusedElement());
+  const twice = tapped && ctrlTap.lastAt > 0 && event.timeStamp - ctrlTap.lastAt <= CTRL_TWICE_MS;
+  forgetCtrlTaps();
+  if (twice) flipDictionaryMode();
+  else if (tapped) ctrlTap.lastAt = event.timeStamp;
+}, true);
+
+window.addEventListener('wheel', (event) => {
+  if (event.ctrlKey) forgetCtrlTaps();
+}, { capture: true, passive: true });
+window.addEventListener('mousedown', forgetCtrlTaps, true);
+
+/** The element that has the keyboard's focus, inside a component's own shadow too. */
+function focusedElement() {
+  let focused = document.activeElement;
+  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+  return focused ?? document.body;
+}
+
+/**
+ * Turns Dictionary Mode over, and says so on the page. While paused it is turned over
+ * all the same, for when the reader turns Pause off, and the notice says that nothing
+ * starts a Lookup until then. Turned off, it also closes the panel on this page, as the
+ * prototype does.
+ */
+function flipDictionaryMode() {
+  const on = !settings.dictionaryMode;
+  if (!changeDictionaryMode(on)) return;
+  if (!on) endLookup();
+  showPageNotice(!on ? 'حالت دیکشنری خاموش شد'
+    : settings.paused ? 'حالت دیکشنری روشن شد، ولی دیکشنری موقتاً خاموش است'
+    : 'حالت دیکشنری روشن شد');
+}
+
+// The settings changed: in the app, or on another page.
+settingsListeners.push(({ paused, dictionaryMode }) => {
+  if (!dictionaryMode || paused) stopResting();
+  // Paused: the dictionary steps out of the way, its panel too.
+  if (paused) endLookup();
+});
 
 // The press that begins such a click would unselect what the reader had selected in the
 // page. It is not a click in the text, so the selection stays.
@@ -81,15 +242,25 @@ function wordToLookUp(event) {
 }
 
 /**
- * Whether a click or a press of the mouse is one that asks for a Lookup: Ctrl with the
- * left button alone, not on the panel and not where the reader types.
+ * Whether a click or a press of the mouse is one that asks for a Lookup: the reader's own,
+ * Ctrl with the left button alone, not on the panel and not where the reader types, while
+ * the app isn't paused. Paused, the click is the browser's: a link under it opens in a new tab.
  *
  * @param {MouseEvent} event
  */
 function isForLookup(event) {
+  if (!event.isTrusted || settings.paused) return false;
   if (!event.ctrlKey || event.button !== 0 || event.shiftKey || event.altKey || event.metaKey) return false;
-  const target = event.target;
-  return !(target instanceof Element && (target.id === PANEL_ID || isWrittenIn(target)));
+  return !isOffLimits(event.target);
+}
+
+/**
+ * Whether this is the panel, or a place where the reader types: nothing there starts a Lookup.
+ *
+ * @param {EventTarget | null} target
+ */
+function isOffLimits(target) {
+  return target instanceof Element && (target.id === PANEL_ID || isWrittenIn(target));
 }
 
 /**
@@ -111,9 +282,13 @@ function isOnWindowScrollbar(event) {
   return event.clientX >= drawn.width || event.clientY >= drawn.height;
 }
 
-/** @param {PointedWord} pointed */
-function startLookup(pointed) {
+/**
+ * @param {PointedWord} pointed
+ * @param {Trigger} trigger
+ */
+function startLookup(pointed, trigger) {
   endLookup();
+  lookedUpLast = pointed;
   const clickedAt = performance.now();
   const look = lookAround(pointed.block);
   const panel = openPanel({
@@ -121,11 +296,11 @@ function startLookup(pointed) {
     look,
     position: panelPosition,
     onClosed: endLookup,
-    onRetry: () => startLookup(pointed),
+    onRetry: () => startLookup(pointed, trigger),
     onMoved: rememberPanelPosition,
   });
   /** @type {LookupOnScreen} */
-  const lookup = { panel, pointed, look, port: null, asked: { more: null, 'another-meaning': null }, lit: [] };
+  const lookup = { panel, pointed, look, trigger, port: null, asked: { more: null, 'another-meaning': null }, lit: [] };
   current = lookup;
 
   // A text the browser is sure isn't English costs no model call: the panel says so itself.
@@ -211,6 +386,12 @@ function askToExplain(lookup, clickedAt) {
       if (event.saved && event.lookupId && !repeat && firstWordsMs !== null) {
         port.postMessage({ type: 'timing', lookupId: event.lookupId, firstWordsMs, firstViewMs });
       }
+    } else if (event.type === 'notice' && event.kind === 'paused') {
+      // This page's copy of the settings was older than the reader's Pause: no panel, as
+      // if the copy had been right, and the copy is read again.
+      answered = true;
+      endLookup();
+      refreshSettings();
     } else if (event.type === 'notice') {
       answered = true;
       noAnswer(event.kind);
@@ -236,7 +417,7 @@ function askToExplain(lookup, clickedAt) {
       pageTitle: document.title,
       pageUrl: location.href,
       site: location.hostname,
-      trigger: 'ctrl-click',
+      trigger: lookup.trigger,
     },
   });
 }

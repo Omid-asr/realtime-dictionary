@@ -13,6 +13,7 @@
   --bg: #ffffff; --fg: #1d1d1f; --muted: #6b6860; --line: #e6e2d9; --soft: #f6f4ef;
   --accent: #2b65d9; --accent-soft: #edf2fc;
   --ok: #1e8a4c; --warn: #b26a00; --warn-bg: #fff4d6; --stop: #b3261e; --stop-bg: #fde9e7;
+  --off: #4d4d4d; --off-bg: #ededed;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -54,7 +55,10 @@ h3 { font-size: 13px; color: var(--muted); font-weight: 700; margin: 16px 0 2px;
 .box { border-radius: 9px; padding: 9px 12px; margin-bottom: 12px; font-size: 13.5px; line-height: 1.8; }
 .box b { display: block; }
 .box.stop { background: var(--stop-bg); color: #7a1a14; }
+.box.off { background: var(--off-bg); color: var(--off); }
 .box .btn { margin-top: 5px; }
+
+kbd { font-family: var(--ui); border: 1px solid #c9c5bb; border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: .86em; background: #faf9f6; }
 
 .keyform { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .keyform input { font-size: 14px; border: 1px solid #cfcabf; border-radius: 8px; padding: 7px 10px; width: 100%; }
@@ -67,6 +71,7 @@ h3 { font-size: 13px; color: var(--muted); font-weight: 700; margin: 16px 0 2px;
 .pill { font-size: 12px; font-weight: 500; border-radius: 99px; padding: 1px 11px; white-space: nowrap; }
 .pill.ok { background: #e3f4ea; color: var(--ok); }
 .pill.stop { background: var(--stop-bg); color: var(--stop); }
+.pill.off { background: var(--off-bg); color: var(--off); }
 
 /* This month's cost, on a bar marked at $10 (a reminder) and $20 (Lookups stop). */
 .bar { position: relative; height: 10px; background: #ebe7de; border-radius: 5px; margin: 8px 0 26px; }

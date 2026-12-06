@@ -29,6 +29,10 @@
 
     <section id="overview" hidden>
       <h2>نمای کلی</h2>
+      <div id="paused-box" class="box off" hidden>
+        <b class="notice-title"></b>
+        <span class="notice-text"></span>
+      </div>
       <h3>این ماه</h3>
       <div class="tiles">
         <div class="tile"><div class="n" id="lookups"></div><div class="t">جست‌وجو</div></div>
@@ -80,7 +84,22 @@
 
     <section id="lookup" hidden>
       <h2>جست‌وجو</h2>
-      <p class="hint">این بخش در مرحله‌های بعد ساخته می‌شود.</p>
+      <div class="row">
+        <div class="lbl"><b><kbd>Ctrl</kbd> + کلیک روی کلمه</b><p class="hint">راه اصلی. همیشه کار می‌کند، حتی وقتی دو راه پایین روشن‌اند.</p></div>
+        <div class="ctl"><span class="locked">همیشه روشن</span></div>
+      </div>
+      <div class="row">
+        <div class="lbl"><b>دوبار کلیک روی کلمه</b><p class="hint">وقتی روشن است، دوبار کلیک برای انتخاب کردن کلمه هم یک جست‌وجوی پولی حساب می‌شود.</p></div>
+        <div class="ctl"><button class="sw" data-switch="doubleClick" role="switch" aria-checked="false" aria-label="دوبار کلیک روی کلمه"><i></i></button></div>
+      </div>
+      <div class="row">
+        <div class="lbl"><b>حالت دیکشنری</b><p class="hint">تا وقتی روشن است، مکث کوتاه روی هر کلمه یک جست‌وجوی پولی است. با دو بار زدن <kbd>Ctrl</kbd> هم روشن و خاموش می‌شود.</p></div>
+        <div class="ctl"><button class="sw" data-switch="dictionaryMode" role="switch" aria-checked="false" aria-label="حالت دیکشنری"><i></i></button></div>
+      </div>
+      <div class="row">
+        <div class="lbl"><b>خاموش کردن موقت</b><p class="hint">تا دوباره روشنش نکنید، هیچ جست‌وجویی انجام نمی‌شود.</p></div>
+        <div class="ctl"><button class="sw" data-switch="paused" role="switch" aria-checked="false" aria-label="خاموش کردن موقت"><i></i></button></div>
+      </div>
     </section>
 
     <section id="panel" hidden>

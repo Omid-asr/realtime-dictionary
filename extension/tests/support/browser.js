@@ -112,6 +112,55 @@ export async function ctrlClickAt(page, { x, y }) {
 }
 
 /**
+ * Moves the pointer onto a point of the page, as a hand does, and leaves it there for a
+ * second: longer than Dictionary Mode waits.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {{ x: number, y: number }} point
+ */
+export async function restOn(page, { x, y }) {
+  await page.mouse.move(x - 30, y + 2, { steps: 2 });
+  await page.mouse.move(x, y, { steps: 4 });
+  await page.waitForTimeout(1000);
+}
+
+/**
+ * Taps Ctrl, alone and briefly, as many times as asked, a moment apart.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {number} [times]
+ */
+export async function tapCtrl(page, times = 2) {
+  for (let tap = 0; tap < times; tap++) {
+    if (tap > 0) await page.waitForTimeout(120);
+    await page.keyboard.press('Control');
+  }
+}
+
+/**
+ * Waits until the background script keeps these settings for every page, as it read them
+ * from the tray app, and gives the pages a moment to hear of them.
+ *
+ * @param {import('@playwright/test').BrowserContext} context
+ * @param {{ paused: boolean, doubleClick: boolean, dictionaryMode: boolean }} expected
+ */
+export async function settingsKept(context, expected) {
+  const background = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  await expect.poll(() => background.evaluate(
+    () => chrome.storage.local.get('settings').then((kept) => kept.settings ?? null))).toEqual(expected);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+}
+
+/**
+ * The short notice the extension shows at the top of the page.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+export function pageNoticeOn(page) {
+  return page.locator('#realtime-dictionary-notice .notice');
+}
+
+/**
  * The panel the extension draws in the page.
  *
  * @param {import('@playwright/test').Page} page
