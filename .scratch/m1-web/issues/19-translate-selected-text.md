@@ -14,6 +14,8 @@
 
 **From 15:** `ExtensionSettings` is now `ReaderSettings` (`ReaderSettings.cs`), with `WhyNothingStarts` on it. The panel finds its own place from where the reader clicked: `openPanel` takes `whereClicked`, a function that measures where that is now (a `ClickedPlace` in `content/panel-position.js`: the column, the sentence and the word, as boxes in the window). It is called again on scroll and resize, so a card follows its sentence until dragged. For a Translation, the selection's box measured again each time can stand for the sentence and the word, and the blocks it covers for the column, so the panel keeps clear of the text being translated.
 
+**From 16:** the $20 stop is in `ClaudeAccess` (`ClaudeAccess.cs`). `LookupRunner.RelayAsync` asks `access.WhyNoCall()` before every model call and answers with the stop's notice (`month-limit`) without calling; after a call it tells `access.CallEnded(problem)`, which keeps Anthropic's own limit (`spend-limit`) and no internet (`offline`) and tells the windows and the tray icon. A Translation does the same, so the stop, the $10 notification and no internet apply to it too. The engine turns Anthropic's errors into those kinds (`Engine.IsSpendLimit`, `Engine.IsUnreachable`). The panel's lines for the three are in `PANEL_WORDS.notices`, in both languages; the one for `offline` can be clicked to try again.
+
 - [ ] With text selected, Ctrl+click on the selection opens the panel and streams the Translation of exactly the selected text; the selection stays selected.
 - [ ] Ctrl+click on a word outside the selection is a Lookup as before, and the selection is left alone.
 - [ ] A selection that is a single word is a Lookup of that word, not a Translation.

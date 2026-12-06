@@ -672,9 +672,7 @@ public sealed partial class Notebook : IDisposable
     /// </summary>
     public MonthFigures FiguresOfMonth(DateOnly firstDay)
     {
-        // Written as the times in the file are: in the Western calendar, whatever Windows is set to.
-        var from = firstDay.ToString("yyyy-MM-dd'T00:00:00.000Z'", CultureInfo.InvariantCulture);
-        var to = firstDay.AddMonths(1).ToString("yyyy-MM-dd'T00:00:00.000Z'", CultureInfo.InvariantCulture);
+        var (from, to) = MonthBounds(firstDay);
         lock (_oneAtATime)
         {
             using var command = Command("""
@@ -691,6 +689,25 @@ public sealed partial class Notebook : IDisposable
                 row.IsDBNull(4) ? null : (int)Math.Round(row.GetDouble(4), MidpointRounding.AwayFromZero));
         }
     }
+
+    /// <summary>What every call that ended in one month (UTC) cost, in billionths of a US dollar: the cost of <see cref="FiguresOfMonth"/>.</summary>
+    public long CostOfMonth(DateOnly firstDay)
+    {
+        var (from, to) = MonthBounds(firstDay);
+        lock (_oneAtATime)
+        {
+            return (long)Scalar("SELECT COALESCE(SUM(cost_nano_usd), 0) FROM model_call WHERE created_at >= $from AND created_at < $to",
+                ("$from", from), ("$to", to))!;
+        }
+    }
+
+    /// <summary>
+    /// The first moment of a month and of the month after it, written as the times in the file
+    /// are: in the Western calendar, whatever Windows is set to.
+    /// </summary>
+    private static (string From, string To) MonthBounds(DateOnly firstDay) => (
+        firstDay.ToString("yyyy-MM-dd'T00:00:00.000Z'", CultureInfo.InvariantCulture),
+        firstDay.AddMonths(1).ToString("yyyy-MM-dd'T00:00:00.000Z'", CultureInfo.InvariantCulture));
 
     /// <summary>A page of the Notebook's list.</summary>
     /// <param name="from">How many Lookups of the list come before the page.</param>

@@ -21,9 +21,11 @@ namespace RealtimeDictionary;
 /// <remarks>
 /// A Lookup is asked and saved in the Explanation Language chosen when it starts, and is a
 /// repeat only of one saved in the same language. Every call to the Meaning Engine uses the
-/// model chosen when it starts, whichever model wrote the answers before it.
+/// model chosen when it starts, whichever model wrote the answers before it. Before every
+/// call, the month's cost is checked against the stop; what is answered from the Notebook
+/// is never stopped.
 /// </remarks>
-public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices choices) : IAsyncDisposable
+public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices choices, ClaudeAccess access) : IAsyncDisposable
 {
     /// <summary>The names and the one-line answers that are not saved, remembered until the tray app closes.</summary>
     private readonly UnsavedAnswers _unsaved = new();
@@ -208,16 +210,13 @@ public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices ch
 
     /// <summary>
     /// Writes the reply to Another meaning: marks the answer on show rejected, and asks for
-    /// the next most likely Sense. A new Explanation is saved as the Lookup's answer, and a
+    /// the next most likely Sense; at the stop, it does neither. A new Explanation is saved as the Lookup's answer, and a
     /// name too, so that the Lookup keeps every answer it got; but a name is shown as a name,
     /// not saved. The one line saying the sentence allows no other reading saves nothing
     /// but its call.
     /// </summary>
     private async Task WriteAnotherMeaningReplyAsync(LookupForAnotherMeaning lookup, Reply reply)
     {
-        // The click is the reader's judgement of the answer, whatever comes of asking for another.
-        notebook.RejectAnswerOnShow(lookup.LookupId);
-
         await RelayAsync(
             engine.AnotherMeaningAsync(
                 lookup.SentText, lookup.Key.ExplanationLanguage, lookup.Answers, choices.Now.ModelSetup, _closing.Token), reply,
@@ -235,7 +234,10 @@ public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices ch
                 notebook.SaveAnotherAnswer(lookup.LookupId, lookup.Key, explanation, call);
                 return explanation.IsName ? ExplainEvent.EndNotSaved(lookup.LookupId) : ExplainEvent.End(savedAs: lookup.LookupId);
             },
-            madeFor: lookup.LookupId);
+            madeFor: lookup.LookupId,
+            // The click is the reader's judgement of the answer, whatever comes of asking for another;
+            // but at the stop nothing is asked, and the answer stays as it was, to be asked about next month.
+            beforeAsking: () => notebook.RejectAnswerOnShow(lookup.LookupId));
     }
 
     /// <summary>
@@ -273,7 +275,8 @@ public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices ch
 
     /// <summary>
     /// Passes the Meaning Engine's answer on as the reply's events, keeps a complete answer,
-    /// and writes the call down in the ledger either way.
+    /// and writes the call down in the ledger either way. When the month's cost has reached
+    /// the stop, nothing is asked, and the reply is the one notice that says so.
     /// </summary>
     /// <param name="language">The Explanation Language the answer is in, which the reply's start says.</param>
     /// <param name="asEvent">A line of the answer as the panel gets it.</param>
@@ -282,10 +285,18 @@ public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices ch
     /// reply's end, which says what became of the answer.
     /// </param>
     /// <param name="madeFor">The saved Lookup the call is for, when there is one already.</param>
+    /// <param name="beforeAsking">What is done only once the call will be made, before it is.</param>
     private async Task RelayAsync(
         IAsyncEnumerable<EngineOutput> answer, Reply reply, string language, Func<string, string, ExplainEvent> asEvent,
-        Func<LabelledAnswer, ModelCall, ExplainEvent> keep, Guid? madeFor)
+        Func<LabelledAnswer, ModelCall, ExplainEvent> keep, Guid? madeFor, Action? beforeAsking = null)
     {
+        if (access.WhyNoCall() is { } stopped)
+        {
+            reply.Add(ExplainEvent.Notice(stopped));
+            return;
+        }
+        beforeAsking?.Invoke();
+
         var started = false;
         await foreach (var output in answer)
         {
@@ -300,11 +311,15 @@ public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices ch
                     reply.Add(ExplainEvent.Restart());
                     break;
                 case AnswerEnded { Answer: null } ended:
+                    var problem = ended.Problem ?? ExplainEvent.Failed;
                     if (ended.Call is not null) notebook.RecordModelCall(ended.Call, madeFor);
-                    reply.Add(ExplainEvent.Notice(ended.Problem ?? ExplainEvent.Failed));
+                    reply.Add(ExplainEvent.Notice(problem));
+                    // No call was made without a key: then nothing was learned of Anthropic.
+                    if (ended.Call is not null) access.CallEnded(problem);
                     break;
                 case AnswerEnded { Answer: { } complete, Call: { } call }:
                     reply.Add(keep(complete, call));
+                    access.CallEnded(problem: null);
                     break;
             }
         }

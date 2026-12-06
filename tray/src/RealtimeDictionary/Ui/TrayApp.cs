@@ -7,9 +7,11 @@ namespace RealtimeDictionary.Ui;
 
 /// <summary>
 /// The app as the reader sees it by the clock: the tray icon, its right-click menu, the
-/// small window a click on the icon opens, and the main window, of which there is only ever
-/// one. The app runs until Exit, with or without its windows. The icon is grey while the
-/// reader has paused the app. The menu speaks the Explanation Language the reader chose.
+/// small window a click on the icon opens, the main window, of which there is only ever
+/// one, and the app's Windows notifications. The app runs until Exit, with or without its
+/// windows. The icon is grey while the reader paused the app, Lookups stopped for the month,
+/// or there is no internet; a key missing or refused is said in the windows instead. The menu and the notifications
+/// speak the Explanation Language the reader chose.
 /// </summary>
 internal sealed class TrayApp : ApplicationContext
 {
@@ -23,7 +25,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ToolStripItem _exit;
     private readonly NotifyIcon _icon;
     private readonly Icon _readyIcon;
-    private readonly Icon _pausedIcon;
+    private readonly Icon _greyIcon;
     private readonly SynchronizationContext _ui;
     private readonly RegisteredWaitHandle _secondStart;
     private MainWindow? _mainWindow;
@@ -38,7 +40,7 @@ internal sealed class TrayApp : ApplicationContext
         var switches = server.Settings.Switches;
 
         // The approved prototype's menu: the two extra ways in, then Pause, each with a tick when
-        // on. Its words are put on it, in the reader's language, by ShowSettings.
+        // on. Its words are put on it, in the reader's language, by ShowState.
         _menu = new ContextMenuStrip();
         _open = _menu.Items.Add("", null, (_, _) => ShowMainWindow());
         _open.Font = new Font(_open.Font, FontStyle.Bold);
@@ -51,7 +53,7 @@ internal sealed class TrayApp : ApplicationContext
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
 
         _readyIcon = AppIcon(SystemInformation.SmallIconSize);
-        _pausedIcon = GreyCopy(_readyIcon);
+        _greyIcon = GreyCopy(_readyIcon);
         _icon = new NotifyIcon
         {
             Icon = _readyIcon,
@@ -59,8 +61,10 @@ internal sealed class TrayApp : ApplicationContext
             Visible = true,
         };
         // Listening first, so that a change made in between (on a page: Ctrl twice) is not missed.
-        server.Settings.Changed += OnSettingsChanged;
-        ShowSettings();
+        server.Settings.Changed += OnChanged;
+        server.Access.Changed += OnChanged;
+        server.Access.Announced += OnAnnounced;
+        ShowState();
         // A click opens or closes the small window. A double-click is not special: it leaves
         // the small window open, as a click on a closed one does (the approved prototype).
         _icon.MouseClick += (_, e) =>
@@ -145,24 +149,34 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>
     /// A setting for reading was changed (a switch, a choice, the sites turned off or the panel's
     /// place): in the menu, in a window, or on a page (Ctrl twice, "Turn off on this site", a drag
-    /// of the panel), on whatever thread did it.
+    /// of the panel). Or what keeps Lookups from Claude changed: the month's stop, no internet,
+    /// the cost reminder. On whatever thread did it.
     /// </summary>
-    private void OnSettingsChanged() => FromAnyThread(() =>
+    private void OnChanged() => FromAnyThread(() =>
     {
-        ShowSettings();
-        // The windows show the switches too, Pause in their status, the language in every word,
-        // and the main window the sites turned off and whether the panel can be put back.
-        if (_smallWindow is { IsDisposed: false }) _smallWindow.SettingsChanged();
-        if (_mainWindow is { IsDisposed: false }) _mainWindow.SettingsChanged();
+        ShowState();
+        // The windows show the switches too, Pause and the stops in their status, the language in
+        // every word, and the main window the sites turned off and whether the panel can be put back.
+        if (_smallWindow is { IsDisposed: false }) _smallWindow.ShowAgain();
+        if (_mainWindow is { IsDisposed: false }) _mainWindow.ShowAgain();
+    });
+
+    /// <summary>The reminder or a stop is due its Windows notification, once a month: shown from the icon, in the reader's language.</summary>
+    private void OnAnnounced(Announcement announced) => FromAnyThread(() =>
+    {
+        var (title, line) = AppText.In(_server.Settings.Choices.Now).Notification(announced);
+        _icon.ShowBalloonTip(10_000, title, line, announced == Announcement.CostReminder ? ToolTipIcon.Info : ToolTipIcon.Warning);
     });
 
     /// <summary>
-    /// Puts the menu's words in the reader's language and the switches' state on its ticks,
-    /// and Pause on the icon: grey, and saying so when pointed at.
+    /// Puts the menu's words in the reader's language and the switches' state on its ticks;
+    /// and on the icon, whether a new Lookup can be made: grey when not, and why when pointed
+    /// at. A stop comes before Pause, and Pause before no internet, as in the windows' status.
     /// </summary>
-    private void ShowSettings()
+    private void ShowState()
     {
         var now = _server.Settings.Switches.Now;
+        var access = _server.Access.Now;
         var text = AppText.In(_server.Settings.Choices.Now);
         _menu.RightToLeft = text.RightToLeft ? RightToLeft.Yes : RightToLeft.No;
         _open.Text = text.OpenMainWindow;
@@ -173,8 +187,12 @@ internal sealed class TrayApp : ApplicationContext
         _dictionaryMode.Checked = now.DictionaryMode;
         _doubleClick.Checked = now.DoubleClick;
         _paused.Checked = now.Paused;
-        _icon.Icon = now.Paused ? _pausedIcon : _readyIcon;
-        _icon.Text = now.Paused ? text.WhilePaused : text.AppName;
+        var why = access.Stop is not null ? text.WhileStopped
+            : now.Paused ? text.WhilePaused
+            : access.Offline ? text.WhileOffline
+            : null;
+        _icon.Icon = why is null ? _readyIcon : _greyIcon;
+        _icon.Text = why ?? text.AppName;
     }
 
     /// <summary>Does this on the windows' thread. Asked once the app is ending, it does nothing.</summary>
@@ -217,7 +235,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (_exiting) return;
         _exiting = true;
-        _server.Settings.Changed -= OnSettingsChanged;
+        StopListening();
         _secondStart.Unregister(null);
         _smallWindow?.Dispose();
         _mainWindow?.Close();
@@ -273,14 +291,21 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (disposing)
         {
-            _server.Settings.Changed -= OnSettingsChanged;
+            StopListening();
             _mainWindow?.Dispose();
             _smallWindow?.Dispose();
             _icon.Dispose();
             _menu.Dispose();
             _readyIcon.Dispose();
-            _pausedIcon.Dispose();
+            _greyIcon.Dispose();
         }
         base.Dispose(disposing);
+    }
+
+    private void StopListening()
+    {
+        _server.Settings.Changed -= OnChanged;
+        _server.Access.Changed -= OnChanged;
+        _server.Access.Announced -= OnAnnounced;
     }
 }

@@ -169,6 +169,7 @@ public class MainWindowTests
         using var key = await stranger.PostAsync("/app/api/key", JsonContent.Create(new { key = AnotherKey }));
         using var open = await stranger.PostAsync("/app/api/open-main-window", JsonContent.Create(new { section = "notebook" }));
         using var exit = await stranger.PostAsync("/app/api/exit", null);
+        using var check = await stranger.PostAsync("/app/api/connection/check", null);
         // The Notebook's changes: none of them works for a stranger, not even on a Lookup that is there.
         tray.Claude.PlayBack(Sentences.TurnedDownAnswer);
         var saved = (await tray.ExplainAsync(Sentences.TurnedDown()).ToListAsync())[^1].GetProperty("lookupId").GetString();
@@ -181,7 +182,7 @@ public class MainWindowTests
         using var anki = await stranger.PostAsync("/app/api/notebook/anki", JsonContent.Create(new { }));
         using var backup = await stranger.PostAsync("/app/api/notebook/backup", JsonContent.Create(new { }));
 
-        Assert.All([page, smallPage, settings, overview, notebook, lookup, key, open, exit, sources, known, flag, delete, move, rename, anki, backup],
+        Assert.All([page, smallPage, settings, overview, notebook, lookup, key, open, exit, check, sources, known, flag, delete, move, rename, anki, backup],
             reply => Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode));
         Assert.Empty(tray.FilesAsked);
         Assert.Equal(0L, Assert.Single(tray.Notebook.Rows("lookup"))["sent_to_anki"]);

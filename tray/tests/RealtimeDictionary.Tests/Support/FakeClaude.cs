@@ -111,16 +111,28 @@ public sealed class FakeClaude : HttpMessageHandler
         });
     }
 
-    /// <summary>Answers the next request with an API error, as Anthropic's servers would.</summary>
-    public void FailWith(HttpStatusCode status, string errorType, string message)
+    /// <summary>
+    /// Answers the next request with an API error, as Anthropic's servers would; with its
+    /// <c>details.error_code</c> when one is given.
+    /// </summary>
+    public void FailWith(HttpStatusCode status, string errorType, string message, string? errorCode = null)
     {
+        object error = errorCode is null
+            ? new { type = errorType, message }
+            : new { type = errorType, message, details = new { error_code = errorCode } };
         _responses.Enqueue(() => new HttpResponseMessage(status)
         {
             Content = new StringContent(
-                JsonSerializer.Serialize(new { type = "error", error = new { type = errorType, message } }),
+                JsonSerializer.Serialize(new { type = "error", error, request_id = "req_test" }),
                 Encoding.UTF8, "application/json"),
         });
     }
+
+    /// <summary>
+    /// While true, nothing reaches Anthropic's servers: every request fails before it is sent,
+    /// as it does on a PC that is not on the internet.
+    /// </summary>
+    public bool NoInternet { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -130,6 +142,11 @@ public sealed class FakeClaude : HttpMessageHandler
         lock (_requests)
         {
             _requests.Add(new SentRequest(request.Method.Method, request.RequestUri!, headers, body));
+            if (NoInternet)
+                throw new HttpRequestException(HttpRequestError.NameResolutionError, "No such host is known. (api.anthropic.com:443)",
+                    new System.Net.Sockets.SocketException(11001));
+            // A look at whether the servers can be reached asks nothing: any answer will do.
+            if (request.Method == HttpMethod.Head) return new HttpResponseMessage(HttpStatusCode.NotFound);
             if (!_responses.TryDequeue(out respond!))
                 throw new InvalidOperationException("The app called Claude, but the test has no answer ready.");
         }

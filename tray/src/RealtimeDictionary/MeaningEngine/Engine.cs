@@ -127,6 +127,14 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
             {
                 (problem, outcome) = (ExplainEvent.Failed, ModelCall.Cancelled);
             }
+            catch (AnthropicServiceException e) when (IsSpendLimit(e))
+            {
+                (problem, outcome) = (ExplainEvent.SpendLimit, ModelCall.Error);
+            }
+            catch (Exception e) when (!usage.Started && IsUnreachable(e))
+            {
+                (problem, outcome) = (ExplainEvent.Offline, ModelCall.Error);
+            }
             catch (Exception)
             {
                 // Whatever went wrong, the call was made and may be billed: it goes in the ledger.
@@ -161,6 +169,30 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
     }
 
     private long ElapsedMs(long since) => (long)clock.GetElapsedTime(since).TotalMilliseconds;
+
+    /// <summary>
+    /// Whether Anthropic refused the call because a monthly spend limit is reached: a limit
+    /// set in the Console says so in its message ("You have reached your specified workspace
+    /// API usage limits"), the account's own cap with its code.
+    /// </summary>
+    private static bool IsSpendLimit(AnthropicServiceException refusal) =>
+        refusal.ErrorCode == "enforced_spend_limit_reached"
+        || refusal.ApiMessage?.Contains("API usage limits", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>
+    /// Whether the call never reached Anthropic: no name lookup, no connection. A call that
+    /// got any answer from Anthropic's servers, even an error, is not one.
+    /// </summary>
+    private static bool IsUnreachable(Exception e)
+    {
+        for (Exception? cause = e; cause is not null; cause = cause.InnerException)
+        {
+            if (cause is HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError }
+                or System.Net.Sockets.SocketException)
+                return true;
+        }
+        return false;
+    }
 
     /// <summary>The request in the shape the Meaning quality test ran this model with.</summary>
     private static MessageCreateParams RequestFor(ModelSetup model, string readersTurn, string explanationLanguage)
@@ -213,10 +245,14 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
         /// <summary>Whether the answer ended because the model declined to give one.</summary>
         public bool Refused { get; private set; }
 
+        /// <summary>Whether the answer began: Anthropic was reached, whatever happens to the connection after.</summary>
+        public bool Started { get; private set; }
+
         public void Read(BetaRawMessageStreamEvent streamEvent)
         {
             if (streamEvent.TryPickStart(out var start))
             {
+                Started = true;
                 var used = start.Message.Usage;
                 _model = start.Message.Model.Raw();
                 _tokens = Counts(used.InputTokens, used.CacheCreationInputTokens, used.CacheCreation, used.CacheReadInputTokens, used.OutputTokens);

@@ -61,6 +61,7 @@ h3 { font-size: 13px; color: var(--muted); font-weight: 700; margin: 16px 0 2px;
 .box { border-radius: 9px; padding: 9px 12px; margin-bottom: 12px; font-size: 13.5px; line-height: 1.8; }
 .box b { display: block; }
 .box.stop { background: var(--stop-bg); color: #7a1a14; }
+.box.warn { background: var(--warn-bg); color: #5c3b00; }
 .box.off { background: var(--off-bg); color: var(--off); }
 .box .btn { margin-top: 5px; }
 
@@ -88,6 +89,7 @@ kbd { font-family: var(--ui); border: 1px solid #c9c5bb; border-bottom-width: 2p
 .pill { font-size: 12px; font-weight: 500; border-radius: 99px; padding: 1px 11px; white-space: nowrap; }
 .pill.ok { background: #e3f4ea; color: var(--ok); }
 .pill.stop { background: var(--stop-bg); color: var(--stop); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
 .pill.off { background: var(--off-bg); color: var(--off); }
 
 /* This month's cost, on a bar marked at $10 (a reminder) and $20 (Lookups stop). */

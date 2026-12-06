@@ -84,6 +84,11 @@ const PANEL_WORDS = {
       'key-rejected': 'Anthropic کلید واردشده را قبول نکرد. کلید درست را در پنجره‌ی اصلی برنامه‌ی دیکشنری وارد کنید.',
       failed: 'نشد این را توضیح بدهم. برای امتحان دوباره کلیک کنید.',
       paused: 'دیکشنری موقتاً خاموش است. آن را در برنامه‌ی دیکشنری دوباره روشن کنید.',
+      // The amount is the app's own (ClaudeAccess.StopAtUsd); a tray test checks it, here and in English.
+      'month-limit': 'جست‌وجو تا اول ماه بعد متوقف است (سقف ۲۰ دلار در ماه).',
+      'spend-limit': 'جست‌وجو تا اول ماه بعد متوقف است.',
+      // Like "Couldn't explain this", a click on it tries again.
+      offline: 'به اینترنت وصل نیست. کمی بعد دوباره امتحان کنید.',
     },
     // Shown beside the pointed word until the first line of the answer arrives.
     lookingUp: 'در حال یافتن معنی…',
@@ -108,6 +113,9 @@ const PANEL_WORDS = {
       'key-rejected': "Anthropic didn't accept the key. Enter the right key in the dictionary app's main window.",
       failed: "Couldn't explain this, click to try again.",
       paused: 'The dictionary is paused. Turn it back on in the dictionary app.',
+      'month-limit': 'Lookups are stopped until next month (the $20 a month limit).',
+      'spend-limit': 'Lookups are stopped until next month.',
+      offline: 'Not connected to the internet. Try again in a moment.',
     },
     lookingUp: 'Looking up…',
     notEnglish: "This text isn't English.",
@@ -681,8 +689,8 @@ function openPanel({ word, look, position, whereClicked, language, textSize, onC
       fields.saved.textContent = words.saved;
     },
     /**
-     * Shows one line in place of an Explanation. "Couldn't explain this" can be clicked
-     * to try again.
+     * Shows one line in place of an Explanation. "Couldn't explain this" and "Not connected
+     * to the internet" can be clicked to try again.
      *
      * @param {string} kind
      */
@@ -691,7 +699,7 @@ function openPanel({ word, look, position, whereClicked, language, textSize, onC
       emptyAll();
       const known = kind in words.notices ? kind : 'failed';
       fields.notice.textContent = words.notices[known];
-      if (known === 'failed') fields.notice.dataset.action = 'retry';
+      if (known === 'failed' || known === 'offline') fields.notice.dataset.action = 'retry';
       else delete fields.notice.dataset.action;
       offerTurnOff();
     },

@@ -45,8 +45,8 @@ public sealed record MoveRequest(IReadOnlyList<Guid>? LookupIds, Guid? SourceId,
 /// <param name="onOpenMainWindow">Called when the small window asks for the main window, on a section or null.</param>
 /// <param name="chooseFileToSave">Asks the reader where to save a file; null for cancelled.</param>
 internal sealed class WindowApi(
-    ApiKeyStore keys, StartWithWindows startWithWindows, ReaderSettings settings, Notebook notebook, TimeProvider clock, Action? onExitAsked, Action<string?>? onOpenMainWindow,
-    Func<FileToSave, Task<string?>>? chooseFileToSave)
+    ApiKeyStore keys, StartWithWindows startWithWindows, ReaderSettings settings, ClaudeAccess access, Notebook notebook,
+    TimeProvider clock, Action? onExitAsked, Action<string?>? onOpenMainWindow, Func<FileToSave, Task<string?>>? chooseFileToSave)
 {
     /// <summary>How the two windows' pages begin, in Persian as they are written.</summary>
     private const string PersianPageStart = """<html lang="fa" dir="rtl">""";
@@ -159,6 +159,14 @@ internal sealed class WindowApi(
         });
 
         app.MapGet("/app/api/overview", () => Results.Json(Overview(), json));
+
+        // "Try again" in the box that says the app isn't on the internet: looks whether
+        // Anthropic can be reached now, and answers with the Overview as it then is.
+        app.MapPost("/app/api/connection/check", async (HttpContext context) =>
+        {
+            await access.CheckConnectionAsync(context.RequestAborted);
+            return Results.Json(Overview(), json);
+        });
 
         app.MapGet("/app/api/notebook", (string? order, string? filter, string? search, int? from) =>
         {
@@ -419,15 +427,19 @@ internal sealed class WindowApi(
     }
 
     /// <summary>
-    /// This month's figures (a calendar month in UTC, named "yyyy-MM"), and what stops new
-    /// Lookups now, by the name the panel also gets for it, or "none". A key that is missing
-    /// or refused comes before Pause: it is a problem to solve, and Pause is the reader's own choice.
+    /// This month's figures (a calendar month in UTC, named "yyyy-MM"), what stops new
+    /// Lookups now, by the name the panel also gets for it, or "none", and whether the cost
+    /// passed the reminder. A key that is missing or refused comes first: it is a problem to
+    /// solve. Then a stop, which lifts by itself with the new month; then Pause, the reader's
+    /// own choice; and last no internet, which nothing tries while the app is paused. The tray
+    /// icon's tooltip (<c>TrayApp.ShowState</c>) keeps the same order, without the key problems.
     /// </summary>
     private object Overview()
     {
         var today = clock.GetUtcNow().UtcDateTime;
         var figures = notebook.FiguresOfMonth(new DateOnly(today.Year, today.Month, 1));
         var key = keys.Status();
+        var now = access.Now;
         return new
         {
             month = today.ToString("yyyy-MM", CultureInfo.InvariantCulture),
@@ -439,8 +451,11 @@ internal sealed class WindowApi(
             averageFirstViewMs = figures.AverageFirstViewMs,
             notice = !key.Entered ? ExplainEvent.KeyMissing
                 : key.Rejected ? ExplainEvent.KeyRejected
+                : now.Stop is { } stop ? stop
                 : settings.Switches.Paused ? ExplainEvent.Paused
+                : now.Offline ? ExplainEvent.Offline
                 : "none",
+            costReminder = now.CostReminder,
         };
     }
 }

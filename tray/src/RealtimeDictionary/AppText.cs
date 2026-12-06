@@ -1,14 +1,28 @@
+using System.Globalization;
+
 namespace RealtimeDictionary;
 
 /// <summary>
 /// The app's own words outside its pages: the tray menu, the icon's tooltip, the windows'
-/// titles and Windows' "Save as" windows, in the language the reader chose. The pages carry
-/// their own (Pages/language.js).
+/// titles, Windows' "Save as" windows and the app's Windows notifications, in the language
+/// the reader chose. The pages carry their own (Pages/language.js).
 /// </summary>
 internal sealed record AppText
 {
     public required string AppName { get; init; }
     public required string WhilePaused { get; init; }
+    public required string WhileStopped { get; init; }
+    public required string WhileOffline { get; init; }
+
+    /// <summary>The notification when the month's cost passes $10. The amounts are <see cref="ClaudeAccess"/>'s own.</summary>
+    public required string ReminderTitle { get; init; }
+    public required string ReminderText { get; init; }
+
+    /// <summary>The notification when Lookups stop: at $20, or at Anthropic's spend limit.</summary>
+    public required string StopTitle { get; init; }
+    public required string MonthLimitText { get; init; }
+    public required string SpendLimitText { get; init; }
+
     public required string OpenMainWindow { get; init; }
     public required string DictionaryMode { get; init; }
     public required string DoubleClick { get; init; }
@@ -25,10 +39,30 @@ internal sealed record AppText
 
     public static AppText In(AppChoicesNow choices) => choices.InEnglish ? English : Persian;
 
+    /// <summary>The Windows notification for an <see cref="ClaudeAccess.Announced"/>: its title and its line.</summary>
+    public (string Title, string Text) Notification(Announcement announced) => announced switch
+    {
+        Announcement.CostReminder => (ReminderTitle, ReminderText),
+        Announcement.MonthLimit => (StopTitle, MonthLimitText),
+        Announcement.SpendLimit => (StopTitle, SpendLimitText),
+        _ => throw new ArgumentOutOfRangeException(nameof(announced), announced, null),
+    };
+
+    /// <summary>A whole number in Persian digits.</summary>
+    private static string InPersianDigits(int number) =>
+        string.Concat(number.ToString(CultureInfo.InvariantCulture).Select(digit => (char)('۰' + (digit - '0'))));
+
     private static readonly AppText Persian = new()
     {
         AppName = "دیکشنری",
         WhilePaused = "دیکشنری: موقتاً خاموش",
+        WhileStopped = "دیکشنری: متوقف",
+        WhileOffline = "دیکشنری: بدون اینترنت",
+        ReminderTitle = $"هزینه‌ی این ماه از {InPersianDigits(ClaudeAccess.ReminderAtUsd)} دلار گذشت",
+        ReminderText = $"مصرف عادی حدود ۵ دلار در ماه است. در {InPersianDigits(ClaudeAccess.StopAtUsd)} دلار، جست‌وجو تا آخر ماه متوقف می‌شود.",
+        StopTitle = "جست‌وجو تا اول ماه بعد متوقف شد",
+        MonthLimitText = $"هزینه‌ی این ماه به {InPersianDigits(ClaudeAccess.StopAtUsd)} دلار رسید. دفترچه‌ی کلمه‌ها مثل همیشه کار می‌کند.",
+        SpendLimitText = "سقف ماهانه‌ی حساب پر شده است. دفترچه‌ی کلمه‌ها مثل همیشه کار می‌کند.",
         OpenMainWindow = "باز کردن پنجره‌ی اصلی",
         DictionaryMode = "حالت دیکشنری",
         DoubleClick = "دوبار کلیک روی کلمه",
@@ -46,6 +80,13 @@ internal sealed record AppText
     {
         AppName = "Dictionary",
         WhilePaused = "Dictionary: paused",
+        WhileStopped = "Dictionary: stopped",
+        WhileOffline = "Dictionary: no internet",
+        ReminderTitle = $"This month's cost passed ${ClaudeAccess.ReminderAtUsd}",
+        ReminderText = $"Normal use is about $5 a month. At ${ClaudeAccess.StopAtUsd}, Lookups stop until the end of the month.",
+        StopTitle = "Lookups stopped until next month",
+        MonthLimitText = $"This month's cost reached ${ClaudeAccess.StopAtUsd}. The Notebook works as always.",
+        SpendLimitText = "The account's monthly limit is reached. The Notebook works as always.",
         OpenMainWindow = "Open the main window",
         DictionaryMode = "Dictionary Mode",
         DoubleClick = "Double-click on a word",

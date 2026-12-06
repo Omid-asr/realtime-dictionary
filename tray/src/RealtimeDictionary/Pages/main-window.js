@@ -47,9 +47,10 @@ function renderOverview() {
   if (!overview) return;
   showStatus(byId("status"), overview);
   // A missing or refused key has its own box above every section.
-  const pausedBox = byId("paused-box");
-  if (overview.notice === "paused") showNotice(pausedBox, overview);
-  else pausedBox.hidden = true;
+  const noticeBox = byId("notice-box");
+  if (NOTICES[overview.notice]?.key) noticeBox.hidden = true;
+  else showNotice(noticeBox, overview);
+  showReminder(byId("reminder-box"), overview);
   byId("lookups").textContent = figure(overview.lookups);
   byId("rejected").textContent = figure(overview.rejected);
   byId("flagged").textContent = figure(overview.flagged);
@@ -177,6 +178,7 @@ document.addEventListener("click", async event => {
   const toggle = /** @type {HTMLElement | null} */ (target.closest("[data-switch]"));
   const choice = /** @type {HTMLElement | null} */ (target.closest("[data-choice]"));
   const turnOn = /** @type {HTMLElement | null} */ (target.closest("[data-turn-on]"));
+  const retry = /** @type {HTMLButtonElement | null} */ (target.closest("[data-retry]"));
   if (turnOn) {
     // Where the ✕ stood, for the keyboard to stay there: the next site's ✕, or the box.
     const at = [...document.querySelectorAll("[data-turn-on]")].indexOf(turnOn);
@@ -196,6 +198,17 @@ document.addEventListener("click", async event => {
       flash(t("پنل به جای اول برگشت."));
     } catch {
       flash(t("تنظیم ذخیره نشد. دوباره امتحان کنید."));
+    }
+  } else if (retry) {
+    retry.disabled = true;
+    try {
+      overview = await tryConnectionAgain();
+      render();
+      flash(overview.notice === "offline" ? t("هنوز به اینترنت وصل نیست.") : t("وصل شد."));
+    } catch {
+      flash(t("برنامه‌ی دیکشنری جواب نداد."));
+    } finally {
+      retry.disabled = false;
     }
   } else if (target.closest("#startup") && settings?.startWithWindows.available) {
     try {

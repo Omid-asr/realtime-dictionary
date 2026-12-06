@@ -60,9 +60,10 @@ internal sealed class MainWindow : Form
 
     /// <summary>
     /// A setting was changed elsewhere (the tray menu, the small window, a page), or in this
-    /// window: the page shows it again, in the language chosen, and so does the title.
+    /// window; or what keeps Lookups from Claude changed. The page shows it all again, in the
+    /// language chosen, and so does the title.
     /// </summary>
-    public void SettingsChanged()
+    public void ShowAgain()
     {
         Text = AppText.In(_server.Settings.Choices.Now).AppName;
         _web?.PostWebMessageAsJson("""{"changed":true}""");

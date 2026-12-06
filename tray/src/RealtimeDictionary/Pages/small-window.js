@@ -1,4 +1,5 @@
-// The small window by the clock: whether the app is ready, the Notebook button, this
+// The small window by the clock: whether the app is ready, and a box when it isn't (with
+// "try again" when it isn't on the internet), the cost reminder, the Notebook button, this
 // month's cost and figures, and the three switches of how a Lookup starts. Its buttons ask
 // the app to open the main window. It tells the window it runs in how tall it is, and when
 // the reader closes it.
@@ -16,6 +17,7 @@ function render() {
   if (!overview) return;
   showStatus(byId("status"), overview);
   showNotice(byId("notice"), overview);
+  showReminder(byId("reminder"), overview);
   byId("cost").textContent = t("{n} دلار", { n: dollars(overview.costNanoUsd) });
   showCost(byId("cost-bar"), overview.costNanoUsd);
   byId("nums").textContent = t("{lookups} جست‌وجو · {rejected} معنیِ ردشده · {flagged} «جواب خوب نبود»",
@@ -39,9 +41,16 @@ document.addEventListener("click", async event => {
   const target = /** @type {HTMLElement} */ (event.target);
   const open = /** @type {HTMLElement | null} */ (target.closest("[data-open]"));
   const toggle = /** @type {HTMLElement | null} */ (target.closest("[data-switch]"));
+  const retry = /** @type {HTMLButtonElement | null} */ (target.closest("[data-retry]"));
   if (open) {
     // An empty section is the main window as it was left.
     await ask("api/open-main-window", { section: open.dataset.open || null }).catch(() => {});
+  } else if (retry) {
+    // Still not on the internet: the box stays as it is, which says so.
+    retry.disabled = true;
+    overview = await tryConnectionAgain().catch(() => overview);
+    retry.disabled = false;
+    render();
   } else if (toggle) {
     // Read again: Pause also changes the status. A switch the app couldn't change stays as
     // it was; this small window has no room for a message, and the app's server failing is

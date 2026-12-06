@@ -18,9 +18,16 @@ async function ask(path, body) {
 const dollars = costNanoUsd => figure((costNanoUsd / 1e9).toFixed(2));
 
 /**
+ * The month's cost, in dollars, at which the app reminds the reader, and at which Lookups stop.
+ * The app's own are `ClaudeAccess.ReminderAtUsd` and `StopAtUsd`; a tray test checks that these agree.
+ */
+const REMINDER_AT = 10;
+const STOP_AT = 20;
+
+/**
  * What stops new Lookups, by the name the app gives it: the box's words, its colour (red
- * for a problem, grey for the reader's own Pause), whether it offers to enter the key, and
- * the status pill's word.
+ * for a problem, yellow for one that may pass in a moment, grey for the reader's own Pause),
+ * whether it offers to enter the key or to try again, and the status pill's word.
  */
 const NOTICES = {
   "key-missing": {
@@ -28,6 +35,7 @@ const NOTICES = {
     text: t("تا کلید را وارد نکنید، معنی کلمه‌های تازه نمی‌آید."),
     look: "stop",
     key: true,
+    retry: false,
     pill: t("متوقف"),
   },
   "key-rejected": {
@@ -35,6 +43,23 @@ const NOTICES = {
     text: t("کلید ممکن است باطل یا اشتباه باشد. کلید درست را از کنسول Anthropic بردارید و دوباره وارد کنید."),
     look: "stop",
     key: true,
+    retry: false,
+    pill: t("متوقف"),
+  },
+  "month-limit": {
+    title: t("جست‌وجو تا اول ماه بعد متوقف است"),
+    text: t("هزینه‌ی این ماه به {stop} دلار رسید. دفترچه و کلمه‌هایی که قبلاً دیده‌اید مثل همیشه کار می‌کنند.", { stop: STOP_AT }),
+    look: "stop",
+    key: false,
+    retry: false,
+    pill: t("متوقف"),
+  },
+  "spend-limit": {
+    title: t("جست‌وجو تا اول ماه بعد متوقف است"),
+    text: t("سقف ماهانه‌ی حساب Anthropic پر شده است، هرچند شمارنده‌ی این برنامه کمتر نشان می‌دهد. دفترچه مثل همیشه کار می‌کند."),
+    look: "stop",
+    key: false,
+    retry: false,
     pill: t("متوقف"),
   },
   paused: {
@@ -42,16 +67,31 @@ const NOTICES = {
     text: t("تا دوباره روشنش نکنید، هیچ جست‌وجویی انجام نمی‌شود."),
     look: "off",
     key: false,
+    retry: false,
     pill: t("موقتاً خاموش"),
   },
+  offline: {
+    title: t("به اینترنت وصل نیست"),
+    text: t("معنی کلمه‌های تازه نمی‌آید. دفترچه و کلمه‌هایی که قبلاً دیده‌اید بدون اینترنت کار می‌کنند."),
+    look: "warn",
+    key: false,
+    retry: true,
+    pill: t("بدون اینترنت"),
+  },
+};
+
+/** The yellow box, until the month ends, once its cost passed the reminder. */
+const COST_REMINDER = {
+  title: t("هزینه‌ی این ماه از {reminder} دلار گذشت", { reminder: REMINDER_AT }),
+  text: t("مصرف عادی حدود ۵ دلار در ماه است. در {stop} دلار، جست‌وجو تا آخر ماه متوقف می‌شود.", { stop: STOP_AT }),
 };
 
 /**
  * @typedef {{ month: string, lookups: number, rejected: number, flagged: number, costNanoUsd: number,
- *   badAnswersOneIn: number | null, averageFirstViewMs: number | null, notice: string }} Overview
+ *   badAnswersOneIn: number | null, averageFirstViewMs: number | null, notice: string, costReminder: boolean }} Overview
  */
 
-/** The pill that says whether the app is ready, stopped, or paused. */
+/** The pill that says whether the app is ready, stopped, paused, or without internet. */
 function showStatus(/** @type {HTMLElement} */ pill, /** @type {Overview} */ overview) {
   const notice = NOTICES[overview.notice];
   pill.textContent = notice ? notice.pill : overview.notice === "none" ? t("آماده") : t("متوقف");
@@ -68,6 +108,25 @@ function showNotice(/** @type {HTMLElement} */ box, /** @type {Overview} */ over
   /** @type {HTMLElement} */ (box.querySelector(".notice-text")).textContent = notice.text;
   const enterKey = box.querySelector(".notice-key");
   if (enterKey) /** @type {HTMLElement} */ (enterKey).hidden = !notice.key;
+  const retry = box.querySelector(".notice-retry");
+  if (retry) /** @type {HTMLElement} */ (retry).hidden = !notice.retry;
+}
+
+/** Shows the yellow reminder box while the month's cost is past the reminder, or hides it. */
+function showReminder(/** @type {HTMLElement} */ box, /** @type {Overview} */ overview) {
+  box.hidden = !overview.costReminder;
+  /** @type {HTMLElement} */ (box.querySelector(".notice-title")).textContent = COST_REMINDER.title;
+  /** @type {HTMLElement} */ (box.querySelector(".notice-text")).textContent = COST_REMINDER.text;
+}
+
+/**
+ * "Try again" in the box that says the app isn't on the internet: the app looks whether
+ * Anthropic can be reached now, and gives back the Overview as it then is. Throws when the
+ * app didn't answer.
+ * @returns {Promise<Overview>}
+ */
+function tryConnectionAgain() {
+  return ask("api/connection/check", {});
 }
 
 /**
@@ -106,10 +165,6 @@ function showChoices(/** @type {Record<string, unknown>} */ settings) {
 function makeChoice(/** @type {HTMLElement} */ button) {
   return ask("api/settings", { [button.dataset.choice ?? ""]: button.dataset.value });
 }
-
-/** The month's cost, in dollars, at which the app reminds the reader, and at which Lookups stop. */
-const REMINDER_AT = 10;
-const STOP_AT = 20;
 
 /**
  * Fills a cost bar to this month's cost: green, yellow from the reminder, red at the stop.

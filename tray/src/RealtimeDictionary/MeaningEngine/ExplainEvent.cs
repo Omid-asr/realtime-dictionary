@@ -20,6 +20,15 @@ public sealed record ExplainEvent
     /// <summary>The reader turned the dictionary off on the page's website: nothing starts there, and nothing is asked.</summary>
     public const string SiteOff = "site-off";
 
+    /// <summary>The month's cost reached the app's own stop ($20): nothing is asked of Claude until the next month.</summary>
+    public const string MonthLimit = "month-limit";
+
+    /// <summary>Anthropic refused the call: the account's or the workspace's monthly spend limit is reached.</summary>
+    public const string SpendLimit = "spend-limit";
+
+    /// <summary>Anthropic's servers could not be reached: most likely this PC is not on the internet.</summary>
+    public const string Offline = "offline";
+
     public required string Type { get; init; }
 
     /// <summary>On start: whether this Lookup is a repeat, answered from the Notebook.</summary>
