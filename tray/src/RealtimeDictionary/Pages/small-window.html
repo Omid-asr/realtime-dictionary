@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>دیکشنری</title>
+<link rel="stylesheet" href="windows.css">
+<script src="windows.js" defer></script>
+<script src="small-window.js" defer></script>
+</head>
+<body class="small">
+<div class="titlebar">
+  <span class="name">📖 دیکشنری <span id="status"></span></span>
+  <button class="x" id="close" title="بستن پنجره (برنامه کنار ساعت می‌ماند)" aria-label="بستن پنجره">✕</button>
+</div>
+<div class="body">
+  <div id="notice" class="box stop" hidden>
+    <b id="notice-title"></b>
+    <span id="notice-text"></span>
+    <br><button class="btn" data-open="key">وارد کردن کلید</button>
+  </div>
+  <button class="primary" data-open="notebook">📒 دفترچه‌ی کلمه‌ها</button>
+  <div class="month">
+    <div class="top"><span>این ماه</span><span class="cost" id="cost"></span></div>
+    <div class="bar" id="cost-bar"></div>
+    <div class="nums" id="nums"></div>
+  </div>
+  <button class="go" data-open=""><span>⚙ تنظیمات و پنجره‌ی اصلی</span><span>←</span></button>
+</div>
+</body>
+</html>

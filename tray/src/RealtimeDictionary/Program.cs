@@ -44,6 +44,7 @@ internal static class Program
                 DataFolder = dataFolder,
                 StartCommand = CanStartOnItsOwn() ? $"\"{Environment.ProcessPath}\" {Background}" : null,
                 OnExitAsked = () => trayApp?.ExitFromAnyThread(),
+                OnOpenMainWindow = section => trayApp?.OpenMainWindowFromAnyThread(section),
             })).GetAwaiter().GetResult();
         }
         catch (IOException e)

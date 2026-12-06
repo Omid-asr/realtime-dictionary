@@ -4,9 +4,9 @@ using System.Windows.Forms;
 namespace RealtimeDictionary.Ui;
 
 /// <summary>
-/// The app as the reader sees it by the clock: the tray icon, its right-click menu, and the
-/// main window, of which there is only ever one. The app runs until Exit, with or without
-/// the window.
+/// The app as the reader sees it by the clock: the tray icon, its right-click menu, the
+/// small window a click on the icon opens, and the main window, of which there is only ever
+/// one. The app runs until Exit, with or without its windows.
 /// </summary>
 internal sealed class TrayApp : ApplicationContext
 {
@@ -16,7 +16,8 @@ internal sealed class TrayApp : ApplicationContext
     private readonly NotifyIcon _icon;
     private readonly SynchronizationContext _ui;
     private readonly RegisteredWaitHandle _secondStart;
-    private MainWindow? _window;
+    private MainWindow? _mainWindow;
+    private SmallWindow? _smallWindow;
     private volatile bool _exiting;
 
     /// <param name="showWindowSignal">Set by a second start of the app, to show this copy's main window.</param>
@@ -38,39 +39,75 @@ internal sealed class TrayApp : ApplicationContext
             ContextMenuStrip = _menu,
             Visible = true,
         };
-        // Until the small window by the clock exists, a click on the icon opens the main window.
+        // A click opens or closes the small window. A double-click is not special: it leaves
+        // the small window open, as a click on a closed one does (the approved prototype).
         _icon.MouseClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left) ShowMainWindow();
+            if (e.Button == MouseButtons.Left) ClickedIcon();
+        };
+        _icon.MouseDoubleClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) ShowSmallWindow();
         };
 
         _secondStart = ThreadPool.RegisterWaitForSingleObject(
             showWindowSignal, (_, _) => _ui.Post(_ => ShowMainWindow(), null), null, Timeout.Infinite, executeOnlyOnce: false);
     }
 
-    /// <summary>Shows the main window, opening it if it is closed, and brings it to the front.</summary>
-    public void ShowMainWindow()
+    /// <summary>
+    /// Shows the main window, opening it if it is closed, and brings it to the front: on a
+    /// section, or as it was left when the section is null.
+    /// </summary>
+    public void ShowMainWindow(string? section = null)
     {
         if (_exiting) return;
-        if (_window is null || _window.IsDisposed) _window = new MainWindow(_server, _dataFolder);
-        _window.ShowInFront();
+        if (_mainWindow is null || _mainWindow.IsDisposed) _mainWindow = new MainWindow(_server, _dataFolder);
+        _mainWindow.ShowInFront(section);
     }
 
-    /// <summary>
-    /// Exit from the main window's own button, which asks from the server's thread. Asked
-    /// again once the app is ending, it does nothing.
-    /// </summary>
-    public void ExitFromAnyThread()
+    /// <summary>The small window's buttons, which ask from the server's thread: it closes, and the main window opens.</summary>
+    public void OpenMainWindowFromAnyThread(string? section) => FromAnyThread(() =>
+    {
+        if (_smallWindow is { IsDisposed: false }) _smallWindow.Dismiss();
+        ShowMainWindow(section);
+    });
+
+    /// <summary>Exit from the main window's own button, which asks from the server's thread.</summary>
+    public void ExitFromAnyThread() => FromAnyThread(Exit);
+
+    /// <summary>Does this on the windows' thread. Asked once the app is ending, it does nothing.</summary>
+    private void FromAnyThread(Action action)
     {
         if (_exiting) return;
         try
         {
-            _ui.Post(_ => Exit(), null);
+            _ui.Post(_ => action(), null);
         }
         catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException)
         {
             // The window thread has already ended: the app is exiting anyway.
         }
+    }
+
+    /// <summary>
+    /// Opens the small window, or closes it when it is open. Pressing on the icon takes the
+    /// focus from an open small window, which closes it, before the click arrives: that
+    /// click then leaves it closed.
+    /// </summary>
+    private void ClickedIcon()
+    {
+        if (_exiting) return;
+        if (_smallWindow is { IsDisposed: false } small && (small.Visible || small.JustClosed))
+            small.Dismiss();
+        else
+            ShowSmallWindow();
+    }
+
+    private void ShowSmallWindow()
+    {
+        if (_exiting) return;
+        if (_smallWindow is null || _smallWindow.IsDisposed) _smallWindow = new SmallWindow(_server, _dataFolder);
+        _smallWindow.ShowByTheClock();
     }
 
     /// <summary>Closes the window and removes the icon. The app ends once its server has stopped.</summary>
@@ -79,7 +116,8 @@ internal sealed class TrayApp : ApplicationContext
         if (_exiting) return;
         _exiting = true;
         _secondStart.Unregister(null);
-        _window?.Close();
+        _smallWindow?.Dispose();
+        _mainWindow?.Close();
         _icon.Visible = false;
         ExitThread();
     }
@@ -95,7 +133,8 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (disposing)
         {
-            _window?.Dispose();
+            _mainWindow?.Dispose();
+            _smallWindow?.Dispose();
             _icon.Dispose();
             _menu.Dispose();
         }

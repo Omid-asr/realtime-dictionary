@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+**From 08:** the small window (`Pages/small-window.html`) has room for the three switches between the month's box and its last row, as in the prototype. Pause also needs a value of Overview's `notice` and a grey status pill («موقتاً خاموش»).
+
 - [ ] The Lookup settings show a line saying Ctrl+click is always on (no switch), and switches for double-click, Dictionary Mode and Pause. The tray menu shows Dictionary Mode and double-click as ticks, and Pause. The small window has the three switches.
 - [ ] Double-click is off by default. When on, a double-click on a word starts a Lookup and the browser still selects the word.
 - [ ] Dictionary Mode is off by default. When on, resting the pointer about 0.7 s on a word starts a Lookup; not again on the same word, and never while the pointer is over the panel.

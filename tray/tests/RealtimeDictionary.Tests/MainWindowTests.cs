@@ -1,15 +1,17 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using RealtimeDictionary.Tests.Support;
 
 namespace RealtimeDictionary.Tests;
 
 /// <summary>
-/// The main window is a page the tray app serves, shown in a window of the app's own; it
-/// uses the same local API as the extension. Only that window may use it: its requests
-/// carry a secret made fresh at each start. Through it the reader enters or replaces the
-/// API key, which never comes back, sets the app to start with Windows, and exits.
+/// The main window, and the small window by the clock, are pages the tray app serves, shown
+/// in windows of the app's own; they use the same local API as the extension. Only those
+/// windows may use it: their requests carry a secret made fresh at each start. Through the
+/// main window the reader enters or replaces the API key, which never comes back, sets the
+/// app to start with Windows, and exits; the small window opens the main window.
 /// </summary>
 public class MainWindowTests
 {
@@ -52,7 +54,7 @@ public class MainWindowTests
 
         using var page = await tray.Window.GetAsync("/app/");
         using var script = await tray.Window.GetAsync("/app/main-window.js");
-        using var style = await tray.Window.GetAsync("/app/main-window.css");
+        using var style = await tray.Window.GetAsync("/app/windows.css");
 
         var policy = string.Join(" ", page.Headers.GetValues("Content-Security-Policy"));
         Assert.Contains("script-src 'self'", policy);
@@ -75,6 +77,70 @@ public class MainWindowTests
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
     }
 
+    // The small window by the clock
+
+    [Fact]
+    public async Task The_small_window_gets_its_page_with_the_Notebook_button_and_the_way_to_the_main_window()
+    {
+        await using var tray = await TrayUnderTest.StartAsync();
+
+        using var page = await tray.Window.GetAsync("/app/small");
+
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Equal("text/html", page.Content.Headers.ContentType?.MediaType);
+        var html = await page.Content.ReadAsStringAsync();
+        Assert.Contains("دفترچه‌ی کلمه‌ها", html);
+        Assert.Contains("تنظیمات و پنجره‌ی اصلی", html);
+    }
+
+    [Theory]
+    [InlineData("notebook")]
+    [InlineData("key")]
+    [InlineData(null)]
+    public async Task The_small_window_asks_the_app_to_open_the_main_window_on_a_section(string? section)
+    {
+        await using var tray = await TrayUnderTest.StartAsync();
+
+        using var open = await tray.Window.PostAsync("/app/api/open-main-window", JsonContent.Create(new { section }));
+
+        Assert.Equal(HttpStatusCode.NoContent, open.StatusCode);
+        Assert.Equal([section], tray.MainWindowAsked);
+    }
+
+    [Fact]
+    public async Task A_section_the_main_window_does_not_have_is_refused()
+    {
+        await using var tray = await TrayUnderTest.StartAsync();
+
+        using var open = await tray.Window.PostAsync("/app/api/open-main-window", JsonContent.Create(new { section = "');alert(1);('" }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, open.StatusCode);
+        Assert.Empty(tray.MainWindowAsked);
+    }
+
+    [Fact]
+    public async Task The_sections_the_small_window_asks_for_are_the_main_windows_and_the_app_opens_each()
+    {
+        await using var tray = await TrayUnderTest.StartAsync();
+        var mainScript = await tray.Window.GetStringAsync("/app/main-window.js");
+        var smallPage = await tray.Window.GetStringAsync("/app/small");
+        var pageSections = Regex.Match(mainScript, @"const SECTIONS = \[([^\]]*)\]").Groups[1].Value
+            .Split(',').Select(name => name.Trim().Trim('"')).ToList();
+        var askedFor = Regex.Matches(smallPage, "data-open=\"([^\"]*)\"").Select(match => match.Groups[1].Value)
+            .Where(name => name.Length > 0).ToList();
+
+        foreach (var section in pageSections)
+        {
+            using var open = await tray.Window.PostAsync("/app/api/open-main-window", JsonContent.Create(new { section }));
+            Assert.Equal(HttpStatusCode.NoContent, open.StatusCode);
+        }
+
+        Assert.Contains("overview", pageSections);
+        Assert.Contains("notebook", askedFor);
+        Assert.All(askedFor, section => Assert.Contains(section, pageSections));
+        Assert.Equal(pageSections, tray.MainWindowAsked);
+    }
+
     // Who may use it
 
     public static TheoryData<string, string?, string?> Strangers => new()
@@ -95,13 +161,17 @@ public class MainWindowTests
         if (secret is not null) stranger.DefaultRequestHeaders.Add(TrayServer.WindowSecretHeader, secret.Replace("{secret}", tray.Server.WindowSecret));
 
         using var page = await stranger.GetAsync("/app/");
+        using var smallPage = await stranger.GetAsync("/app/small");
         using var settings = await stranger.GetAsync("/app/api/settings");
+        using var overview = await stranger.GetAsync("/app/api/overview");
         using var key = await stranger.PostAsync("/app/api/key", JsonContent.Create(new { key = AnotherKey }));
+        using var open = await stranger.PostAsync("/app/api/open-main-window", JsonContent.Create(new { section = "notebook" }));
         using var exit = await stranger.PostAsync("/app/api/exit", null);
 
-        Assert.All([page, settings, key, exit], reply => Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode));
+        Assert.All([page, smallPage, settings, overview, key, open, exit], reply => Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode));
         Assert.Equal(TrayUnderTest.TestApiKey, new ApiKeyStore(tray.DataFolder).Read());
         Assert.False(tray.ExitAsked.Task.IsCompleted, who);
+        Assert.Empty(tray.MainWindowAsked);
     }
 
     [Fact]

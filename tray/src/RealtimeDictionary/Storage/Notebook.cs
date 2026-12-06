@@ -50,6 +50,19 @@ public sealed record LookupForMore(
 /// <param name="Answers">Every answer the Lookup has got, the first one first, rejected or not.</param>
 public sealed record LookupForAnotherMeaning(Guid LookupId, LookupKey Key, string SentText, IReadOnlyList<Explanation> Answers);
 
+/// <summary>One month's figures from the Notebook.</summary>
+/// <param name="AverageFirstViewMs">Over the Lookups whose wait the extension reported; null when none did.</param>
+public sealed record MonthFigures(int Lookups, int Rejected, int Flagged, long CostNanoUsd, int? AverageFirstViewMs)
+{
+    /// <summary>
+    /// Bad answers (the rejected and Flagged ones) as "about 1 in N" Lookups; null when there
+    /// were none. A Lookup rejected more than once makes it 1 in 1, never less.
+    /// </summary>
+    public int? BadAnswersOneIn => Rejected + Flagged is var bad and > 0
+        ? Math.Max(1, (int)Math.Round((double)Lookups / bad, MidpointRounding.AwayFromZero))
+        : null;
+}
+
 /// <summary>
 /// The Notebook: one SQLite file in the app's data folder, opened only by the tray app.
 /// It holds the saved Lookups with their answers and any More, the Reading Sources, the
@@ -501,6 +514,33 @@ public sealed class Notebook : IDisposable
                  WHERE id = $id AND deleted = 0 AND first_words_ms IS NULL
                 """, ("$id", Text(lookupId)), ("$firstWords", firstWordsMs), ("$firstView", firstViewMs), ("$now", Now()));
             return Scalar("SELECT 1 FROM lookup WHERE id = $id AND deleted = 0", ("$id", Text(lookupId))) is not null;
+        }
+    }
+
+    /// <summary>
+    /// How the app did in one month (UTC). Lookups are counted by when they were made,
+    /// deleted ones too; their rejected answers and Flags go with them. The cost is every
+    /// call that ended in the month, whatever came of it.
+    /// </summary>
+    public MonthFigures FiguresOfMonth(DateOnly firstDay)
+    {
+        // Written as the times in the file are: in the Western calendar, whatever Windows is set to.
+        var from = firstDay.ToString("yyyy-MM-dd'T00:00:00.000Z'", CultureInfo.InvariantCulture);
+        var to = firstDay.AddMonths(1).ToString("yyyy-MM-dd'T00:00:00.000Z'", CultureInfo.InvariantCulture);
+        lock (_oneAtATime)
+        {
+            using var command = Command("""
+                SELECT (SELECT COUNT(*) FROM lookup WHERE created_at >= $from AND created_at < $to),
+                       (SELECT COUNT(*) FROM answer a JOIN lookup l ON l.id = a.lookup_id
+                         WHERE a.rejected = 1 AND l.created_at >= $from AND l.created_at < $to),
+                       (SELECT COUNT(*) FROM lookup WHERE flagged = 1 AND created_at >= $from AND created_at < $to),
+                       (SELECT COALESCE(SUM(cost_nano_usd), 0) FROM model_call WHERE created_at >= $from AND created_at < $to),
+                       (SELECT AVG(first_view_ms) FROM lookup WHERE created_at >= $from AND created_at < $to)
+                """, ("$from", from), ("$to", to));
+            using var row = command.ExecuteReader();
+            row.Read();
+            return new(row.GetInt32(0), row.GetInt32(1), row.GetInt32(2), row.GetInt64(3),
+                row.IsDBNull(4) ? null : (int)Math.Round(row.GetDouble(4), MidpointRounding.AwayFromZero));
         }
     }
 

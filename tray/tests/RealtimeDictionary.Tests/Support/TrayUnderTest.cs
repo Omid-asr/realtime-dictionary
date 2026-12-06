@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -32,6 +33,9 @@ public sealed class TrayUnderTest : IAsyncDisposable
     /// <summary>Completed when the reader asks the app to exit from the main window.</summary>
     public TaskCompletionSource ExitAsked { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>The sections the small window asked the main window to open on, in order; null for "where it was".</summary>
+    public ConcurrentQueue<string?> MainWindowAsked { get; } = new();
+
     /// <summary>A client that calls the way the app's own main window does.</summary>
     public HttpClient Window { get; private set; } = null!;
 
@@ -60,6 +64,7 @@ public sealed class TrayUnderTest : IAsyncDisposable
             StartWithWindowsKey = tray.StartWithWindowsKey,
             StartCommand = startCommand,
             OnExitAsked = () => tray.ExitAsked.TrySetResult(),
+            OnOpenMainWindow = section => tray.MainWindowAsked.Enqueue(section),
         };
         try
         {
@@ -125,6 +130,14 @@ public sealed class TrayUnderTest : IAsyncDisposable
     private sealed class Unlock(Action unlock) : IDisposable
     {
         public void Dispose() => unlock();
+    }
+
+    /// <summary>This month's Overview, as the windows read it.</summary>
+    public async Task<JsonElement> OverviewAsync()
+    {
+        using var reply = await Window.GetAsync("/app/api/overview");
+        reply.EnsureSuccessStatusCode();
+        return await reply.Content.ReadFromJsonAsync<JsonElement>();
     }
 
     /// <summary>The settings as the main window reads them.</summary>

@@ -40,6 +40,12 @@ public sealed record TrayServerOptions
 
     /// <summary>Called when the reader exits the app from the main window.</summary>
     public Action? OnExitAsked { get; init; }
+
+    /// <summary>
+    /// Called when the small window asks for the main window, on the section it names
+    /// (null for the section the main window was last on).
+    /// </summary>
+    public Action<string?>? OnOpenMainWindow { get; init; }
 }
 
 /// <summary>
@@ -115,7 +121,7 @@ public sealed class TrayServer : IAsyncDisposable
             lookups = new LookupRunner(new Engine(keys, claudeHttp, options.Clock), notebook);
             var startWithWindows = new StartWithWindows(notebook, options.StartWithWindowsKey, options.StartCommand);
             startWithWindows.Apply();
-            var windowApi = new MainWindowApi(keys, startWithWindows, options.OnExitAsked);
+            var windowApi = new WindowApi(keys, startWithWindows, notebook, options.Clock, options.OnExitAsked, options.OnOpenMainWindow);
             var windowSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             foreach (var port in options.Ports)
             {
@@ -143,7 +149,7 @@ public sealed class TrayServer : IAsyncDisposable
         }
     }
 
-    private static WebApplication Build(int port, Notebook notebook, LookupRunner lookups, MainWindowApi windowApi, string windowSecret)
+    private static WebApplication Build(int port, Notebook notebook, LookupRunner lookups, WindowApi windowApi, string windowSecret)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();

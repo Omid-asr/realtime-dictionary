@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+**From 08:** Overview already counts Flagged Lookups and keeps a deleted Lookup's cost (`Notebook.FiguresOfMonth`; the cost reads only `model_call`). Add the tests here, once Flagging and deleting exist: a Flag shows in Overview's count and its "about 1 in N", and a deleted Lookup's cost stays in the month's total.
+
 - [ ] One click marks an Expression as Known; its Lookups leave the main list and come back with the Known filter. The mark belongs to the Expression's dictionary form, not to one Lookup.
 - [ ] A new Lookup of a Known Expression clears the mark.
 - [ ] A saved Lookup can be Flagged, with an optional short note, and un-Flagged. Flagged Lookups show under the Flagged filter and count in Overview.

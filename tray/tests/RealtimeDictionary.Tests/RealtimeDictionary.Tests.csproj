@@ -25,4 +25,11 @@
     <ProjectReference Include="..\..\src\RealtimeDictionary\RealtimeDictionary.csproj" />
   </ItemGroup>
 
+  <!-- As in the app: the web view's part for WPF windows comes along from its package and clashes with WinForms. -->
+  <Target Name="LeaveOutWebView2ForWpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+
 </Project>

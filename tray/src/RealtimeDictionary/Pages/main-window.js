@@ -1,54 +1,60 @@
 // The main window's page. It talks to the tray app with the same local API as the
-// extension; the window it runs in adds the secret of this start to every request.
+// extension; the window it runs in adds the secret of this start to every request. The
+// section on show is in the address after "#", so the app can open the window on one.
 "use strict";
 
 const SECTIONS = ["overview", "notebook", "lookup", "panel", "sites", "app", "key"];
 
-const KEY_PROBLEMS = {
-  missing: {
-    title: "کلید حساب Anthropic وارد نشده است",
-    text: "تا کلید را وارد نکنید، معنی کلمه‌های تازه نمی‌آید.",
-  },
-  rejected: {
-    title: "Anthropic کلید واردشده را قبول نکرد",
-    text: "کلید ممکن است باطل یا اشتباه باشد. کلید درست را از کنسول Anthropic بردارید و دوباره وارد کنید.",
-  },
-};
-
 /** @type {{ key: { entered: boolean, endsWith: string | null, rejected: boolean }, startWithWindows: { on: boolean, available: boolean } } | null} */
 let settings = null;
+/** @type {Overview | null} */
+let overview = null;
 let section = "overview";
 /** The section the key page goes back to after the key is saved, or when it is left with Cancel. */
 let backFromKey = "overview";
 
-const byId = id => /** @type {HTMLElement} */ (document.getElementById(id));
-
-/** Asks the tray app; a body makes it a POST. Returns the reply's JSON, or null when there is none. */
-async function ask(path, body) {
-  const reply = await fetch(path, body === undefined
-    ? { cache: "no-store" }
-    : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!reply.ok) throw new Error(String(reply.status));
-  return reply.status === 204 ? null : reply.json();
-}
-
 function keyProblem() {
   if (!settings) return null;
-  if (!settings.key.entered) return KEY_PROBLEMS.missing;
-  return settings.key.rejected ? KEY_PROBLEMS.rejected : null;
+  if (!settings.key.entered) return NOTICES["key-missing"];
+  return settings.key.rejected ? NOTICES["key-rejected"] : null;
 }
 
 function show(next) {
   if (next === "key" && section !== "key") backFromKey = section;
   section = next;
+  history.replaceState(null, "", `#${next}`);
   render();
   if (next === "key") byId("key-input").focus();
+}
+
+/** The section the address asks for, or null. */
+function askedSection() {
+  const asked = location.hash.slice(1);
+  return SECTIONS.includes(asked) ? asked : null;
+}
+
+function renderOverview() {
+  if (!overview) return;
+  showStatus(byId("status"), overview);
+  byId("lookups").textContent = fa(overview.lookups);
+  byId("rejected").textContent = fa(overview.rejected);
+  byId("flagged").textContent = fa(overview.flagged);
+  byId("cost").textContent = dollars(overview.costNanoUsd);
+  showCost(byId("cost-bar"), overview.costNanoUsd);
+  const bad = overview.badAnswersOneIn === null
+    ? "جواب‌های بد: این ماه هیچ."
+    : `جواب‌های بد: حدود ۱ از هر ${fa(overview.badAnswersOneIn)} جست‌وجو.`;
+  const wait = overview.averageFirstViewMs === null
+    ? ""
+    : ` میانگین زمان تا دیدن معنی: ${fa((overview.averageFirstViewMs / 1000).toFixed(1))} ثانیه.`;
+  byId("quality").textContent = bad + wait;
 }
 
 function render() {
   for (const id of SECTIONS) byId(id).hidden = id !== section;
   for (const item of document.querySelectorAll("nav .item"))
     item.classList.toggle("on", /** @type {HTMLElement} */ (item).dataset.go === section);
+  renderOverview();
   if (!settings) return;
 
   const problem = keyProblem();
@@ -94,7 +100,7 @@ function flash(text) {
 
 async function load() {
   try {
-    settings = await ask("api/settings");
+    [settings, overview] = await Promise.all([ask("api/settings"), ask("api/overview")]);
   } catch {
     flash("برنامه‌ی دیکشنری جواب نداد.");
     return;
@@ -152,11 +158,17 @@ byId("key-form").addEventListener("submit", async event => {
   }
 });
 
-// A Lookup may have found the key refused while the window was in the background.
+// Lookups made, or the key found refused, while the window was in the background.
 window.addEventListener("focus", load);
+
+// The small window by the clock opens this window on a section.
+window.addEventListener("hashchange", () => {
+  const asked = askedSection();
+  if (asked && asked !== section) show(asked);
+});
 
 // On the first start, before a key is entered, the window opens on the page that asks for it.
 (async () => {
   await load();
-  show(settings && !settings.key.entered ? "key" : "overview");
+  show(askedSection() ?? (settings && !settings.key.entered ? "key" : "overview"));
 })();

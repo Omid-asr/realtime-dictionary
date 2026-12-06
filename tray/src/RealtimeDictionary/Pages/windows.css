@@ -1,4 +1,5 @@
-/* The main window. Look and wording from .scratch/v1/prototypes/main-window.prototype.html (variant AB, window B). */
+/* Both windows: the main window and the small window by the clock. Look and wording from
+   .scratch/v1/prototypes/main-window.prototype.html (variant AB: window B, and window A slim). */
 @font-face {
   font-family: "Vazirmatn";
   src: url("fonts/Vazirmatn-Variable.woff2") format("woff2");
@@ -23,9 +24,11 @@ nav { width: 190px; flex: none; background: var(--soft); border-inline-end: 1px 
 nav .item { font: inherit; text-align: right; border: 0; background: none; border-radius: 8px; padding: 6px 12px; cursor: pointer; color: var(--fg); }
 nav .item:hover { background: #ebe7de; }
 nav .item.on { background: var(--accent-soft); color: #1f4aa8; font-weight: 700; }
+nav .foot { margin-top: auto; padding: 8px 6px 0; }
 .scroll { overflow-y: auto; min-height: 0; flex: 1; }
 .page { padding: 14px 22px; max-width: 760px; }
 .page h2 { font-size: 17px; margin: 0 0 8px; }
+h3 { font-size: 13px; color: var(--muted); font-weight: 700; margin: 16px 0 2px; }
 
 .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .row:last-child { border-bottom: 0; }
@@ -59,3 +62,35 @@ nav .item.on { background: var(--accent-soft); color: #1f4aa8; font-weight: 700;
 .error { color: var(--stop); font-size: 13px; margin: 0; }
 
 .flash { flex: none; background: #20242b; color: #fff; font-size: 13px; padding: 6px 14px; }
+
+.pill { font-size: 12px; font-weight: 500; border-radius: 99px; padding: 1px 11px; white-space: nowrap; }
+.pill.ok { background: #e3f4ea; color: var(--ok); }
+.pill.stop { background: var(--stop-bg); color: var(--stop); }
+
+/* This month's cost, on a bar marked at $10 (a reminder) and $20 (Lookups stop). */
+.bar { position: relative; height: 10px; background: #ebe7de; border-radius: 5px; margin: 8px 0 26px; }
+.bar .fill { position: absolute; inset-block: 0; inset-inline-start: 0; width: 0; border-radius: 5px; background: var(--ok); }
+.bar .fill.warn { background: #e09a1a; }
+.bar .fill.stop { background: var(--stop); }
+.bar .tick { position: absolute; top: -3px; width: 2px; height: 16px; background: #8a857b; }
+.bar .tl { position: absolute; top: 15px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.bar .tl.centred { transform: translateX(50%); }   /* right to left: centred under its mark */
+
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 6px 0 14px; }
+.tile { background: var(--soft); border-radius: 10px; padding: 8px 12px; }
+.tile .n { font-size: 21px; font-weight: 700; line-height: 1.4; }
+.tile .t { font-size: 12px; color: var(--muted); }
+
+/* The small window by the clock: as tall as what it shows. */
+body.small { height: auto; }
+.small .titlebar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 14px; background: var(--soft); border-bottom: 1px solid var(--line); user-select: none; }
+.small .titlebar .name { font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.small .titlebar .x { font: inherit; border: 0; background: none; font-size: 15px; cursor: pointer; color: #555; border-radius: 6px; padding: 2px 9px; }
+.small .titlebar .x:hover { background: #e9e5db; }
+.small .body { padding: 12px 14px 6px; }
+.small .primary { width: 100%; padding: 10px 16px; }
+.small .month { background: var(--soft); border-radius: 10px; padding: 9px 12px 2px; margin: 10px 0 4px; }
+.small .month .top { display: flex; justify-content: space-between; align-items: baseline; }
+.small .month .cost { font-weight: 700; font-size: 17px; }
+.small .month .nums { font-size: 12.5px; color: var(--muted); margin: 0 0 8px; }
+.small .go { display: flex; justify-content: space-between; width: 100%; font: inherit; border: 0; background: none; padding: 10px 0; cursor: pointer; font-weight: 500; color: var(--fg); }

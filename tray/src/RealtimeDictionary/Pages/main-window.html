@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>دیکشنری</title>
-<link rel="stylesheet" href="main-window.css">
+<link rel="stylesheet" href="windows.css">
+<script src="windows.js" defer></script>
 <script src="main-window.js" defer></script>
 </head>
 <body>
@@ -15,6 +16,7 @@
     <button class="item" data-go="panel">پنل</button>
     <button class="item" data-go="sites">سایت‌های خاموش</button>
     <button class="item" data-go="app">برنامه</button>
+    <div class="foot"><span id="status"></span></div>
   </nav>
 
   <main class="scroll"><div class="page">
@@ -26,7 +28,15 @@
 
     <section id="overview" hidden>
       <h2>نمای کلی</h2>
-      <p class="hint">این بخش در مرحله‌های بعد ساخته می‌شود.</p>
+      <h3>این ماه</h3>
+      <div class="tiles">
+        <div class="tile"><div class="n" id="lookups"></div><div class="t">جست‌وجو</div></div>
+        <div class="tile"><div class="n" id="rejected"></div><div class="t">معنیِ ردشده</div></div>
+        <div class="tile"><div class="n" id="flagged"></div><div class="t">«جواب خوب نبود»</div></div>
+        <div class="tile"><div class="n" id="cost"></div><div class="t">دلار هزینه</div></div>
+      </div>
+      <div class="bar" id="cost-bar"></div>
+      <p class="hint" id="quality"></p>
     </section>
 
     <section id="notebook" hidden>

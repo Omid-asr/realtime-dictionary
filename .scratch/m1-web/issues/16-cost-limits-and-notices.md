@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+**From 08:** both windows show the month's cost on the bar from `windows.js`, where $10 and $20 are written once (`REMINDER_AT`, `STOP_AT`); the stop itself belongs in the tray app. Overview's `notice` (`GET /app/api/overview`) says `none`, `key-missing` or `key-rejected`; this ticket adds its other values, and the boxes and the status pill («متوقف») that go with them.
+
 - [ ] When the month's cost passes $10: one Windows notification (once per month) and a yellow box in both windows until the month ends; nothing in the panel; the tray icon is unchanged.
 - [ ] When the month's cost reaches $20: no more model calls until the next month; one Windows notification (once); a red box in both windows; one line in the panel in place of the Explanation; a grey tray icon.
 - [ ] The total is checked before every model call; the stop lifts by itself when the new month (UTC) starts.
