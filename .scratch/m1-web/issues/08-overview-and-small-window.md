@@ -16,14 +16,14 @@
 
 ## Hand checklist
 
-What the tests can't reach. Checked on 2026-12-06 on the development copy, by the agent through clicks and screenshots, unless open. The icon sits among the hidden icons (the ^ by the clock) until the reader drags it onto the taskbar.
+What the tests can't reach. Checked on 2026-12-06 on the development copy: the first two by the agent through clicks and screenshots, the rest by the reader by hand. The icon sits among the hidden icons (the ^ by the clock) until the reader drags it onto the taskbar.
 
 - [x] A click on the icon opens the small window above the taskbar, by the icon: «📖 دیکشنری» with «آماده», the blue «📒 دفترچه‌ی کلمه‌ها» button, this month's cost on the bar with its $10 and $20 marks, the month's numbers in Persian digits, and «⚙ تنظیمات و پنجره‌ی اصلی ←». It is just as tall as what it shows, has rounded corners, and has no frame to drag it by.
 - [x] Its ✕ closes it; so does Esc.
-- [ ] «📒 دفترچه‌ی کلمه‌ها» closes it and opens the main window on the Notebook section; the last row opens the main window as it was left.
-- [ ] A click anywhere else closes it.
-- [ ] With the icon on the taskbar (dragged out of the hidden icons): a second click on the icon closes the open small window; a double-click leaves it open.
-- [ ] The main window's Overview shows the same numbers as the small window, with the share of bad answers and the average wait. (Its look was checked by the agent in a hidden browser with made-up numbers, not in the app.)
+- [x] «📒 دفترچه‌ی کلمه‌ها» closes it and opens the main window on the Notebook section; the last row opens the main window as it was left (closed on «نمای کلی», it came back on «نمای کلی»).
+- [x] A click anywhere else closes it (a click on the main window).
+- [x] With the icon on the taskbar (dragged out of the hidden icons): a second click on the icon closes the open small window; a double-click leaves it open.
+- [x] The main window's Overview shows the same numbers as the small window: Lookups, rejected, Flagged and the cost. (The line with the share of bad answers and the average wait was not looked at by itself; its look was checked by the agent in a hidden browser with made-up numbers.)
 
 ## Comments
 
