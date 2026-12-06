@@ -36,8 +36,25 @@ public sealed class TrayUnderTest : IAsyncDisposable
     /// <summary>The sections the small window asked the main window to open on, in order; null for "where it was".</summary>
     public ConcurrentQueue<string?> MainWindowAsked { get; } = new();
 
+    /// <summary>The files the app asked the reader where to save, in order.</summary>
+    public ConcurrentQueue<FileToSave> FilesAsked { get; } = new();
+
+    /// <summary>
+    /// How the reader answers the app's "Save as" window: by default, the name offered in a
+    /// folder of the test's own; null for cancelled.
+    /// </summary>
+    public Func<FileToSave, string?> ChooseFile { get; set; }
+
+    /// <summary>The test's folder of saved files.</summary>
+    public string SavedFolder => Path.Combine(DataFolder, "saved");
+
     /// <summary>A client that calls the way the app's own main window does.</summary>
     public HttpClient Window { get; private set; } = null!;
+
+    private TrayUnderTest()
+    {
+        ChooseFile = file => Path.Combine(SavedFolder, file.SuggestedName);
+    }
 
     /// <summary>The time the app sees. A test moves it by setting <see cref="TestClock.Now"/>.</summary>
     public TestClock Clock { get; } = new();
@@ -65,6 +82,12 @@ public sealed class TrayUnderTest : IAsyncDisposable
             StartCommand = startCommand,
             OnExitAsked = () => tray.ExitAsked.TrySetResult(),
             OnOpenMainWindow = section => tray.MainWindowAsked.Enqueue(section),
+            ChooseFileToSave = file =>
+            {
+                tray.FilesAsked.Enqueue(file);
+                Directory.CreateDirectory(tray.SavedFolder);
+                return Task.FromResult(tray.ChooseFile(file));
+            },
         };
         try
         {
@@ -208,6 +231,22 @@ public sealed class TrayUnderTest : IAsyncDisposable
         using var reply = await Window.GetAsync("/app/api/notebook/sources");
         reply.EnsureSuccessStatusCode();
         return [.. (await reply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sources").EnumerateArray()];
+    }
+
+    /// <summary>«خروجی برای Anki», as the Notebook asks for it; gives back the reply.</summary>
+    public async Task<JsonElement> AnkiFileAsync()
+    {
+        using var reply = await Window.PostAsJsonAsync("/app/api/notebook/anki", new { });
+        reply.EnsureSuccessStatusCode();
+        return await reply.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    /// <summary>«پشتیبان کامل», as the Notebook asks for it; gives back the reply.</summary>
+    public async Task<JsonElement> BackupAsync()
+    {
+        using var reply = await Window.PostAsJsonAsync("/app/api/notebook/backup", new { });
+        reply.EnsureSuccessStatusCode();
+        return await reply.Content.ReadFromJsonAsync<JsonElement>();
     }
 
     /// <summary>The settings as the main window reads them.</summary>

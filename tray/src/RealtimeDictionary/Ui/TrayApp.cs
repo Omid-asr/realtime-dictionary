@@ -75,6 +75,51 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>Exit from the main window's own button, which asks from the server's thread.</summary>
     public void ExitFromAnyThread() => FromAnyThread(Exit);
 
+    /// <summary>
+    /// Asks the reader where to save a file, in Windows' own "Save as" window over the main
+    /// window, and gives back the path chosen; null when the reader cancelled or the app is ending.
+    /// </summary>
+    public Task<string?> ChooseFileFromAnyThread(FileToSave file)
+    {
+        var chosen = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (_exiting) return Task.FromResult<string?>(null);
+        try
+        {
+            _ui.Post(_ =>
+            {
+                try
+                {
+                    chosen.TrySetResult(_exiting ? null : ChooseFile(file));
+                }
+                catch (Exception e)
+                {
+                    chosen.TrySetException(e);
+                }
+            }, null);
+        }
+        catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException)
+        {
+            // The window thread has already ended: the app is exiting anyway.
+            chosen.TrySetResult(null);
+        }
+        return chosen.Task;
+    }
+
+    private string? ChooseFile(FileToSave file)
+    {
+        using var window = new SaveFileDialog
+        {
+            Title = file.Title,
+            FileName = file.SuggestedName,
+            Filter = file.Filter,
+            AddExtension = true,
+            OverwritePrompt = true,
+        };
+        // Over the main window, which waits for it, as any program's "Save as" does.
+        var answer = _mainWindow is { IsDisposed: false, Visible: true } main ? window.ShowDialog(main) : window.ShowDialog();
+        return answer == DialogResult.OK ? window.FileName : null;
+    }
+
     /// <summary>Does this on the windows' thread. Asked once the app is ending, it does nothing.</summary>
     private void FromAnyThread(Action action)
     {

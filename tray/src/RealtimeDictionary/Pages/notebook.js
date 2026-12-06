@@ -8,6 +8,9 @@
 // list, «جواب خوب نبود» Flags its answer with a short note, and Lookups can be moved to
 // another Reading Source or deleted, one, several chosen, or a whole Reading Source, after
 // one confirmation. A Reading Source is renamed from its heading in «بر اساس منبع».
+//
+// And the reader takes their Lookups out: a file for Anki with the ones not sent before, and
+// a full backup that opens in Excel. The tray app asks where to save each.
 "use strict";
 
 /**
@@ -922,6 +925,34 @@ const notebookSection = (() => {
       case "end-choosing": setChoosing(false); break;
     }
   });
+
+  // Taking the Lookups out
+
+  /**
+   * «خروجی برای Anki» and «پشتیبان کامل»: the tray app asks where to save, then writes the
+   * file. While it works the button can't be pressed again; nothing is said when the reader
+   * cancels. The Anki file marks its Lookups sent, so they won't come in the next one.
+   */
+  const outButtons = /** @type {HTMLButtonElement[]} */ ([...document.querySelectorAll("[data-out]")]);
+
+  async function takeOut(/** @type {HTMLButtonElement} */ button) {
+    const anki = button.dataset.out === "anki";
+    // One file at a time: the second button would open a second Save window over the first.
+    for (const each of outButtons) each.disabled = true;
+    try {
+      const done = await ask(anki ? "api/notebook/anki" : "api/notebook/backup", {});
+      if (done.cancelled) return;
+      if (!anki) flash("پشتیبان ذخیره شد.");
+      else if (done.cards === 0) flash("کلمه‌ی تازه‌ای برای Anki نیست.");
+      else flash(`${fa(done.cards)} کارت در فایل ذخیره شد. در Anki با Import واردش کنید.`);
+    } catch {
+      flash("فایل ذخیره نشد. دوباره یا در جای دیگری امتحان کنید.");
+    } finally {
+      for (const each of outButtons) each.disabled = false;
+    }
+  }
+
+  for (const button of outButtons) button.addEventListener("click", () => takeOut(button));
 
   byId("nb-choose").addEventListener("click", () => setChoosing(!choosing));
 

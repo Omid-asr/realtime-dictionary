@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
+using RealtimeDictionary.Export;
 using RealtimeDictionary.MeaningEngine;
 using RealtimeDictionary.Storage;
 
@@ -36,9 +38,10 @@ public sealed record MoveRequest(IReadOnlyList<Guid>? LookupIds, Guid? SourceId,
 /// </summary>
 /// <param name="onExitAsked">Called when the reader exits the app from the main window.</param>
 /// <param name="onOpenMainWindow">Called when the small window asks for the main window, on a section or null.</param>
+/// <param name="chooseFileToSave">Asks the reader where to save a file; null for cancelled.</param>
 internal sealed class WindowApi(
     ApiKeyStore keys, StartWithWindows startWithWindows, Notebook notebook, TimeProvider clock,
-    Action? onExitAsked, Action<string?>? onOpenMainWindow)
+    Action? onExitAsked, Action<string?>? onOpenMainWindow, Func<FileToSave, Task<string?>>? chooseFileToSave)
 {
     /// <summary>The pages' files, by the address under /app/ they are served at.</summary>
     private static readonly IReadOnlyDictionary<string, (string Name, string ContentType)> Files =
@@ -136,6 +139,7 @@ internal sealed class WindowApi(
             notebook.InFull(lookupId) is { } lookup ? Results.Json(InFullShown(lookup), json) : Results.NotFound());
 
         MapNotebookChanges(app, json);
+        MapTakingOut(app, json);
 
         app.MapPost("/app/api/open-main-window", async (HttpContext context) =>
         {
@@ -221,6 +225,79 @@ internal sealed class WindowApi(
     }
 
     private static bool IsSourceName(string name) => name.Trim().Length is > 0 and <= Notebook.SourceNameLength;
+
+    /// <summary>
+    /// What the reader takes out of the Notebook: the file for Anki and the full backup. Each
+    /// asks the reader where to save it, in Windows' own window, and answers whether it was
+    /// saved; 500 when the file couldn't be written there.
+    /// </summary>
+    private void MapTakingOut(WebApplication app, JsonSerializerOptions json)
+    {
+        // Only the Lookups not sent before; they count as sent once the file is written.
+        app.MapPost("/app/api/notebook/anki", async () =>
+        {
+            var nothingNew = Results.Json(new { cards = 0, cancelled = false }, json);
+            if (notebook.ForAnki().Count == 0) return nothingNew;
+            var file = new FileToSave("ذخیره‌ی فایل برای Anki", $"dictionary-anki-{Today()}.txt", "فایل متنی (*.txt)|*.txt");
+            if (await ChooseAsync(file) is not { } path) return Results.Json(new { cards = 0, cancelled = true }, json);
+            // Read again: while the reader chose where, a Lookup may have got another meaning in the browser.
+            var cards = notebook.ForAnki();
+            if (cards.Count == 0) return nothingNew;
+            // UTF-8 without a mark at its start, which Anki would read as part of its first header line.
+            if (!await SaveAsync(path, new UTF8Encoding(false).GetBytes(AnkiFile.Text(cards))))
+                return Results.StatusCode(StatusCodes.Status500InternalServerError);
+            notebook.MarkSentToAnki([.. cards.Select(card => card.Row.LookupId)]);
+            return Results.Json(new { cards = cards.Count, cancelled = false }, json);
+        });
+
+        app.MapPost("/app/api/notebook/backup", async () =>
+        {
+            var file = new FileToSave("ذخیره‌ی پشتیبان کامل", $"dictionary-backup-{Today()}.xlsx", "فایل Excel (*.xlsx)|*.xlsx");
+            if (await ChooseAsync(file) is not { } path) return Results.Json(new { saved = false, cancelled = true }, json);
+            using var workbook = new MemoryStream();
+            BackupWorkbook.Write(notebook.Backup(), workbook, clock.LocalTimeZone);
+            return await SaveAsync(path, workbook.ToArray())
+                ? Results.Json(new { saved = true, cancelled = false }, json)
+                : Results.StatusCode(StatusCodes.Status500InternalServerError);
+        });
+    }
+
+    /// <summary>Today's date on this PC, as a file name carries it.</summary>
+    private string Today() => clock.GetLocalNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private Task<string?> ChooseAsync(FileToSave file) => chooseFileToSave?.Invoke(file) ?? Task.FromResult<string?>(null);
+
+    /// <summary>
+    /// Writes a whole file; false when it can't be written there (no such folder, no right to,
+    /// the disk full). It is written beside its place first and moved there once it is whole
+    /// and on the disk, so a file it replaces is never left half overwritten.
+    /// </summary>
+    private static async Task<bool> SaveAsync(string path, byte[] bytes)
+    {
+        var whileWriting = Path.Combine(Path.GetDirectoryName(path) ?? "", $"~{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await using (var file = new FileStream(whileWriting, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true))
+            {
+                await file.WriteAsync(bytes);
+                file.Flush(flushToDisk: true);
+            }
+            File.Move(whileWriting, path, overwrite: true);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            try
+            {
+                File.Delete(whileWriting);
+            }
+            catch (Exception left) when (left is IOException or UnauthorizedAccessException)
+            {
+                // No such folder, or it can't be touched there: then nothing was left in it either.
+            }
+            return false;
+        }
+    }
 
     /// <summary>A row of the Notebook's list as the main window gets it. No address is in it.</summary>
     private static Dictionary<string, object?> RowShown(NotebookRow row) => new()

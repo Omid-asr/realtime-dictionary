@@ -57,7 +57,13 @@
         <button class="chipb" data-filter="known" aria-pressed="false">بلدم</button>
         <button class="chipb nb-choose" id="nb-choose" aria-pressed="false">انتخاب چند کلمه</button>
       </div>
-      <p class="hint" id="nb-count"></p>
+      <div class="nb-countline">
+        <p class="hint" id="nb-count"></p>
+        <span class="nb-out">
+          <button class="btn" id="nb-anki" data-out="anki" title="کلمه‌هایی که هنوز به Anki نرفته‌اند و «بلدم» نخورده‌اند، در یک فایل">خروجی برای <bdi>Anki</bdi></button>
+          <button class="btn" id="nb-backup" data-out="backup" title="همه‌ی دفترچه در یک فایل Excel">پشتیبان کامل</button>
+        </span>
+      </div>
       <div id="nb-list"></div>
       <p class="hint nb-empty" id="nb-empty" hidden></p>
       <button class="btn nb-next" id="nb-next" hidden>کلمه‌های بیشتر</button>

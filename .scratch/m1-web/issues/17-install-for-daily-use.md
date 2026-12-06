@@ -8,6 +8,8 @@
 
 **From 07:** a copy that carries its own .NET adds itself to Windows' start list on its own (`Program.CanStartOnItsOwn`); a development copy never does. So the hand check of starting with Windows, in ticket 07's checklist, is done here, on the installed copy.
 
+**From 11:** the tray app uses `DocumentFormat.OpenXml` 3.5.1 and `DocumentFormat.OpenXml.Framework` 3.5.1 (Microsoft's Open XML SDK, MIT) for the backup workbook. Put them in the licence list; MIT asks for its notice to ship with the app.
+
 - [ ] One step builds the tray app as a single self-contained program, puts it in the user's programs folder and makes the Start menu and desktop shortcuts.
 - [ ] After installing, the app starts with Windows, and the shortcuts open the main window.
 - [ ] Installing a newer build over an older one keeps the Notebook, the settings and the API key.

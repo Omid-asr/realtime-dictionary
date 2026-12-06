@@ -94,7 +94,8 @@ h3 { font-size: 13px; color: var(--muted); font-weight: 700; margin: 16px 0 2px;
 .chipb { font: inherit; font-size: 12px; border: 1px solid #cfcabf; background: #fff; border-radius: 99px; padding: 0 10px; cursor: pointer; color: var(--fg); }
 .chipb:hover { background: var(--soft); }
 .chipb.on { background: var(--accent-soft); border-color: var(--accent); color: #1f4aa8; }
-#nb-count { margin-top: 6px; }
+.nb-countline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 6px; }
+.nb-out { display: flex; gap: 6px; margin-inline-start: auto; }
 .nb-empty { margin: 14px 0; font-size: 13.5px; }
 .nb-next { display: block; margin: 12px auto; }
 

@@ -45,6 +45,7 @@ internal static class Program
                 StartCommand = CanStartOnItsOwn() ? $"\"{Environment.ProcessPath}\" {Background}" : null,
                 OnExitAsked = () => trayApp?.ExitFromAnyThread(),
                 OnOpenMainWindow = section => trayApp?.OpenMainWindowFromAnyThread(section),
+                ChooseFileToSave = file => trayApp?.ChooseFileFromAnyThread(file) ?? Task.FromResult<string?>(null),
             })).GetAwaiter().GetResult();
         }
         catch (IOException e)

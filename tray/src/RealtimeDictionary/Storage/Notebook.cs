@@ -156,7 +156,7 @@ public sealed record NotebookPage(int Total, IReadOnlyList<NotebookRow> Rows);
 /// Things that are counted (repeats, model calls, answers) are rows that are added,
 /// never numbers that are changed.
 /// </summary>
-public sealed class Notebook : IDisposable
+public sealed partial class Notebook : IDisposable
 {
     public const string FileName = "notebook.db";
 
@@ -568,7 +568,8 @@ public sealed class Notebook : IDisposable
     /// <summary>
     /// Saves the answer that takes the place of a Lookup's rejected ones, with the model
     /// call that paid for it. From now on it is the answer the Lookup shows, and the Lookup
-    /// names its Expression and where that is in the sentence.
+    /// names its Expression and where that is in the sentence. A Lookup sent to Anki before
+    /// goes in the next Anki file again, so its card there takes the new answer.
     /// </summary>
     /// <param name="key">The Lookup's sentence and pointed word.</param>
     public void SaveAnotherAnswer(Guid lookupId, LookupKey key, Explanation explanation, ModelCall call)
@@ -580,7 +581,7 @@ public sealed class Notebook : IDisposable
             var sentence = (string)Scalar("SELECT sentence FROM lookup WHERE id = $id", ("$id", Text(lookupId)))!;
             Run("""
                 UPDATE lookup SET expression = $expression, dictionary_form = $form, highlight = $highlight,
-                                  highlight_spans = $spans, shown_part = $shown, changed_at = $now
+                                  highlight_spans = $spans, shown_part = $shown, sent_to_anki = 0, changed_at = $now
                  WHERE id = $id
                 """,
                 ("$id", Text(lookupId)), ("$now", Now()),

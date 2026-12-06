@@ -46,7 +46,20 @@ public sealed record TrayServerOptions
     /// (null for the section the main window was last on).
     /// </summary>
     public Action<string?>? OnOpenMainWindow { get; init; }
+
+    /// <summary>
+    /// Asks the reader where to save a file the Notebook makes (Windows' own "Save as" window),
+    /// and gives back the path chosen, or null when the reader cancelled. The tests answer it
+    /// themselves.
+    /// </summary>
+    public Func<FileToSave, Task<string?>>? ChooseFileToSave { get; init; }
 }
+
+/// <summary>A file the app is about to save, as the reader is asked where.</summary>
+/// <param name="Title">What the window asking says it is for.</param>
+/// <param name="SuggestedName">The file name offered.</param>
+/// <param name="Filter">The kind of file, as Windows' window lists it: "description|*.ext".</param>
+public sealed record FileToSave(string Title, string SuggestedName, string Filter);
 
 /// <summary>
 /// The tray app's local API: what the browser extension and the app's own windows talk to.
@@ -121,7 +134,8 @@ public sealed class TrayServer : IAsyncDisposable
             lookups = new LookupRunner(new Engine(keys, claudeHttp, options.Clock), notebook);
             var startWithWindows = new StartWithWindows(notebook, options.StartWithWindowsKey, options.StartCommand);
             startWithWindows.Apply();
-            var windowApi = new WindowApi(keys, startWithWindows, notebook, options.Clock, options.OnExitAsked, options.OnOpenMainWindow);
+            var windowApi = new WindowApi(keys, startWithWindows, notebook, options.Clock, options.OnExitAsked, options.OnOpenMainWindow,
+                options.ChooseFileToSave);
             var windowSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             foreach (var port in options.Ports)
             {
