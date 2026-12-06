@@ -32,7 +32,8 @@ public static class MeaningEngineSetup
     /// (the user's choice, 2026-12-05). Version 4 adds what the panel needs for text that
     /// isn't an ordinary English word (2026-12-06): the KIND labels abbreviation and name,
     /// the language of a foreign word, the short answer for a name, and the one line
-    /// NO EXPLANATION for a text that isn't English. The Test Set has not been run on it yet.
+    /// NO EXPLANATION for a text that isn't English. Its Test Set check (2026-12-06, with 13
+    /// new sentences) found no answer with a different meaning.
     /// </summary>
     public static readonly string Instructions = ReadPrompt("system-prompt-v4.txt");
 

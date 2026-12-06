@@ -16,7 +16,7 @@
 - [x] When no sentence end is found within about 300 words, about 150 words on each side are sent.
 - [x] The Notebook keeps the whole sentence as the Lookup's identity. For display, a sentence above about 40 words is cut around the Expression at clause punctuation, with "…" at the cut ends, wide enough to hold every HIGHLIGHT word.
 - [x] About ten new test sentences for these cases are added beside the Test Set for the quality check.
-- [x] After this ticket, Claude suggests a Test Set check to the user, with a one-line reason and its cost; it runs only if the user says yes, and the user sees only answers with a different meaning. (Suggested on 2026-12-06.)
+- [x] After this ticket, Claude suggests a Test Set check to the user, with a one-line reason and its cost; it runs only if the user says yes, and the user sees only answers with a different meaning. (Suggested on 2026-12-06; the user said yes, and it was run the same day: see the comments.)
 
 ## Comments
 
@@ -80,4 +80,19 @@ Also:
 - **The new sentences have no approved Persian yet.** The check compares their kind, meaning and outcome, not their Persian.
 - **A name's answer uses the Explanation type.** Only its KIND says it is a name.
 - **Nothing reads `shown_part` yet.** The Notebook window, in a later ticket, will show it.
-- **The Test Set has not been run on version 4.** The check was suggested to the user (the last box), and runs only if the user says yes.
+
+### The Test Set check (2026-12-06)
+
+The user said yes. [retest_v4.py](../../v1/prototypes/meaning-quality-test.prototype/retest_v4.py) ran Explain on the 54 Test Set sentences and the 13 new ones, with the tray app's own instructions and request (Sonnet 5.5, effort low). It checked the answers automatically. Then Opus 5.5 compared each meaning with the answer key (the 54) or the expected meaning (the 13); the three texts that aren't English were checked automatically only. Round `v4` in `retest-results.jsonl` and `retest-judge.jsonl`. **Cost: $1.01** ($0.21 Sonnet, $0.80 Opus).
+
+- **Different meaning: 0.** As good: 53; worse: 11 (a weaker equivalent, such as «شماتت» for "Schadenfreude"). Nothing was shown to the user.
+- **No Test Set sentence was taken for a name, an abbreviation or text that isn't English.** "Nice work, Sherlock" stays sarcasm.
+- **The 13 new sentences:**
+  - Priya, Lisbon and Microsoft are names, each with its one Persian spelling and no guessed facts.
+  - "Rose petals" is the flower: KIND `literal`, where `word` was expected; not a name.
+  - "a Trojan horse" is an idiom.
+  - NATO and ASAP are abbreviations.
+  - Schadenfreude is `word, German`; carte blanche is `fixed phrase, French, formal`.
+  - The French sentence, the line of code and the garbled text each got one `NO EXPLANATION` line.
+  - "call off" in the 65-word sentence is right.
+- **Still there from the last re-test (r8):** HIGHLIGHT misses or the Expression is too small in #20 "Oh great", #22 "Nice work, Sherlock", #32 and #36 "take … with a pinch of salt", #35 "can take it or leave it", #38 "her heart sank", and #33 "freshly squeezed".
