@@ -291,13 +291,19 @@ public sealed class TrayUnderTest : IAsyncDisposable
     public IAsyncEnumerable<JsonElement> ExplainAsync(object request, CancellationToken cancel = default) =>
         StreamAsync("/explain", request, cancel);
 
-    /// <summary>Sends More for a saved Lookup and returns the reply's events as they arrive.</summary>
-    public IAsyncEnumerable<JsonElement> MoreAsync(string lookupId, CancellationToken cancel = default) =>
-        StreamAsync("/more", new { lookupId }, cancel);
+    /// <summary>
+    /// Sends More for a saved Lookup, from a panel on a page of this host, and returns the
+    /// reply's events as they arrive.
+    /// </summary>
+    public IAsyncEnumerable<JsonElement> MoreAsync(string lookupId, string site = "example.com", CancellationToken cancel = default) =>
+        StreamAsync("/more", new { lookupId, site }, cancel);
 
-    /// <summary>Sends Another meaning for a saved Lookup and returns the reply's events as they arrive.</summary>
-    public IAsyncEnumerable<JsonElement> AnotherMeaningAsync(string lookupId, CancellationToken cancel = default) =>
-        StreamAsync("/another-meaning", new { lookupId }, cancel);
+    /// <summary>
+    /// Sends Another meaning for a saved Lookup, from a panel on a page of this host, and
+    /// returns the reply's events as they arrive.
+    /// </summary>
+    public IAsyncEnumerable<JsonElement> AnotherMeaningAsync(string lookupId, string site = "example.com", CancellationToken cancel = default) =>
+        StreamAsync("/another-meaning", new { lookupId, site }, cancel);
 
     private async IAsyncEnumerable<JsonElement> StreamAsync(
         string path, object request, [EnumeratorCancellation] CancellationToken cancel)

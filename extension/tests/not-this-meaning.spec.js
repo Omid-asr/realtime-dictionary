@@ -97,7 +97,7 @@ test.describe('a click on the link', () => {
 
     await expectTheOtherReading(panel, page);
     expect(tray.anothers).toHaveLength(1);
-    expect(tray.anothers[0].body).toEqual({ lookupId: TURNED_DOWN_ID });
+    expect(tray.anothers[0].body).toEqual({ lookupId: TURNED_DOWN_ID, site: 'localhost' });
     expect(tray.anothers[0].headers.origin).toBe(EXTENSION_ORIGIN);
     expect(tray.anothers[0].headers['content-type']).toBe('application/json');
     expect(tray.explains).toHaveLength(1);
@@ -193,7 +193,7 @@ test.describe('a click on the link', () => {
     await expect(panel.equivalents).toBeHidden();   // the second answer's, not the third's
     expect(await highlightedIn(page)).toEqual(['turned']);
     expect(tray.anothers).toHaveLength(2);
-    expect(tray.anothers[1].body).toEqual({ lookupId: TURNED_DOWN_ID });
+    expect(tray.anothers[1].body).toEqual({ lookupId: TURNED_DOWN_ID, site: 'localhost' });
   });
 
   test('leaves the focus in the page and the panel open', async ({ page, tray, site }) => {

@@ -143,7 +143,7 @@ export async function tapCtrl(page, times = 2) {
  * may be anything.
  *
  * @param {import('@playwright/test').BrowserContext} context
- * @param {{ paused?: boolean, doubleClick?: boolean, dictionaryMode?: boolean, explanationLanguage?: string, textSize?: string }} expected
+ * @param {{ paused?: boolean, doubleClick?: boolean, dictionaryMode?: boolean, explanationLanguage?: string, textSize?: string, sitesOff?: string[] }} expected
  */
 export async function settingsKept(context, expected) {
   const background = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
@@ -189,6 +189,8 @@ export function panelOn(page) {
     moreStatus: panel.locator('[data-field="more-status"]'),
     /** «این معنی نیست؟» in the bottom line, and the one line that can stand under it. */
     notThisMeaningLink: panel.locator('[data-action="not-this-meaning"]'),
+    /** «در این سایت خاموش شود», at the end of the bottom line. */
+    turnOffLink: panel.locator('[data-action="turn-off-site"]'),
     anotherMeaningStatus: panel.locator('[data-field="another-meaning-status"]'),
     notice: panel.locator('[data-field="notice"]'),
     saved: panel.locator('[data-field="saved"]'),

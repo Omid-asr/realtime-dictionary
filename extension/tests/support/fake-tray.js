@@ -131,10 +131,13 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
   /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */
   const settingsChanges = [];
   /**
-   * The settings the pages follow, as the app keeps them: the switches all off at first, and
-   * a Persian panel at the medium text size.
+   * The settings the pages follow, as the app keeps them: the switches all off at first, a
+   * Persian panel at the medium text size, and no site turned off.
+   * @type {{ paused: boolean, doubleClick: boolean, dictionaryMode: boolean, explanationLanguage: string, textSize: string, sitesOff: string[] }}
    */
-  const settings = { paused: false, doubleClick: false, dictionaryMode: false, explanationLanguage: 'Persian', textSize: 'medium' };
+  const settings = {
+    paused: false, doubleClick: false, dictionaryMode: false, explanationLanguage: 'Persian', textSize: 'medium', sitesOff: [],
+  };
   let explainScript = whole(TURNED_DOWN);
   let moreScript = whole(TURNED_DOWN_MORE);
   let anotherScript = whole(DOWN_ALONE);
@@ -185,9 +188,15 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
       for await (const chunk of request) text += chunk;
       const body = JSON.parse(text);
       settingsChanges.push({ headers: request.headers, body });
-      // As the app: a page can change only Dictionary Mode.
-      if (typeof body.dictionaryMode !== 'boolean') return response.writeHead(400).end();
-      settings.dictionaryMode = body.dictionaryMode;
+      // As the app: a page can change only Dictionary Mode, and turn sites off, named without
+      // "www." when what follows is still a website's name ("www.com" stays).
+      const sites = Array.isArray(body.turnOffSites) ? body.turnOffSites : [];
+      if (typeof body.dictionaryMode !== 'boolean' && sites.length === 0) return response.writeHead(400).end();
+      if (typeof body.dictionaryMode === 'boolean') settings.dictionaryMode = body.dictionaryMode;
+      for (const host of sites) {
+        const site = String(host).replace(/^www\.(?=.*\.)/, '');
+        if (!settings.sitesOff.includes(site)) settings.sitesOff = [...settings.sitesOff, site].sort();
+      }
       response.writeHead(200, { 'Content-Type': 'application/json' });
       response.end(JSON.stringify(settings));
       return;

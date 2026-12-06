@@ -2,10 +2,11 @@
 // Starts a Lookup when the reader holds Ctrl and clicks a word; also, when the reader has
 // turned them on, on a double-click on a word, and in Dictionary Mode when the pointer
 // rests on a word. Pressing Ctrl twice turns Dictionary Mode on or off. While the reader
-// has paused the app, nothing starts a Lookup. It shows the answer in the panel as the
-// background script passes it on, lights up the Expression in the page, asks for More or
-// for another meaning when the reader clicks their links, and closes all of it again on
-// Esc, a click outside, or the panel's ✕.
+// has paused the app, nothing starts a Lookup; on a website the reader turned off, nothing
+// of the dictionary happens at all. It shows the answer in the panel as the background
+// script passes it on, lights up the Expression in the page, asks for More or for another
+// meaning when the reader clicks their links, and closes all of it again on Esc, a click
+// outside, or the panel's ✕.
 //
 // Only what the reader's own hand did counts (`isTrusted`): a script of the page could
 // otherwise make up clicks and key presses that start paid Lookups, or turn Dictionary
@@ -84,7 +85,7 @@ document.addEventListener('click', (event) => {
 // A double-click on a word, when the reader has turned that on. The browser still selects
 // the word, as it always does.
 document.addEventListener('dblclick', (event) => {
-  if (!event.isTrusted || !settings.doubleClick || settings.paused || isCutOff()) return;
+  if (!event.isTrusted || !settings.doubleClick || nothingStarts() || isCutOff()) return;
   if (event.button !== 0 || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
   if (isOffLimits(event.target)) return;
   const pointed = findPointedWord(event.clientX, event.clientY);
@@ -97,7 +98,7 @@ document.addEventListener('dblclick', (event) => {
 let rest = { timer: 0, x: -1, y: -1 };
 
 document.addEventListener('mousemove', (event) => {
-  if (!event.isTrusted || !settings.dictionaryMode || settings.paused || isCutOff()) return;
+  if (!event.isTrusted || !settings.dictionaryMode || nothingStarts() || isCutOff()) return;
   // A button held down: the reader is selecting or dragging.
   if (event.buttons !== 0) {
     stopResting();
@@ -130,7 +131,7 @@ function stopResting() {
  */
 function restedAt(x, y) {
   rest.timer = 0;
-  if (!settings.dictionaryMode || settings.paused || isCutOff()) return;
+  if (!settings.dictionaryMode || nothingStarts() || isCutOff()) return;
   if (isOffLimits(document.elementFromPoint(x, y))) return;
   const pointed = findPointedWord(x, y);
   if (pointed && lookedUpLast && isSameWord(pointed, lookedUpLast)) return;
@@ -193,9 +194,10 @@ function focusedElement() {
  * Turns Dictionary Mode over, and says so on the page. While paused it is turned over
  * all the same, for when the reader turns Pause off, and the notice says that nothing
  * starts a Lookup until then. Turned off, it also closes the panel on this page, as the
- * prototype does.
+ * prototype does. On a website the reader turned off, Ctrl twice is the page's own.
  */
 function flipDictionaryMode() {
+  if (isSiteOff()) return;
   const on = !settings.dictionaryMode;
   if (!changeDictionaryMode(on)) return;
   if (!on) endLookup();
@@ -204,11 +206,22 @@ function flipDictionaryMode() {
 }
 
 // The settings changed: in the app, or on another page.
-settingsListeners.push(({ paused, dictionaryMode }) => {
-  if (!dictionaryMode || paused) stopResting();
-  // Paused: the dictionary steps out of the way, its panel too.
-  if (paused) endLookup();
+settingsListeners.push(({ dictionaryMode }) => {
+  if (!dictionaryMode || nothingStarts()) stopResting();
+  // Paused, or this site turned off: the dictionary steps out of the way, its panel too.
+  if (nothingStarts()) endLookup();
 });
+
+/** Whether nothing starts a Lookup on this page now: the reader paused the app, or turned this website off. */
+function nothingStarts() {
+  return settings.paused || isSiteOff();
+}
+
+/** "Turn off on this site" in the panel: the dictionary steps out of this website's pages, this panel first. */
+function turnOffHere() {
+  turnOffThisSite();
+  endLookup();
+}
 
 // The press that begins such a click would unselect what the reader had selected in the
 // page. It is not a click in the text, so the selection stays.
@@ -257,12 +270,13 @@ function wordToLookUp(event) {
 /**
  * Whether a click or a press of the mouse is one that asks for a Lookup: the reader's own,
  * Ctrl with the left button alone, not on the panel and not where the reader types, while
- * the app isn't paused. Paused, the click is the browser's: a link under it opens in a new tab.
+ * the app isn't paused and the site isn't off. Paused, or on a site turned off, the click is
+ * the browser's: a link under it opens in a new tab.
  *
  * @param {MouseEvent} event
  */
 function isForLookup(event) {
-  if (!event.isTrusted || settings.paused) return false;
+  if (!event.isTrusted || nothingStarts()) return false;
   if (!event.ctrlKey || event.button !== 0 || event.shiftKey || event.altKey || event.metaKey) return false;
   return !isOffLimits(event.target);
 }
@@ -313,6 +327,7 @@ function startLookup(pointed, trigger) {
     onClosed: endLookup,
     onRetry: () => startLookup(pointed, trigger),
     onMoved: rememberPanelPosition,
+    onTurnOff: turnOffHere,
   });
   /** @type {LookupOnScreen} */
   const lookup = { panel, pointed, look, trigger, port: null, asked: { more: null, 'another-meaning': null }, lit: [] };
@@ -403,14 +418,15 @@ function askToExplain(lookup, clickedAt) {
       const firstViewMs = since();
       panel.host.dataset.allMs = String(firstViewMs);
       if (!saidNoExplanation) showEnd(lookup, event);
+      panel.offerTurnOff();
       // Only this script saw both the click and the words on screen. A repeat was no wait
       // for Claude, so it says nothing about speed.
       if (event.saved && event.lookupId && !repeat && firstWordsMs !== null) {
         port.postMessage({ type: 'timing', lookupId: event.lookupId, firstWordsMs, firstViewMs });
       }
-    } else if (event.type === 'notice' && event.kind === 'paused') {
-      // This page's copy of the settings was older than the reader's Pause: no panel, as
-      // if the copy had been right, and the copy is read again.
+    } else if (event.type === 'notice' && (event.kind === 'paused' || event.kind === 'site-off')) {
+      // This page's copy of the settings was older than the reader's Pause, or than the site
+      // turned off: no panel, as if the copy had been right, and the copy is read again.
       answered = true;
       endLookup();
       refreshSettings();
@@ -514,8 +530,15 @@ function askByLink(lookup, what, lookupId, onEvent, onNoAnswer) {
       lookup.asked[what] = null;
       port.disconnect();
     }
-    if (event.type === 'notice') onNoAnswer(event.kind);
-    else onEvent(event);
+    if (event.type === 'notice' && event.kind === 'site-off') {
+      // The site was turned off since the panel opened, and this page hasn't heard yet.
+      endLookup();
+      refreshSettings();
+    } else if (event.type === 'notice') {
+      onNoAnswer(event.kind);
+    } else {
+      onEvent(event);
+    }
   });
   port.onDisconnect.addListener(() => {
     // The background script went away before the answer was whole.

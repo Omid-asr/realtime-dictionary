@@ -104,7 +104,7 @@ public sealed class TrayServer : IAsyncDisposable
     private readonly LookupRunner _lookups;
 
     private TrayServer(WebApplication app, HttpClient claudeHttp, Notebook notebook, LookupRunner lookups,
-        LookupSwitches switches, AppChoices choices, int port, string windowSecret)
+        LookupSwitches switches, AppChoices choices, SitesOff sitesOff, int port, string windowSecret)
     {
         _app = app;
         _claudeHttp = claudeHttp;
@@ -112,6 +112,7 @@ public sealed class TrayServer : IAsyncDisposable
         _lookups = lookups;
         Switches = switches;
         Choices = choices;
+        SitesOff = sitesOff;
         Port = port;
         WindowSecret = windowSecret;
     }
@@ -123,6 +124,9 @@ public sealed class TrayServer : IAsyncDisposable
 
     /// <summary>The Explanation Language, which the tray menu and the windows speak too; the model; the panel's text size.</summary>
     public AppChoices Choices { get; }
+
+    /// <summary>The websites the reader turned the dictionary off on: in the main window, or from the panel.</summary>
+    public SitesOff SitesOff { get; }
 
     /// <summary>Where the main window was and how big, as the window wrote it; null before it was ever closed.</summary>
     public string? MainWindowPlacement => _notebook.Setting(MainWindowPlacementSetting);
@@ -144,16 +148,18 @@ public sealed class TrayServer : IAsyncDisposable
             var startWithWindows = new StartWithWindows(notebook, options.StartWithWindowsKey, options.StartCommand);
             startWithWindows.Apply();
             var switches = new LookupSwitches(notebook);
-            var windowApi = new WindowApi(keys, startWithWindows, switches, choices, notebook, options.Clock, options.OnExitAsked,
-                options.OnOpenMainWindow, options.ChooseFileToSave);
+            var sitesOff = new SitesOff(notebook);
+            var windowApi = new WindowApi(keys, startWithWindows, switches, choices, sitesOff, notebook, options.Clock,
+                options.OnExitAsked, options.OnOpenMainWindow, options.ChooseFileToSave);
             var windowSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            var settings = new ExtensionSettings(switches, choices, sitesOff);
             foreach (var port in options.Ports)
             {
-                var app = Build(port, notebook, lookups, switches, choices, windowApi, windowSecret);
+                var app = Build(port, notebook, lookups, settings, windowApi, windowSecret);
                 try
                 {
                     await app.StartAsync();
-                    return new TrayServer(app, claudeHttp, notebook, lookups, switches, choices, port, windowSecret);
+                    return new TrayServer(app, claudeHttp, notebook, lookups, switches, choices, sitesOff, port, windowSecret);
                 }
                 catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException)
                 {
@@ -173,9 +179,21 @@ public sealed class TrayServer : IAsyncDisposable
         }
     }
 
+    /// <summary>What the extension's pages follow: the switches, the panel's two choices, and the sites turned off.</summary>
+    private sealed record ExtensionSettings(LookupSwitches Switches, AppChoices Choices, SitesOff SitesOff)
+    {
+        public PageSettings Now => PageSettings.Of(Switches, Choices, SitesOff);
+
+        /// <summary>
+        /// Why nothing is asked for a page at this address (or of this host), by the notice that
+        /// says so; null when it may be. A page whose copy of the settings is old still asks.
+        /// </summary>
+        public string? WhyNothingStarts(string? address) =>
+            Switches.Paused ? ExplainEvent.Paused : SitesOff.Covers(address) ? ExplainEvent.SiteOff : null;
+    }
+
     private static WebApplication Build(
-        int port, Notebook notebook, LookupRunner lookups, LookupSwitches switches, AppChoices choices, WindowApi windowApi,
-        string windowSecret)
+        int port, Notebook notebook, LookupRunner lookups, ExtensionSettings settings, WindowApi windowApi, string windowSecret)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -212,16 +230,22 @@ public sealed class TrayServer : IAsyncDisposable
         app.MapPost("/health", () => Results.Json(new { app = AppName }, Json));
 
         // The extension's copy of the settings: Pause and the two extra ways in, which change
-        // how a Lookup starts, and the panel's language and text size. It asks again whenever
-        // its tab gains focus, so a change made in the app reaches the page then.
-        app.MapPost("/settings", () => Results.Json(PageSettings.Of(switches, choices), Json));
+        // how a Lookup starts, the panel's language and text size, and the sites turned off.
+        // It asks again whenever its tab gains focus, so a change made in the app reaches the
+        // page then.
+        app.MapPost("/settings", () => Results.Json(settings.Now, Json));
 
-        // A change made on the page: Ctrl twice turns Dictionary Mode on or off.
+        // A change made on the page: Ctrl twice turns Dictionary Mode on or off, and "Turn off
+        // on this site" turns the page's website off.
         app.MapPost("/settings/change", async (HttpContext context) =>
         {
-            if (await ReadAsync<PageSettingsChange>(context) is not { DictionaryMode: { } on }) return Results.BadRequest();
-            switches.Set(dictionaryMode: on);
-            return Results.Json(PageSettings.Of(switches, choices), Json);
+            if (await ReadAsync<PageSettingsChange>(context) is not { } change
+                || (change.DictionaryMode is null && change.TurnOffSites is not { Count: > 0 }))
+                return Results.BadRequest();
+            if (change.DictionaryMode is { } on) settings.Switches.Set(dictionaryMode: on);
+            // A page's own host always names a site; anything else has nothing to turn off.
+            foreach (var site in change.TurnOffSites ?? []) settings.SitesOff.TurnOff(site);
+            return Results.Json(settings.Now, Json);
         });
 
         app.MapPost("/explain", async (HttpContext context) =>
@@ -232,12 +256,14 @@ public sealed class TrayServer : IAsyncDisposable
                 return;
             }
 
-            // A page whose copy of the settings is older than the reader's Pause.
-            await StreamAsync(context, switches.Paused ? PausedReply() : lookups.ExplainAsync(request, context.RequestAborted));
+            // A page whose copy of the settings is older than the reader's Pause, or than the site's turning off.
+            await StreamAsync(context, settings.WhyNothingStarts(request.PageUrl) is { } why
+                ? NoticeReply(why)
+                : lookups.ExplainAsync(request, context.RequestAborted));
         });
 
-        app.MapPost("/more", context => AnswerForSavedLookupAsync(context, switches, lookups.MoreAsync));
-        app.MapPost("/another-meaning", context => AnswerForSavedLookupAsync(context, switches, lookups.AnotherMeaningAsync));
+        app.MapPost("/more", context => AnswerForSavedLookupAsync(context, settings, lookups.MoreAsync));
+        app.MapPost("/another-meaning", context => AnswerForSavedLookupAsync(context, settings, lookups.AnotherMeaningAsync));
 
         app.MapPost("/timing", async (HttpContext context) =>
         {
@@ -250,29 +276,29 @@ public sealed class TrayServer : IAsyncDisposable
         return app;
     }
 
-    /// <summary>The reply to anything asked while the reader has paused the app: one notice, and nothing done.</summary>
-    private static async IAsyncEnumerable<ExplainEvent> PausedReply()
+    /// <summary>The reply to anything asked while the app is paused, or of a site turned off: one notice, and nothing done.</summary>
+    private static async IAsyncEnumerable<ExplainEvent> NoticeReply(string kind)
     {
-        yield return ExplainEvent.Notice(ExplainEvent.Paused);
+        yield return ExplainEvent.Notice(kind);
         await Task.CompletedTask;
     }
 
     /// <summary>
     /// Answers a request about one saved Lookup: 400 when it names no Lookup, one notice
-    /// while the app is paused, 404 when no such Lookup is saved, and otherwise the reply as
-    /// it is written.
+    /// while the app is paused or the page's site is off, 404 when no such Lookup is saved,
+    /// and otherwise the reply as it is written.
     /// </summary>
     private static async Task AnswerForSavedLookupAsync(
-        HttpContext context, LookupSwitches switches, Func<Guid, CancellationToken, IAsyncEnumerable<ExplainEvent>?> answer)
+        HttpContext context, ExtensionSettings settings, Func<Guid, CancellationToken, IAsyncEnumerable<ExplainEvent>?> answer)
     {
-        if (await ReadAsync<SavedLookupRequest>(context) is not { LookupId: { } lookupId })
+        if (await ReadAsync<SavedLookupRequest>(context) is not { LookupId: { } lookupId } request)
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;
         }
-        if (switches.Paused)
+        if (settings.WhyNothingStarts(request.Site) is { } why)
         {
-            await StreamAsync(context, PausedReply());
+            await StreamAsync(context, NoticeReply(why));
             return;
         }
         if (answer(lookupId, context.RequestAborted) is not { } reply)

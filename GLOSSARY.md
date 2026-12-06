@@ -12,6 +12,10 @@ _Avoid_: search, query, translation
 A switch the reader turns on when they want Lookups without clicking. While it is on, resting the pointer on a word for a moment starts a Lookup. It is off unless the reader turns it on, so pointing alone never starts a Lookup otherwise.
 _Avoid_: hover mode, scan mode, auto mode
 
+**Site turned off**:
+A website on which the reader turned the dictionary off, from the panel or in the main window. On its pages nothing starts a Lookup and nothing is saved. A site is named by its host without "www." ("example.com"), and covers every host under it ("news.example.com"). The list belongs to the reader, like the Notebook, not to one PC.
+_Avoid_: blocked site, blacklist, excluded domain
+
 **Expression**:
 The unit that gets explained: a single word, a phrasal verb, an idiom, a collocation or another fixed phrase. It can be larger than the word pointed at ("turned it down" when the reader pointed at "down"), or split by other words. A foreign word or phrase inside an English sentence ("déjà vu") is an Expression too. A plain name (a person, a place, a company) is not, unless it is used with a meaning of its own ("a Trojan horse").
 _Avoid_: term, phrase (for the unit itself)

@@ -12,6 +12,8 @@
 
 **From 13:** ticket 13's hand checks of the tray menu in English are done on the installed copy too.
 
+**From 14:** so are ticket 14's: turning a site off from the panel in Chrome and in Edge, and back on from the main window.
+
 - [ ] One step builds the tray app as a single self-contained program, puts it in the user's programs folder and makes the Start menu and desktop shortcuts.
 - [ ] After installing, the app starts with Windows, and the shortcuts open the main window.
 - [ ] Installing a newer build over an older one keeps the Notebook, the settings and the API key.

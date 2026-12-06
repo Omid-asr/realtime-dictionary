@@ -343,7 +343,7 @@ public class MoreTests
         {
             file.Open();
             using var back = file.CreateCommand();
-            back.CommandText = "DROP TABLE known; DROP TABLE setting; ALTER TABLE lookup DROP COLUMN shown_part; DROP TABLE more; PRAGMA user_version = 1;";
+            back.CommandText = "DROP TABLE site_off; DROP TABLE known; DROP TABLE setting; ALTER TABLE lookup DROP COLUMN shown_part; DROP TABLE more; PRAGMA user_version = 1;";
             back.ExecuteNonQuery();
         }
         await tray.StartAgainAsync();

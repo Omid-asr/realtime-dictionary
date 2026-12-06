@@ -17,6 +17,9 @@ public sealed record ExplainEvent
     /// <summary>The reader paused the app: no Lookup starts, and nothing is asked of a saved one.</summary>
     public const string Paused = "paused";
 
+    /// <summary>The reader turned the dictionary off on the page's website: nothing starts there, and nothing is asked.</summary>
+    public const string SiteOff = "site-off";
+
     public required string Type { get; init; }
 
     /// <summary>On start: whether this Lookup is a repeat, answered from the Notebook.</summary>

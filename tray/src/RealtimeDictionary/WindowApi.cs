@@ -15,6 +15,9 @@ public sealed record SettingsChange(
     bool? StartWithWindows, bool? Paused, bool? DoubleClick, bool? DictionaryMode,
     string? ExplanationLanguage, string? Model, string? TextSize);
 
+/// <summary>What the main window sends to turn the dictionary off on a site, by an address the reader typed, or back on.</summary>
+public sealed record SiteChange(string? Site);
+
 /// <summary>What the small window sends to open the main window; a null section is where it was.</summary>
 public sealed record MainWindowRequest(string? Section);
 
@@ -42,8 +45,9 @@ public sealed record MoveRequest(IReadOnlyList<Guid>? LookupIds, Guid? SourceId,
 /// <param name="onOpenMainWindow">Called when the small window asks for the main window, on a section or null.</param>
 /// <param name="chooseFileToSave">Asks the reader where to save a file; null for cancelled.</param>
 internal sealed class WindowApi(
-    ApiKeyStore keys, StartWithWindows startWithWindows, LookupSwitches switches, AppChoices choices, Notebook notebook,
-    TimeProvider clock, Action? onExitAsked, Action<string?>? onOpenMainWindow, Func<FileToSave, Task<string?>>? chooseFileToSave)
+    ApiKeyStore keys, StartWithWindows startWithWindows, LookupSwitches switches, AppChoices choices, SitesOff sitesOff,
+    Notebook notebook, TimeProvider clock, Action? onExitAsked, Action<string?>? onOpenMainWindow,
+    Func<FileToSave, Task<string?>>? chooseFileToSave)
 {
     /// <summary>How the two windows' pages begin, in Persian as they are written.</summary>
     private const string PersianPageStart = """<html lang="fa" dir="rtl">""";
@@ -135,6 +139,18 @@ internal sealed class WindowApi(
                 return Results.BadRequest();
             return Results.Json(Settings(), json);
         });
+
+        // The "Sites turned off" section: a site typed in the box is turned off, one whose ✕
+        // is clicked is turned back on. 400 when the text names no site.
+        app.MapPost("/app/api/sites/off", async (HttpContext context) =>
+            await TrayServer.ReadAsync<SiteChange>(context) is { } change && sitesOff.TurnOff(change.Site)
+                ? Results.Json(Settings(), json)
+                : Results.BadRequest());
+
+        app.MapPost("/app/api/sites/on", async (HttpContext context) =>
+            await TrayServer.ReadAsync<SiteChange>(context) is { } change && sitesOff.TurnOn(change.Site)
+                ? Results.Json(Settings(), json)
+                : Results.BadRequest());
 
         app.MapGet("/app/api/overview", () => Results.Json(Overview(), json));
 
@@ -378,6 +394,7 @@ internal sealed class WindowApi(
             model = chosen.Model,
             models = MeaningEngineSetup.Models.Select(model => new { id = model.Id, name = model.Name }),
             textSize = chosen.TextSize,
+            sitesOff = sitesOff.Now,
         };
     }
 

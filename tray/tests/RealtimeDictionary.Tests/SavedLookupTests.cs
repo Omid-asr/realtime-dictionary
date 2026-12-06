@@ -139,8 +139,8 @@ public class SavedLookupTests
 
         var device = Assert.Single(tray.Notebook.Rows("this_device"))["id"];
         var tables = new[] { "reading_source", "lookup", "answer", "more", "repeat", "model_call" };
-        // The settings table is checked in MainWindowTests, and the Known marks in NotebookTests.
-        Assert.Equal([.. tables.Append("this_device").Append("setting").Append("known").Order()], tray.Notebook.Tables());
+        // The settings table is checked in MainWindowTests, the Known marks in NotebookTests and the sites turned off in SitesOffTests.
+        Assert.Equal([.. tables.Append("this_device").Append("setting").Append("known").Append("site_off").Order()], tray.Notebook.Tables());
         foreach (var table in tables)
         {
             var rows = tray.Notebook.Rows(table).Where(row => (string)row["id"]! != "00000000-0000-7000-8000-000000000001").ToList();

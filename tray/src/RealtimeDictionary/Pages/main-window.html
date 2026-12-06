@@ -128,7 +128,15 @@
 
     <section id="sites" hidden>
       <h2>سایت‌های خاموش</h2>
-      <p class="hint">این بخش در مرحله‌های بعد ساخته می‌شود.</p>
+      <p class="hint">در این سایت‌ها <kbd>Ctrl</kbd> + کلیک هیچ کاری نمی‌کند و چیزی هم ذخیره نمی‌شود. با ✕ دوباره روشن می‌شود.</p>
+      <div class="sites" id="sites-list"></div>
+      <p class="hint" id="sites-empty" hidden><b>هیچ سایتی خاموش نیست.</b></p>
+      <form class="addsite" id="site-form">
+        <input id="site-input" dir="ltr" placeholder="example.com" aria-label="نشانی سایت" autocomplete="off" spellcheck="false">
+        <button class="btn" type="submit">افزودن</button>
+      </form>
+      <p class="error" id="site-error" hidden></p>
+      <p class="hint">راه دیگر: وقتی در همان سایت هستید، از پایین پنل «در این سایت خاموش شود» را بزنید.</p>
     </section>
 
     <section id="app" hidden>

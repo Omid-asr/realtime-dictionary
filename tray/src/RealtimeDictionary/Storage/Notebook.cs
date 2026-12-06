@@ -147,7 +147,8 @@ public sealed record NotebookPage(int Total, IReadOnlyList<NotebookRow> Rows);
 /// <summary>
 /// The Notebook: one SQLite file in the app's data folder, opened only by the tray app.
 /// It holds the saved Lookups with their answers and any More, the Reading Sources, the
-/// repeats, the Known marks, the cost ledger and the app's settings. It is also the cache:
+/// repeats, the Known marks, the cost ledger, the app's settings and the websites the
+/// dictionary is turned off on. It is also the cache:
 /// a repeat is answered from here.
 ///
 /// Every record is made ready for syncing with the phone later: its id is made on this
@@ -346,6 +347,26 @@ public sealed partial class Notebook : IDisposable
         PRAGMA user_version = 5;
         """;
 
+    /// <summary>
+    /// Added on 2026-12-06 to files of version 5: the websites the reader turned the
+    /// dictionary off on. Turning one back on sets the deleted mark. Unlike a setting, the
+    /// list is not this device's alone: a site the reader keeps private is private everywhere.
+    /// </summary>
+    private const string SiteOffTable = """
+        CREATE TABLE site_off (
+            id          TEXT PRIMARY KEY,
+            created_at  TEXT NOT NULL,
+            changed_at  TEXT NOT NULL,
+            device_id   TEXT NOT NULL,
+            owner_id    TEXT,
+            deleted     INTEGER NOT NULL DEFAULT 0,
+            site        TEXT NOT NULL   -- as the app compares it: the host in lower case, without "www."
+        );
+        CREATE INDEX site_off_by_site ON site_off (site);
+
+        PRAGMA user_version = 6;
+        """;
+
     /// <summary>Whether the Expression of Lookup "l" is marked Known.</summary>
     private const string IsKnown = """
         EXISTS (SELECT 1 FROM known k WHERE k.dictionary_form = rtd_form_key(l.dictionary_form) AND k.deleted = 0)
@@ -386,6 +407,7 @@ public sealed partial class Notebook : IDisposable
             if ((long)Scalar("PRAGMA user_version")! == 2) Run(ShownPartColumn);
             if ((long)Scalar("PRAGMA user_version")! == 3) Run(SettingTable);
             if ((long)Scalar("PRAGMA user_version")! == 4) Run(KnownTable);
+            if ((long)Scalar("PRAGMA user_version")! == 5) Run(SiteOffTable);
             _device = (string?)Scalar("SELECT id FROM this_device") ?? NewId();
             Run("INSERT OR IGNORE INTO this_device (id, created_at) VALUES ($id, $now)", ("$id", _device), ("$now", Now()));
             Run("""
@@ -1025,6 +1047,54 @@ public sealed partial class Notebook : IDisposable
                 VALUES ($id, $now, $now, $device, $name, $value)
                 ON CONFLICT (device_id, name) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at, deleted = 0
                 """, ("$id", NewId()), ("$now", Now()), ("$device", _device), ("$name", name), ("$value", value));
+        }
+    }
+
+    /// <summary>The websites the reader turned the dictionary off on, A to Z.</summary>
+    public IReadOnlyList<string> SitesOff()
+    {
+        lock (_oneAtATime)
+        {
+            using var command = Command("SELECT DISTINCT site FROM site_off WHERE deleted = 0 ORDER BY site");
+            using var rows = command.ExecuteReader();
+            var sites = new List<string>();
+            while (rows.Read()) sites.Add(rows.GetString(0));
+            return sites;
+        }
+    }
+
+    /// <summary>
+    /// Turns the dictionary off on a website, as <see cref="RealtimeDictionary.SitesOff.SiteOf"/>
+    /// gives it. False when it was off already.
+    /// </summary>
+    public bool TurnSiteOff(string site)
+    {
+        lock (_oneAtATime)
+        {
+            if (Scalar("SELECT 1 FROM site_off WHERE site = $site AND deleted = 0", ("$site", site)) is not null) return false;
+            // One row per website: a site turned back on before is turned off again on its own row.
+            if (Scalar("SELECT id FROM site_off WHERE site = $site ORDER BY created_at, rowid LIMIT 1", ("$site", site)) is string before)
+            {
+                Run("UPDATE site_off SET deleted = 0, changed_at = $now WHERE id = $id", ("$id", before), ("$now", Now()));
+            }
+            else
+            {
+                Run("""
+                    INSERT INTO site_off (id, created_at, changed_at, device_id, site)
+                    VALUES ($id, $now, $now, $device, $site)
+                    """, ("$id", NewId()), ("$now", Now()), ("$device", _device), ("$site", site));
+            }
+            return true;
+        }
+    }
+
+    /// <summary>Turns the dictionary back on on a website. False when it wasn't off.</summary>
+    public bool TurnSiteOn(string site)
+    {
+        lock (_oneAtATime)
+        {
+            Run("UPDATE site_off SET deleted = 1, changed_at = $now WHERE site = $site AND deleted = 0", ("$site", site), ("$now", Now()));
+            return Changes() > 0;
         }
     }
 

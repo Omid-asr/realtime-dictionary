@@ -32,15 +32,21 @@ export function explain(request, onEvent, signal) {
 }
 
 /**
+ * What the page asks of a saved Lookup: which Lookup, and the host of the page the panel
+ * is on, where the reader may have turned the dictionary off since.
+ * @typedef {{ lookupId: string, site: string }} SavedLookupRequest
+ */
+
+/**
  * Asks the tray app for More of a saved Lookup: one Example, and Details when there are
  * any. The reply arrives like that of Explain.
  *
- * @param {string} lookupId
+ * @param {SavedLookupRequest} request
  * @param {(event: ReplyEvent) => void} onEvent
  * @param {AbortSignal} signal  Aborted when the panel closes.
  */
-export function more(lookupId, onEvent, signal) {
-  return ask('/more', { lookupId }, onEvent, signal);
+export function more(request, onEvent, signal) {
+  return ask('/more', request, onEvent, signal);
 }
 
 /**
@@ -48,12 +54,12 @@ export function more(lookupId, onEvent, signal) {
  * it shows. The reply arrives like that of Explain, and is a new Explanation, or one
  * line under the label NO OTHER READING.
  *
- * @param {string} lookupId
+ * @param {SavedLookupRequest} request
  * @param {(event: ReplyEvent) => void} onEvent
  * @param {AbortSignal} signal  Aborted when the panel closes.
  */
-export function anotherMeaning(lookupId, onEvent, signal) {
-  return ask('/another-meaning', { lookupId }, onEvent, signal);
+export function anotherMeaning(request, onEvent, signal) {
+  return ask('/another-meaning', request, onEvent, signal);
 }
 
 /**
@@ -97,11 +103,19 @@ async function ask(path, request, onEvent, signal) {
 
 /**
  * The tray app's settings that the pages follow: those that change how a Lookup starts,
- * and the language and text size of the panel.
+ * the language and text size of the panel, and the websites the reader turned the
+ * dictionary off on.
  * @typedef {{
  *   paused: boolean, doubleClick: boolean, dictionaryMode: boolean,
  *   explanationLanguage: 'Persian' | 'English', textSize: 'small' | 'medium' | 'large',
+ *   sitesOff: string[],
  * }} PageSettings
+ */
+
+/**
+ * A change made on the pages: Dictionary Mode turned on or off (Ctrl twice), and the hosts
+ * of the pages where the reader clicked "Turn off on this site".
+ * @typedef {{ dictionaryMode?: boolean, turnOffSites?: string[] }} PageSettingsChange
  */
 
 /**
@@ -115,10 +129,10 @@ export function readSettings() {
 }
 
 /**
- * Tells the tray app of a change made on the page, and gives back its settings after; null
+ * Tells the tray app of a change made on the pages, and gives back its settings after; null
  * when the app can't be reached.
  *
- * @param {{ dictionaryMode: boolean }} change
+ * @param {PageSettingsChange} change
  */
 export function changeSettings(change) {
   return askForSettings('/settings/change', change);
@@ -133,12 +147,13 @@ async function askForSettings(path, request) {
   try {
     const reply = await send(path, request, AbortSignal.timeout(REPORT_TIMEOUT_MS));
     if (!reply?.ok) return null;
-    const { paused, doubleClick, dictionaryMode, explanationLanguage, textSize } = await reply.json();
+    const { paused, doubleClick, dictionaryMode, explanationLanguage, textSize, sitesOff } = await reply.json();
     if (typeof paused !== 'boolean' || typeof doubleClick !== 'boolean' || typeof dictionaryMode !== 'boolean') return null;
     return {
       paused, doubleClick, dictionaryMode,
       explanationLanguage: explanationLanguage === 'English' ? 'English' : 'Persian',
       textSize: textSize === 'small' || textSize === 'large' ? textSize : 'medium',
+      sitesOff: Array.isArray(sitesOff) ? sitesOff.filter((site) => typeof site === 'string') : [],
     };
   } catch {
     return null;

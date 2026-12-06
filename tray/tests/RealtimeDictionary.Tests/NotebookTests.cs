@@ -404,7 +404,7 @@ public class NotebookTests
         var offered = await OfferedAsync(tray, 1);
 
         Assert.Contains("known", tray.Notebook.Tables());
-        Assert.Equal(5L, tray.Notebook.Version);
+        Assert.True(tray.Notebook.Version >= 5);   // the Known table came with version 5
         await tray.MarkKnownAsync(offered);
         var known = Assert.Single(tray.Notebook.Rows("known"));
         Assert.Equal(

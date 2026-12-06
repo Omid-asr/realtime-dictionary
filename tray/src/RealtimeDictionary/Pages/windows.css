@@ -72,6 +72,17 @@ kbd { font-family: var(--ui); border: 1px solid #c9c5bb; border-bottom-width: 2p
 .keyform .buttons { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
 .error { color: var(--stop); font-size: 13px; margin: 0; }
 
+/* The sites turned off, each with its ✕, and the box to add one. */
+.sites { margin-top: 6px; }
+.site-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.site-row bdi { min-width: 0; overflow-wrap: anywhere; }
+.site-row button { flex: none; border: 0; background: none; cursor: pointer; color: #777; font-size: 13px; border-radius: 4px; padding: 0 6px; }
+.site-row button:hover { background: var(--soft); color: var(--fg); }
+.addsite { display: flex; gap: 8px; margin: 9px 0 6px; }
+.addsite input { flex: 1; min-width: 0; font: 13px var(--ui); border: 1px solid #cfcabf; border-radius: 8px; padding: 4px 10px; }
+.addsite input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+#site-error { margin-bottom: 6px; }
+
 .flash { flex: none; background: #20242b; color: #fff; font-size: 13px; padding: 6px 14px; }
 
 .pill { font-size: 12px; font-weight: 500; border-radius: 99px; padding: 1px 11px; white-space: nowrap; }

@@ -12,6 +12,8 @@
 
 **From 13:** the app's notifications are new here, and follow the Explanation Language like the rest of the app: their words, in both languages, go in `AppText.cs`, beside the tray menu's and the tooltip's. The panel's lines for the stop and for no internet go in `PANEL_WORDS` (`content/panel.js`), in both languages. Every new text of the windows needs its English in `ENGLISH` (`Pages/language.js`); the tray test `PagesInEnglishTests` checks it.
 
+**From 14:** the app's checks before a Lookup starts are in one place, `ExtensionSettings.WhyNothingStarts` in `TrayServer.cs` (Pause, then a site turned off), and each is answered with one notice (`NoticeReply`). The page closes its panel on those two notices (`paused`, `site-off`) and reads the settings again. The stop and no internet are not like them: a repeat still shows, and the panel shows a line. So they belong after the repeat check, not there.
+
 - [ ] When the month's cost passes $10: one Windows notification (once per month) and a yellow box in both windows until the month ends; nothing in the panel; the tray icon is unchanged.
 - [ ] When the month's cost reaches $20: no more model calls until the next month; one Windows notification (once); a red box in both windows; one line in the panel in place of the Explanation; a grey tray icon.
 - [ ] The total is checked before every model call; the stop lifts by itself when the new month (UTC) starts.

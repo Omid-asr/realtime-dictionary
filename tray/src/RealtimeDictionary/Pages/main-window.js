@@ -9,7 +9,8 @@ const SECTIONS = ["overview", "notebook", "lookup", "panel", "sites", "app", "ke
  * @type {{ key: { entered: boolean, endsWith: string | null, rejected: boolean },
  *   startWithWindows: { on: boolean, available: boolean },
  *   paused: boolean, doubleClick: boolean, dictionaryMode: boolean,
- *   explanationLanguage: string, model: string, models: { id: string, name: string }[], textSize: string } | null}
+ *   explanationLanguage: string, model: string, models: { id: string, name: string }[], textSize: string,
+ *   sitesOff: string[] } | null}
  */
 let settings = null;
 /** @type {Overview | null} */
@@ -77,6 +78,30 @@ function showModels() {
   }
 }
 
+/** The list of sites the page shows now, to draw it again only when it changed: the keyboard stays on its ✕. @type {string | null} */
+let sitesShown = null;
+
+/** The sites turned off, each with its ✕ that turns it back on. */
+function showSitesOff() {
+  if (!settings || settings.sitesOff.join(" ") === sitesShown) return;
+  sitesShown = settings.sitesOff.join(" ");
+  byId("sites-list").replaceChildren(...settings.sitesOff.map(site => {
+    const row = document.createElement("div");
+    row.className = "site-row";
+    const name = document.createElement("bdi");
+    name.textContent = site;
+    const turnOn = document.createElement("button");
+    turnOn.type = "button";
+    turnOn.dataset.turnOn = site;
+    turnOn.textContent = "✕";
+    turnOn.title = t("روشن کردن دوباره");
+    turnOn.setAttribute("aria-label", t("روشن کردن دوباره: {site}", { site }));
+    row.append(name, turnOn);
+    return row;
+  }));
+  byId("sites-empty").hidden = settings.sitesOff.length > 0;
+}
+
 function render() {
   for (const id of SECTIONS) byId(id).hidden = id !== section;
   for (const item of document.querySelectorAll("nav .item"))
@@ -94,6 +119,7 @@ function render() {
   showSwitches(settings);
   showModels();
   showChoices(settings);
+  showSitesOff();
 
   const startup = byId("startup");
   const { on, available } = settings.startWithWindows;
@@ -148,7 +174,20 @@ document.addEventListener("click", async event => {
 
   const toggle = /** @type {HTMLElement | null} */ (target.closest("[data-switch]"));
   const choice = /** @type {HTMLElement | null} */ (target.closest("[data-choice]"));
-  if (target.closest("#startup") && settings?.startWithWindows.available) {
+  const turnOn = /** @type {HTMLElement | null} */ (target.closest("[data-turn-on]"));
+  if (turnOn) {
+    // Where the ✕ stood, for the keyboard to stay there: the next site's ✕, or the box.
+    const at = [...document.querySelectorAll("[data-turn-on]")].indexOf(turnOn);
+    try {
+      settings = await ask("api/sites/on", { site: turnOn.dataset.turnOn });
+      byId("site-error").hidden = true;
+      render();
+      const crosses = document.querySelectorAll("[data-turn-on]");
+      /** @type {HTMLElement} */ (crosses[Math.min(at, crosses.length - 1)] ?? byId("site-input")).focus();
+    } catch {
+      flash(t("تنظیم ذخیره نشد. دوباره امتحان کنید."));
+    }
+  } else if (target.closest("#startup") && settings?.startWithWindows.available) {
     try {
       settings = await ask("api/settings", { startWithWindows: !settings.startWithWindows.on });
       render();
@@ -201,13 +240,37 @@ byId("key-form").addEventListener("submit", async event => {
   }
 });
 
+// A site typed in the box is turned off: by its address, with or without "https://" or "www.".
+byId("site-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const input = /** @type {HTMLInputElement} */ (byId("site-input"));
+  const error = byId("site-error");
+  const say = (/** @type {string} */ text) => {
+    error.textContent = text;
+    error.hidden = false;
+  };
+  if (!input.value.trim()) return say(t("نشانی سایت را بنویسید."));
+  try {
+    settings = await ask("api/sites/off", { site: input.value });
+    input.value = "";
+    error.hidden = true;
+    render();
+  } catch (failure) {
+    // The app says 400 when the text names no site.
+    say(String(/** @type {Error} */ (failure).message) === "400"
+      ? t("این نشانی یک سایت نیست.")
+      : t("تنظیم ذخیره نشد. دوباره امتحان کنید."));
+  }
+});
+
 // Lookups made, or the key found refused, while the window was in the background.
 window.addEventListener("focus", () => {
   load();
   if (section === "notebook") notebookSection.shown();
 });
 
-// A switch was changed elsewhere: in the tray menu, the small window, or on a page (Ctrl twice).
+// A setting was changed elsewhere: in the tray menu, the small window, or on a page (Ctrl
+// twice, "Turn off on this site").
 /** @type {any} */ (window).chrome?.webview?.addEventListener("message", load);
 
 // The small window by the clock opens this window on a section.

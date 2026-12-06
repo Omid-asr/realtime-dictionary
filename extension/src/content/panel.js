@@ -61,7 +61,8 @@ const MORE_LABELS = /** @type {const} */ (['EXAMPLE', 'TRANSLATION', 'DIFFERENCE
  * @typedef {{
  *   more: string, findingExample: string, noExample: string,
  *   notThisMeaning: string, findingAnotherMeaning: string, noOtherMeaningCame: string,
- *   notices: Record<string, string>, lookingUp: string, notEnglish: string, saved: string, close: string,
+ *   notices: Record<string, string>, lookingUp: string, notEnglish: string, saved: string, turnOffSite: string,
+ *   close: string,
  * }} PanelWords
  */
 
@@ -92,6 +93,8 @@ const PANEL_WORDS = {
     notEnglish: 'این متن انگلیسی نیست.',
     // The quiet line under an Explanation that was saved.
     saved: 'در دفترچه ذخیره شد',
+    // The link at the end of the bottom line, there from the moment the panel opens.
+    turnOffSite: 'در این سایت خاموش شود',
     close: 'بستن',
   },
   English: {
@@ -111,6 +114,7 @@ const PANEL_WORDS = {
     lookingUp: 'Looking up…',
     notEnglish: "This text isn't English.",
     saved: 'Saved to Notebook',
+    turnOffSite: 'Turn off on this site',
     close: 'Close',
   },
 };
@@ -188,12 +192,16 @@ const PANEL_STYLES = `
   [data-field="notice"][data-action="retry"] { cursor: pointer; }
   [data-field="notice"][data-action="retry"]:hover { text-decoration: underline; }
 
-  [data-action="more"], [data-action="not-this-meaning"] {
+  .link {
     margin: 0; padding: 0; border: 0; background: none;
     color: var(--chip-fg); font: inherit; font-family: var(--persian); cursor: pointer;
   }
-  [data-action="more"]:lang(en), [data-action="not-this-meaning"]:lang(en) { font-family: var(--english); }
-  [data-action="more"]:hover, [data-action="not-this-meaning"]:hover { text-decoration: underline; }
+  .link:lang(en) {
+    font-family: var(--english);
+  }
+  .link:hover { text-decoration: underline; }
+  /* Quieter than the links about the answer: it is about the site, and seldom wanted. */
+  [data-action="turn-off-site"] { color: var(--muted); }
   [data-action="more"] { display: block; width: 100%; font-size: calc(13.5px * var(--text-scale)); line-height: 1.9; }
   [data-action="more"][hidden] { display: none; }
   [data-field="more-status"] { color: var(--muted); font-size: calc(13.5px * var(--text-scale)); line-height: 1.9; }
@@ -219,6 +227,8 @@ const PANEL_STYLES = `
   .foot:not(:has([data-field]:not(:empty), button:not([hidden]))) { display: none; }
   .bottom-line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; direction: rtl; }
   .panel:lang(en) .bottom-line { direction: ltr; }
+  /* The saved line at the start, the links one under the other at the end. */
+  .links { display: flex; flex-direction: column; align-items: flex-end; margin-inline-start: auto; }
   [data-field="saved"]::before { content: "✓ "; }
   [data-field="another-meaning-status"] { line-height: 1.9; }
 
@@ -260,8 +270,9 @@ function loadPersianFont() {
  * @param {() => void} lookup.onClosed  Called when the reader clicks the ✕; the caller then closes the panel.
  * @param {() => void} lookup.onRetry   Called when the reader clicks "couldn't explain this".
  * @param {(position: PanelPosition) => void} lookup.onMoved  Called when the reader has dragged the panel, with where it was left.
+ * @param {() => void} lookup.onTurnOff  Called when the reader clicks "Turn off on this site"; the caller then closes the panel.
  */
-function openPanel({ word, look, position, language, textSize, onClosed, onRetry, onMoved }) {
+function openPanel({ word, look, position, language, textSize, onClosed, onRetry, onMoved, onTurnOff }) {
   document.getElementById(PANEL_ID)?.remove();
   loadPersianFont();
 
@@ -319,14 +330,26 @@ function openPanel({ word, look, position, language, textSize, onClosed, onRetry
   lookingUp.className = 'looking-up';
 
   /**
-   * A link of the panel. Hidden until the Lookup is saved: what it asks for is asked by
-   * the saved Lookup's id.
+   * Calls what a click asks for when the reader's own hand clicked: the panel is in reach of
+   * the page's scripts, which could click it too (see main.js).
+   *
+   * @param {HTMLElement} element
+   * @param {() => void} then
+   */
+  const onReadersClick = (element, then) => element.addEventListener('click', (event) => {
+    if (event.isTrusted) then();
+  });
+
+  /**
+   * A link of the panel, hidden until what it asks for may be asked: More and «این معنی نیست؟»
+   * once the Lookup is saved, as they ask by its id; «در این سایت خاموش شود» once the answer ends.
    *
    * @param {string} action
    */
   const link = (action) => {
     const element = document.createElement('button');
     element.type = 'button';
+    element.className = 'link';
     element.dataset.action = action;
     element.tabIndex = -1;
     element.hidden = true;
@@ -334,6 +357,11 @@ function openPanel({ word, look, position, language, textSize, onClosed, onRetry
   };
   const moreLink = link('more');
   const notThisMeaningLink = link('not-this-meaning');
+  // Not while the answer is on its way: a Lookup asked for before the site was turned off
+  // would still be saved. Once shown, it stays.
+  const turnOffLink = link('turn-off-site');
+  onReadersClick(turnOffLink, onTurnOff);
+  const offerTurnOff = () => { turnOffLink.hidden = false; };
 
   panel.append(
     group('top', 'Realtime Dictionary', close),
@@ -351,10 +379,10 @@ function openPanel({ word, look, position, language, textSize, onClosed, onRetry
     moreLink,
     field('notice', 'rtl'),
     group('foot',
-      group('bottom-line', field('saved', 'rtl', 'span'), notThisMeaningLink),
+      group('bottom-line', field('saved', 'rtl', 'span'), group('links', notThisMeaningLink, turnOffLink)),
       field('another-meaning-status', 'rtl')),
   );
-  fields.notice.addEventListener('click', () => {
+  onReadersClick(fields.notice, () => {
     if (fields.notice.dataset.action === 'retry') onRetry();
   });
 
@@ -372,17 +400,18 @@ function openPanel({ word, look, position, language, textSize, onClosed, onRetry
     const inEnglish = spoken === 'English';
     panel.lang = inEnglish ? 'en' : 'fa';
     for (const [name, element] of Object.entries(fields)) readsAs(element, inEnglish ? 'ltr' : persianDirection[name]);
-    for (const element of [lookingUp, moreLink, notThisMeaningLink]) readsAs(element, inEnglish ? 'ltr' : 'rtl');
+    for (const element of [lookingUp, moreLink, notThisMeaningLink, turnOffLink]) readsAs(element, inEnglish ? 'ltr' : 'rtl');
     close.setAttribute('aria-label', words.close);
     moreLink.textContent = words.more;
     notThisMeaningLink.textContent = words.notThisMeaning;
+    turnOffLink.textContent = words.turnOffSite;
     if (lookingUp.textContent) lookingUp.textContent = words.lookingUp;
   };
   speak(language);
 
   /** What a click on the link does. @type {() => void} */
   let askForMore = () => {};
-  moreLink.addEventListener('click', () => {
+  onReadersClick(moreLink, () => {
     moreLink.hidden = true;
     showStatus('more-status', words.findingExample, { waiting: true });
     askForMore();
@@ -390,7 +419,7 @@ function openPanel({ word, look, position, language, textSize, onClosed, onRetry
 
   /** What a click on the link in the bottom line does. @type {() => void} */
   let askForAnotherMeaning = () => {};
-  notThisMeaningLink.addEventListener('click', () => {
+  onReadersClick(notThisMeaningLink, () => {
     notThisMeaningLink.hidden = true;
     // No Example is asked for while the answer may be on its way out: its link goes, and what it last said.
     moreLink.hidden = true;
@@ -516,6 +545,7 @@ function openPanel({ word, look, position, language, textSize, onClosed, onRetry
     emptyAll();
     showText(fields.notice, line);
     delete fields.notice.dataset.action;
+    offerTurnOff();
   };
 
   /** Takes away what More has brought so far. */
@@ -625,7 +655,10 @@ function openPanel({ word, look, position, language, textSize, onClosed, onRetry
       fields.notice.textContent = words.notices[known];
       if (known === 'failed') fields.notice.dataset.action = 'retry';
       else delete fields.notice.dataset.action;
+      offerTurnOff();
     },
+    /** Puts the link «در این سایت خاموش شود» (Turn off on this site) at the end of the bottom line: the answer has ended. */
+    offerTurnOff,
     /**
      * Shows the model's one line saying why it does not explain this text: it isn't
      * English, or is no language at all.

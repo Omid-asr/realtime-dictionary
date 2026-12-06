@@ -61,6 +61,7 @@ internal sealed class TrayApp : ApplicationContext
         // Listening first, so that a change made in between (on a page: Ctrl twice) is not missed.
         switches.Changed += OnSettingsChanged;
         server.Choices.Changed += OnSettingsChanged;
+        server.SitesOff.Changed += OnSettingsChanged;
         ShowSettings();
         // A click opens or closes the small window. A double-click is not special: it leaves
         // the small window open, as a click on a closed one does (the approved prototype).
@@ -144,13 +145,14 @@ internal sealed class TrayApp : ApplicationContext
     }
 
     /// <summary>
-    /// A switch or a choice was changed: in the menu, in a window, or on a page (Ctrl twice),
-    /// on whatever thread did it.
+    /// A switch, a choice or the sites turned off were changed: in the menu, in a window, or
+    /// on a page (Ctrl twice, "Turn off on this site"), on whatever thread did it.
     /// </summary>
     private void OnSettingsChanged() => FromAnyThread(() =>
     {
         ShowSettings();
-        // The windows show the switches too, Pause in their status, and the language in every word.
+        // The windows show the switches too, Pause in their status, the language in every word,
+        // and the main window the sites turned off.
         if (_smallWindow is { IsDisposed: false }) _smallWindow.SettingsChanged();
         if (_mainWindow is { IsDisposed: false }) _mainWindow.SettingsChanged();
     });
@@ -218,6 +220,7 @@ internal sealed class TrayApp : ApplicationContext
         _exiting = true;
         _server.Switches.Changed -= OnSettingsChanged;
         _server.Choices.Changed -= OnSettingsChanged;
+        _server.SitesOff.Changed -= OnSettingsChanged;
         _secondStart.Unregister(null);
         _smallWindow?.Dispose();
         _mainWindow?.Close();
@@ -275,6 +278,7 @@ internal sealed class TrayApp : ApplicationContext
         {
             _server.Switches.Changed -= OnSettingsChanged;
             _server.Choices.Changed -= OnSettingsChanged;
+            _server.SitesOff.Changed -= OnSettingsChanged;
             _mainWindow?.Dispose();
             _smallWindow?.Dispose();
             _icon.Dispose();

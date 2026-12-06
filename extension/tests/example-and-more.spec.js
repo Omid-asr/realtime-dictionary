@@ -64,7 +64,7 @@ test.describe('a click on the link', () => {
     await expect(panel.exampleInPersian).toHaveText(EXAMPLE_IN_PERSIAN);
     await expect(panel.moreLink).toBeHidden();
     expect(tray.mores).toHaveLength(1);
-    expect(tray.mores[0].body).toEqual({ lookupId: TURNED_DOWN_ID });
+    expect(tray.mores[0].body).toEqual({ lookupId: TURNED_DOWN_ID, site: 'localhost' });
     expect(tray.mores[0].headers.origin).toBe(EXTENSION_ORIGIN);
     expect(tray.mores[0].headers['content-type']).toBe('application/json');
     expect(tray.explains).toHaveLength(1);

@@ -6,6 +6,9 @@
 
 import { anotherMeaning, changeSettings, explain, more, readSettings, reportTiming } from './tray-client.js';
 
+/** @typedef {import('./tray-client.js').PageSettings} PageSettings */
+/** @typedef {import('./tray-client.js').PageSettingsChange} PageSettingsChange */
+
 /** What the page can ask of a saved Lookup, by the name of its channel and the type of its message. */
 const ASKED_OF_SAVED_LOOKUP = /** @type {const} */ ({ more, 'another-meaning': anotherMeaning });
 
@@ -14,6 +17,11 @@ const SETTINGS_KEY = 'settings';
 
 /** Where a change made on a page waits while the tray app isn't running, to be sent when it next answers. */
 const PENDING_KEY = 'settingsPending';
+
+/** The settings as the tray app has them at first, before it has said otherwise. @type {PageSettings} */
+const FIRST_SETTINGS = {
+  paused: false, doubleClick: false, dictionaryMode: false, explanationLanguage: 'Persian', textSize: 'medium', sitesOff: [],
+};
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'lookup' && !Object.hasOwn(ASKED_OF_SAVED_LOOKUP, port.name)) return;
@@ -38,7 +46,8 @@ chrome.runtime.onConnect.addListener((port) => {
     }
     if (typeof message?.type === 'string' && Object.hasOwn(ASKED_OF_SAVED_LOOKUP, message.type)) {
       const ask = ASKED_OF_SAVED_LOOKUP[/** @type {keyof typeof ASKED_OF_SAVED_LOOKUP} */ (message.type)];
-      if (typeof message.lookupId === 'string') ask(message.lookupId, pass, panelClosed.signal);
+      // The page's host, as the browser names it, lets the app check that the site isn't off since.
+      if (typeof message.lookupId === 'string') ask({ lookupId: message.lookupId, site: hostOf(port.sender) }, pass, panelClosed.signal);
       return;
     }
     if (message?.type !== 'explain' || !message.request || typeof message.request !== 'object') return;
@@ -53,14 +62,22 @@ chrome.runtime.onConnect.addListener((port) => {
 /** The settings work in the order it was asked for, so that an older answer never overwrites a newer change. */
 let settingsWork = Promise.resolve();
 
-// A page asks for the settings again (its tab gained focus), or changes Dictionary Mode (Ctrl twice).
-chrome.runtime.onMessage.addListener((message) => {
+// A page asks for the settings again (its tab gained focus), changes Dictionary Mode (Ctrl
+// twice), or turns the dictionary off on its own website ("Turn off on this site").
+chrome.runtime.onMessage.addListener((message, sender) => {
+  /** @type {PageSettingsChange | null} */
+  let change = null;
   if (message?.type === 'settings') {
     settingsWork = settingsWork.then(keepSettingsFromTray).catch(() => {});
   } else if (message?.type === 'change-settings' && typeof message.change?.dictionaryMode === 'boolean') {
-    // Only Dictionary Mode can be changed from a page.
-    const change = { dictionaryMode: message.change.dictionaryMode };
-    settingsWork = settingsWork.then(() => keepChange(change)).catch(() => {});
+    change = { dictionaryMode: message.change.dictionaryMode };
+  } else if (message?.type === 'turn-off-site' && hostOf(sender)) {
+    // The page's own site, as the browser names the sender: a page can turn off no other.
+    change = { turnOffSites: [siteOf(hostOf(sender))] };
+  }
+  if (change) {
+    const asked = change;
+    settingsWork = settingsWork.then(() => keepChange(asked)).catch(() => {});
   }
   return false;
 });
@@ -71,10 +88,9 @@ chrome.runtime.onMessage.addListener((message) => {
  * undo it. When the app isn't running, the copy stays as it was.
  */
 async function keepSettingsFromTray() {
-  const { [PENDING_KEY]: pending } = /** @type {{ [PENDING_KEY]?: { dictionaryMode?: unknown } }} */ (
-    await chrome.storage.local.get(PENDING_KEY));
-  if (typeof pending?.dictionaryMode === 'boolean') {
-    await sendChange({ dictionaryMode: pending.dictionaryMode });
+  const { [PENDING_KEY]: pending } = await chrome.storage.local.get(PENDING_KEY);
+  if (isChange(pending)) {
+    await sendChange(pending);
     return;
   }
   const read = await readSettings();
@@ -83,26 +99,31 @@ async function keepSettingsFromTray() {
 
 /**
  * Keeps a change made on a page for every page at once, then tells the tray app, and keeps
- * what the app answers. When the app isn't running, the change waits to be sent when the
- * app next answers.
+ * what the app answers. When the app isn't running, the change waits, with any made before
+ * it that waits too, to be sent when the app next answers.
  *
- * @param {{ dictionaryMode: boolean }} change
+ * @param {PageSettingsChange} change
  */
 async function keepChange(change) {
-  const { [SETTINGS_KEY]: kept } = await chrome.storage.local.get(SETTINGS_KEY);
-  // Nothing kept yet: the app's first settings.
+  const { [SETTINGS_KEY]: kept, [PENDING_KEY]: pending } = await chrome.storage.local.get([SETTINGS_KEY, PENDING_KEY]);
+  // Nothing kept yet, or kept before there were sites turned off: the app's first settings.
+  /** @type {PageSettings} */
+  const before = { ...FIRST_SETTINGS, ...(kept ?? {}) };
   await keepSettings({
-    paused: false, doubleClick: false, explanationLanguage: 'Persian', textSize: 'medium', ...(kept ?? {}), ...change,
+    ...before,
+    dictionaryMode: change.dictionaryMode ?? before.dictionaryMode,
+    sitesOff: [...before.sitesOff, ...(change.turnOffSites ?? [])],
   });
-  await chrome.storage.local.set({ [PENDING_KEY]: change });
-  await sendChange(change);
+  const waiting = isChange(pending) ? together(pending, change) : change;
+  await chrome.storage.local.set({ [PENDING_KEY]: waiting });
+  await sendChange(waiting);
 }
 
 /**
  * Tells the tray app of a change made on a page. Once the app has it, the change no longer
  * waits, and what the app answers is kept.
  *
- * @param {{ dictionaryMode: boolean }} change
+ * @param {PageSettingsChange} change
  */
 async function sendChange(change) {
   const answered = await changeSettings(change);
@@ -111,9 +132,62 @@ async function sendChange(change) {
   await keepSettings(answered);
 }
 
-/** @param {import('./tray-client.js').PageSettings} settings */
-async function keepSettings({ paused, doubleClick, dictionaryMode, explanationLanguage, textSize }) {
-  await chrome.storage.local.set({ [SETTINGS_KEY]: { paused, doubleClick, dictionaryMode, explanationLanguage, textSize } });
+/**
+ * Whether what waits in the storage is a change made on a page.
+ *
+ * @param {unknown} kept
+ * @returns {kept is PageSettingsChange}
+ */
+function isChange(kept) {
+  if (!kept || typeof kept !== 'object') return false;
+  const { dictionaryMode, turnOffSites } = /** @type {Record<string, unknown>} */ (kept);
+  return typeof dictionaryMode === 'boolean'
+    || (Array.isArray(turnOffSites) && turnOffSites.length > 0 && turnOffSites.every((site) => typeof site === 'string'));
+}
+
+/**
+ * Two changes made on pages as one: the later Dictionary Mode, and the sites of both.
+ *
+ * @param {PageSettingsChange} earlier
+ * @param {PageSettingsChange} later
+ * @returns {PageSettingsChange}
+ */
+function together(earlier, later) {
+  const dictionaryMode = later.dictionaryMode ?? earlier.dictionaryMode;
+  const turnOffSites = [...(earlier.turnOffSites ?? []), ...(later.turnOffSites ?? [])];
+  return { ...(dictionaryMode === undefined ? {} : { dictionaryMode }), ...(turnOffSites.length > 0 ? { turnOffSites } : {}) };
+}
+
+/** @param {PageSettings} settings */
+async function keepSettings({ paused, doubleClick, dictionaryMode, explanationLanguage, textSize, sitesOff }) {
+  await chrome.storage.local.set({
+    [SETTINGS_KEY]: { paused, doubleClick, dictionaryMode, explanationLanguage, textSize, sitesOff },
+  });
+}
+
+/**
+ * The host of the page a message or a channel came from, as the browser names it, without
+ * a dot at its end; '' when there is none.
+ *
+ * @param {chrome.runtime.MessageSender | undefined} sender
+ */
+function hostOf(sender) {
+  try {
+    return sender?.url ? new URL(sender.url).hostname.replace(/\.$/, '') : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The site a host is on, as the tray app names it (SitesOff.SiteOf): without "www." when
+ * what follows is still a website's name ("www.com" stays). A page names it the same way
+ * (thisSite in content/settings.js).
+ *
+ * @param {string} host  In lower case, as the browser gives it.
+ */
+function siteOf(host) {
+  return host.startsWith('www.') && host.indexOf('.', 4) > 0 ? host.slice(4) : host;
 }
 
 /** Chrome or Edge: saved with each Lookup as the app it was read in. */

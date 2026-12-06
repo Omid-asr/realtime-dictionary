@@ -72,7 +72,7 @@ test.describe('a plain name', () => {
     await panel.notThisMeaningLink.click();
 
     await expect(panel.kind).toHaveText('کلمه');
-    expect(tray.anothers.map((asked) => asked.body)).toEqual([{ lookupId: DANIEL_ID }]);
+    expect(tray.anothers.map((asked) => asked.body)).toEqual([{ lookupId: DANIEL_ID, site: 'localhost' }]);
     await expect(panel.saved).not.toBeEmpty();
     await expect(panel.moreLink).toBeVisible();
     await expect(panel.notThisMeaningLink).toBeVisible();
@@ -80,7 +80,7 @@ test.describe('a plain name', () => {
     // What the links ask from now on, they ask by the saved Lookup.
     await panel.notThisMeaningLink.click();
     await expect.poll(() => tray.anothers.length).toBe(2);
-    expect(tray.anothers[1].body).toEqual({ lookupId: SAVED_ID });
+    expect(tray.anothers[1].body).toEqual({ lookupId: SAVED_ID, site: 'localhost' });
   });
 
   test('a saved word that «این معنی نیست؟» turns into a name gets the short panel of a name', async ({ page, tray, site }) => {
@@ -97,7 +97,7 @@ test.describe('a plain name', () => {
     await expect(panel.notThisMeaningLink).toBeVisible();
     await expect(panel.saved).toBeEmpty();
     await expect(panel.moreLink).toBeHidden();
-    expect(tray.anothers.map((asked) => asked.body)).toEqual([{ lookupId: SAVED_ID }]);
+    expect(tray.anothers.map((asked) => asked.body)).toEqual([{ lookupId: SAVED_ID, site: 'localhost' }]);
   });
 });
 
