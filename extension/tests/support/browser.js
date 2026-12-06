@@ -18,7 +18,8 @@ const FIXTURES = path.resolve(here, '../fixtures');
 /**
  * Tests run in a real browser with the unpacked extension loaded, against fixture
  * pages served from this PC and a fake tray app. The test browser draws no scrollbars;
- * a test that needs them asks with `test.use({ scrollbars: true })`.
+ * a test that needs them asks with `test.use({ scrollbars: true })`. The browser is
+ * Playwright's own Chromium, or the browser `RTD_TEST_BROWSER` names (`msedge` for Edge).
  *
  * @type {import('@playwright/test').TestType<
  *   import('@playwright/test').PlaywrightTestArgs & import('@playwright/test').PlaywrightTestOptions & { tray: FakeTray, scrollbars: boolean },
@@ -29,7 +30,7 @@ export const test = base.extend({
 
   context: async ({ scrollbars }, use) => {
     const context = await chromium.launchPersistentContext('', {
-      channel: 'chromium',
+      channel: process.env.RTD_TEST_BROWSER || 'chromium',
       args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
       ignoreDefaultArgs: scrollbars ? ['--hide-scrollbars'] : undefined,
     });
@@ -62,6 +63,9 @@ export const test = base.extend({
 });
 
 export { expect };
+
+/** The name the extension gives the browser the tests run in, as it sends it to the tray app. */
+export const BROWSER_NAME = process.env.RTD_TEST_BROWSER === 'msedge' ? 'Edge' : 'Chrome';
 
 /**
  * Where a word sits on the screen: the middle of its first occurrence inside an element.

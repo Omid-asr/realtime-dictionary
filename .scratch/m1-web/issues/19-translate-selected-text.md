@@ -16,6 +16,8 @@
 
 **From 16:** the $20 stop is in `ClaudeAccess` (`ClaudeAccess.cs`). `LookupRunner.RelayAsync` asks `access.WhyNoCall()` before every model call and answers with the stop's notice (`month-limit`) without calling; after a call it tells `access.CallEnded(problem)`, which keeps Anthropic's own limit (`spend-limit`) and no internet (`offline`) and tells the windows and the tray icon. A Translation does the same, so the stop, the $10 notification and no internet apply to it too. The engine turns Anthropic's errors into those kinds (`Engine.IsSpendLimit`, `Engine.IsUnreachable`). The panel's lines for the three are in `PANEL_WORDS.notices`, in both languages; the one for `offline` can be clicked to try again.
 
+**From 17:** the browser tests run in Edge too, with `RTD_TEST_BROWSER=msedge`; the extension tells the tray app which browser it is in (`BROWSER_NAME` in the tests). The reader uses the installed copy now, so a new build reaches them only when they run `install.cmd` again; a real build can be tried first as a trial copy (`tray/install.ps1 -TrialDataFolder <a temporary folder>`). A trial copy is out of the extension's reach (it listens on other ports), so a Translation in the browser is tried against the fake tray app or the reader's own copy, not a trial copy.
+
 - [ ] With text selected, Ctrl+click on the selection opens the panel and streams the Translation of exactly the selected text; the selection stays selected.
 - [ ] Ctrl+click on a word outside the selection is a Lookup as before, and the selection is left alone.
 - [ ] A selection that is a single word is a Lookup of that word, not a Translation.

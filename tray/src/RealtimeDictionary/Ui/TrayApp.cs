@@ -28,12 +28,14 @@ internal sealed class TrayApp : ApplicationContext
     private readonly Icon _greyIcon;
     private readonly SynchronizationContext _ui;
     private readonly RegisteredWaitHandle _secondStart;
+    private readonly RegisteredWaitHandle _exitAsked;
     private MainWindow? _mainWindow;
     private SmallWindow? _smallWindow;
     private volatile bool _exiting;
 
     /// <param name="showWindowSignal">Set by a second start of the app, to show this copy's main window.</param>
-    public TrayApp(TrayServer server, string dataFolder, WaitHandle showWindowSignal)
+    /// <param name="exitSignal">Set by a start that asks the running copy to exit: the install step's, before it puts a new build in place.</param>
+    public TrayApp(TrayServer server, string dataFolder, WaitHandle showWindowSignal, WaitHandle exitSignal)
     {
         _server = server;
         _dataFolder = dataFolder;
@@ -78,6 +80,8 @@ internal sealed class TrayApp : ApplicationContext
 
         _secondStart = ThreadPool.RegisterWaitForSingleObject(
             showWindowSignal, (_, _) => _ui.Post(_ => ShowMainWindow(), null), null, Timeout.Infinite, executeOnlyOnce: false);
+        _exitAsked = ThreadPool.RegisterWaitForSingleObject(
+            exitSignal, (_, _) => ExitFromAnyThread(), null, Timeout.Infinite, executeOnlyOnce: true);
     }
 
     /// <summary>
@@ -98,7 +102,7 @@ internal sealed class TrayApp : ApplicationContext
         ShowMainWindow(section);
     });
 
-    /// <summary>Exit from the main window's own button, which asks from the server's thread.</summary>
+    /// <summary>Exit asked from another thread: by the main window's own button, from the server's thread, or by the install step's signal.</summary>
     public void ExitFromAnyThread() => FromAnyThread(Exit);
 
     /// <summary>
@@ -237,6 +241,7 @@ internal sealed class TrayApp : ApplicationContext
         _exiting = true;
         StopListening();
         _secondStart.Unregister(null);
+        _exitAsked.Unregister(null);
         _smallWindow?.Dispose();
         _mainWindow?.Close();
         _icon.Visible = false;

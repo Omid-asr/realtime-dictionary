@@ -1,5 +1,5 @@
 // @ts-check
-import { test, expect, backgroundScriptGoesAway, ctrlClick, middleOf, panelOn } from './support/browser.js';
+import { test, expect, backgroundScriptGoesAway, ctrlClick, middleOf, panelOn, BROWSER_NAME } from './support/browser.js';
 import { EXTENSION_ORIGIN, TURNED_DOWN } from './support/fake-tray.js';
 
 test('Ctrl+click on a word sends the word, its sentence and the page to the tray app', async ({ page, tray, site }) => {
@@ -17,7 +17,7 @@ test('Ctrl+click on a word sends the word, its sentence and the page to the tray
     pageTitle: 'A job offer | Example Stories',
     pageUrl: site.url('article.html'),
     site: 'localhost',
-    browser: 'Chrome',
+    browser: BROWSER_NAME,
     trigger: 'ctrl-click',
   });
 });
