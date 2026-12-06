@@ -19,11 +19,11 @@
 
 What the tests can't reach: the section in the real window, with the reader's own Notebook. Its look was checked by the agent in a hidden browser with made-up Lookups, under the app's own page policy.
 
-- [ ] «دفترچه‌ی کلمه‌ها» shows the words looked up so far, newest first: the English with its sentence (the Expression in bold), the Persian meaning under it, and the page, its website and the day in small grey letters.
-- [ ] A click on a row opens its Explanation under it, as the panel showed it (with the example, if «مثال و توضیح بیشتر» was clicked), and how many times it was seen; a second click closes it.
-- [ ] «بر اساس منبع» puts the words under their website and page; «الفبا» puts them A to Z, each Expression as a heading.
-- [ ] Typing in «جست‌وجو در دفترچه…» (an English word, or a Persian one) narrows the list as you type.
-- [ ] A word looked up in the browser while the main window is open shows at the top of the list when you come back to the window.
+- [x] «دفترچه‌ی کلمه‌ها» shows the words looked up so far, newest first: the English with its sentence (the Expression in bold), the Persian meaning under it, and the page, its website and the day in small grey letters.
+- [x] A click on a row opens its Explanation under it, as the panel showed it (with the example, if «مثال و توضیح بیشتر» was clicked), and how many times it was seen; a second click closes it.
+- [x] «بر اساس منبع» puts the words under their website and page; «الفبا» puts them A to Z, each Expression as a heading.
+- [x] Typing in «جست‌وجو در دفترچه…» (an English word, or a Persian one) narrows the list as you type.
+- [x] A word looked up in the browser while the main window is open shows at the top of the list when you come back to the window.
 
 ## Comments
 
