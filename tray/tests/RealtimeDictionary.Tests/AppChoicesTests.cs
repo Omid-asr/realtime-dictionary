@@ -114,7 +114,7 @@ public class AppChoicesTests
     {
         await using var tray = await TrayUnderTest.StartAsync();
         var heard = 0;
-        tray.Server.Choices.Changed += () => Interlocked.Increment(ref heard);
+        tray.Server.Settings.Choices.Changed += () => Interlocked.Increment(ref heard);
 
         await ChangeAsync(tray, new { explanationLanguage = "English" });
         await ChangeAsync(tray, new { explanationLanguage = "English" });

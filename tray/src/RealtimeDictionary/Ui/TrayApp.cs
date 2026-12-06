@@ -35,7 +35,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         _server = server;
         _dataFolder = dataFolder;
-        var switches = server.Switches;
+        var switches = server.Settings.Switches;
 
         // The approved prototype's menu: the two extra ways in, then Pause, each with a tick when
         // on. Its words are put on it, in the reader's language, by ShowSettings.
@@ -59,9 +59,7 @@ internal sealed class TrayApp : ApplicationContext
             Visible = true,
         };
         // Listening first, so that a change made in between (on a page: Ctrl twice) is not missed.
-        switches.Changed += OnSettingsChanged;
-        server.Choices.Changed += OnSettingsChanged;
-        server.SitesOff.Changed += OnSettingsChanged;
+        server.Settings.Changed += OnSettingsChanged;
         ShowSettings();
         // A click opens or closes the small window. A double-click is not special: it leaves
         // the small window open, as a click on a closed one does (the approved prototype).
@@ -145,14 +143,15 @@ internal sealed class TrayApp : ApplicationContext
     }
 
     /// <summary>
-    /// A switch, a choice or the sites turned off were changed: in the menu, in a window, or
-    /// on a page (Ctrl twice, "Turn off on this site"), on whatever thread did it.
+    /// A setting for reading was changed (a switch, a choice, the sites turned off or the panel's
+    /// place): in the menu, in a window, or on a page (Ctrl twice, "Turn off on this site", a drag
+    /// of the panel), on whatever thread did it.
     /// </summary>
     private void OnSettingsChanged() => FromAnyThread(() =>
     {
         ShowSettings();
         // The windows show the switches too, Pause in their status, the language in every word,
-        // and the main window the sites turned off.
+        // and the main window the sites turned off and whether the panel can be put back.
         if (_smallWindow is { IsDisposed: false }) _smallWindow.SettingsChanged();
         if (_mainWindow is { IsDisposed: false }) _mainWindow.SettingsChanged();
     });
@@ -163,8 +162,8 @@ internal sealed class TrayApp : ApplicationContext
     /// </summary>
     private void ShowSettings()
     {
-        var now = _server.Switches.Now;
-        var text = AppText.In(_server.Choices.Now);
+        var now = _server.Settings.Switches.Now;
+        var text = AppText.In(_server.Settings.Choices.Now);
         _menu.RightToLeft = text.RightToLeft ? RightToLeft.Yes : RightToLeft.No;
         _open.Text = text.OpenMainWindow;
         _dictionaryMode.Text = text.DictionaryMode;
@@ -218,9 +217,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (_exiting) return;
         _exiting = true;
-        _server.Switches.Changed -= OnSettingsChanged;
-        _server.Choices.Changed -= OnSettingsChanged;
-        _server.SitesOff.Changed -= OnSettingsChanged;
+        _server.Settings.Changed -= OnSettingsChanged;
         _secondStart.Unregister(null);
         _smallWindow?.Dispose();
         _mainWindow?.Close();
@@ -276,9 +273,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (disposing)
         {
-            _server.Switches.Changed -= OnSettingsChanged;
-            _server.Choices.Changed -= OnSettingsChanged;
-            _server.SitesOff.Changed -= OnSettingsChanged;
+            _server.Settings.Changed -= OnSettingsChanged;
             _mainWindow?.Dispose();
             _smallWindow?.Dispose();
             _icon.Dispose();

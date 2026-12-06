@@ -81,7 +81,7 @@ public class LookupSwitchesTests
     {
         await using var tray = await TrayUnderTest.StartAsync();
         var heard = 0;
-        tray.Server.Switches.Changed += () => Interlocked.Increment(ref heard);
+        tray.Server.Settings.Switches.Changed += () => Interlocked.Increment(ref heard);
 
         using var on = await tray.Extension.PostAsJsonAsync("/settings/change", new { dictionaryMode = true });
 
@@ -101,7 +101,7 @@ public class LookupSwitchesTests
     {
         await using var tray = await TrayUnderTest.StartAsync();
         var heard = 0;
-        tray.Server.Switches.Changed += () => Interlocked.Increment(ref heard);
+        tray.Server.Settings.Switches.Changed += () => Interlocked.Increment(ref heard);
 
         await ChangeInWindowAsync(tray, new { paused = false, doubleClick = false });
         using var _ = await tray.Extension.PostAsJsonAsync("/settings/change", new { dictionaryMode = false });

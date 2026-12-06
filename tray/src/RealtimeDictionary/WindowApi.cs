@@ -45,8 +45,7 @@ public sealed record MoveRequest(IReadOnlyList<Guid>? LookupIds, Guid? SourceId,
 /// <param name="onOpenMainWindow">Called when the small window asks for the main window, on a section or null.</param>
 /// <param name="chooseFileToSave">Asks the reader where to save a file; null for cancelled.</param>
 internal sealed class WindowApi(
-    ApiKeyStore keys, StartWithWindows startWithWindows, LookupSwitches switches, AppChoices choices, SitesOff sitesOff,
-    Notebook notebook, TimeProvider clock, Action? onExitAsked, Action<string?>? onOpenMainWindow,
+    ApiKeyStore keys, StartWithWindows startWithWindows, ReaderSettings settings, Notebook notebook, TimeProvider clock, Action? onExitAsked, Action<string?>? onOpenMainWindow,
     Func<FileToSave, Task<string?>>? chooseFileToSave)
 {
     /// <summary>How the two windows' pages begin, in Persian as they are written.</summary>
@@ -117,7 +116,7 @@ internal sealed class WindowApi(
             return Results.Bytes(served.Name.EndsWith(".html", StringComparison.Ordinal) ? InLanguage(bytes) : bytes, served.ContentType);
         });
 
-        app.MapGet("/app/api/settings", () => Results.Json(Settings(), json));
+        app.MapGet("/app/api/settings", () => Results.Json(WindowSettings(), json));
 
         app.MapPost("/app/api/settings", async (HttpContext context) =>
         {
@@ -128,29 +127,36 @@ internal sealed class WindowApi(
             // as it was, and so does everything else asked for with it.
             if (change.StartWithWindows is { } on && !startWithWindows.Set(on))
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-            switches.Set(change.Paused, change.DoubleClick, change.DictionaryMode);
-            choices.Set(change.ExplanationLanguage, change.Model, change.TextSize);
-            return Results.Json(Settings(), json);
+            settings.Switches.Set(change.Paused, change.DoubleClick, change.DictionaryMode);
+            settings.Choices.Set(change.ExplanationLanguage, change.Model, change.TextSize);
+            return Results.Json(WindowSettings(), json);
         });
 
         app.MapPost("/app/api/key", async (HttpContext context) =>
         {
             if (await TrayServer.ReadAsync<KeyEntry>(context) is not { Key: { } key } || !keys.Save(key))
                 return Results.BadRequest();
-            return Results.Json(Settings(), json);
+            return Results.Json(WindowSettings(), json);
         });
 
         // The "Sites turned off" section: a site typed in the box is turned off, one whose ✕
         // is clicked is turned back on. 400 when the text names no site.
         app.MapPost("/app/api/sites/off", async (HttpContext context) =>
-            await TrayServer.ReadAsync<SiteChange>(context) is { } change && sitesOff.TurnOff(change.Site)
-                ? Results.Json(Settings(), json)
+            await TrayServer.ReadAsync<SiteChange>(context) is { } change && settings.SitesOff.TurnOff(change.Site)
+                ? Results.Json(WindowSettings(), json)
                 : Results.BadRequest());
 
         app.MapPost("/app/api/sites/on", async (HttpContext context) =>
-            await TrayServer.ReadAsync<SiteChange>(context) is { } change && sitesOff.TurnOn(change.Site)
-                ? Results.Json(Settings(), json)
+            await TrayServer.ReadAsync<SiteChange>(context) is { } change && settings.SitesOff.TurnOn(change.Site)
+                ? Results.Json(WindowSettings(), json)
                 : Results.BadRequest());
+
+        // "Put the panel back": the next panel on a page finds its own place again.
+        app.MapPost("/app/api/panel/back", () =>
+        {
+            settings.PanelPlace.PutBack();
+            return Results.Json(WindowSettings(), json);
+        });
 
         app.MapGet("/app/api/overview", () => Results.Json(Overview(), json));
 
@@ -267,7 +273,7 @@ internal sealed class WindowApi(
         {
             var nothingNew = Results.Json(new { cards = 0, cancelled = false }, json);
             if (notebook.ForAnki().Count == 0) return nothingNew;
-            var text = AppText.In(choices.Now);
+            var text = AppText.In(settings.Choices.Now);
             var file = new FileToSave(text.SaveAnkiTitle, $"dictionary-anki-{Today()}.txt", text.AnkiFileKind);
             if (await ChooseAsync(file) is not { } path) return Results.Json(new { cards = 0, cancelled = true }, json);
             // Read again: while the reader chose where, a Lookup may have got another meaning in the browser.
@@ -282,7 +288,7 @@ internal sealed class WindowApi(
 
         app.MapPost("/app/api/notebook/backup", async () =>
         {
-            var text = AppText.In(choices.Now);
+            var text = AppText.In(settings.Choices.Now);
             var file = new FileToSave(text.SaveBackupTitle, $"dictionary-backup-{Today()}.xlsx", text.BackupFileKind);
             if (await ChooseAsync(file) is not { } path) return Results.Json(new { saved = false, cancelled = true }, json);
             using var workbook = new MemoryStream();
@@ -380,9 +386,10 @@ internal sealed class WindowApi(
     private static IEnumerable<int[]> Pairs(IEnumerable<(int Start, int Length)> spans) =>
         spans.Select(span => new[] { span.Start, span.Length });
 
-    private object Settings()
+    /// <summary>The settings as the windows show them: the reader's settings, and the app's own.</summary>
+    private object WindowSettings()
     {
-        var (now, chosen) = (switches.Now, choices.Now);
+        var (now, chosen) = (settings.Switches.Now, settings.Choices.Now);
         return new
         {
             key = keys.Status(),
@@ -394,7 +401,8 @@ internal sealed class WindowApi(
             model = chosen.Model,
             models = MeaningEngineSetup.Models.Select(model => new { id = model.Id, name = model.Name }),
             textSize = chosen.TextSize,
-            sitesOff = sitesOff.Now,
+            sitesOff = settings.SitesOff.Now,
+            panelMoved = settings.PanelPlace.Now is not null,
         };
     }
 
@@ -405,7 +413,7 @@ internal sealed class WindowApi(
     /// </summary>
     private byte[] InLanguage(byte[] page)
     {
-        if (!choices.Now.InEnglish) return page;
+        if (!settings.Choices.Now.InEnglish) return page;
         var text = Encoding.UTF8.GetString(page);
         return Encoding.UTF8.GetBytes(text.Replace(PersianPageStart, EnglishPageStart, StringComparison.Ordinal));
     }
@@ -431,7 +439,7 @@ internal sealed class WindowApi(
             averageFirstViewMs = figures.AverageFirstViewMs,
             notice = !key.Entered ? ExplainEvent.KeyMissing
                 : key.Rejected ? ExplainEvent.KeyRejected
-                : switches.Paused ? ExplainEvent.Paused
+                : settings.Switches.Paused ? ExplainEvent.Paused
                 : "none",
         };
     }

@@ -283,10 +283,12 @@ test.describe('the look', () => {
     await expect(panel.saved).not.toBeEmpty();
     await expect(panel.box).toBeInViewport();
     const box = await panel.box.boundingBox();
-    const viewport = page.viewportSize();
-    if (!box || !viewport) throw new Error('The panel is not on screen.');
+    const paragraph = await page.locator('#offer').boundingBox();
+    if (!box || !paragraph) throw new Error('The panel is not on screen.');
+    // The page's "rtl" puts its text by the right edge, so the panel keeps clear of it by the left one.
     expect(box.y).toBeLessThan(40);                                   // at the top
-    expect(box.x + box.width).toBeGreaterThan(viewport.width - 60);   // at the right edge
+    expect(box.x).toBeLessThan(60);                                   // at the left edge
+    expect(box.x + box.width).toBeLessThan(paragraph.x);
     expect(box.width).toBe(350);
 
     await expect(panel.meaning).toHaveCSS('color', 'rgb(28, 28, 28)');

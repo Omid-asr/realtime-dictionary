@@ -104,29 +104,24 @@ public sealed class TrayServer : IAsyncDisposable
     private readonly LookupRunner _lookups;
 
     private TrayServer(WebApplication app, HttpClient claudeHttp, Notebook notebook, LookupRunner lookups,
-        LookupSwitches switches, AppChoices choices, SitesOff sitesOff, int port, string windowSecret)
+        ReaderSettings settings, int port, string windowSecret)
     {
         _app = app;
         _claudeHttp = claudeHttp;
         _notebook = notebook;
         _lookups = lookups;
-        Switches = switches;
-        Choices = choices;
-        SitesOff = sitesOff;
+        Settings = settings;
         Port = port;
         WindowSecret = windowSecret;
     }
 
     public int Port { get; }
 
-    /// <summary>Pause, double-click and Dictionary Mode: what the tray menu and the windows show and change.</summary>
-    public LookupSwitches Switches { get; }
-
-    /// <summary>The Explanation Language, which the tray menu and the windows speak too; the model; the panel's text size.</summary>
-    public AppChoices Choices { get; }
-
-    /// <summary>The websites the reader turned the dictionary off on: in the main window, or from the panel.</summary>
-    public SitesOff SitesOff { get; }
+    /// <summary>
+    /// The reader's settings for reading: what the tray menu and the windows show and change, and
+    /// what the pages follow.
+    /// </summary>
+    public ReaderSettings Settings { get; }
 
     /// <summary>Where the main window was and how big, as the window wrote it; null before it was ever closed.</summary>
     public string? MainWindowPlacement => _notebook.Setting(MainWindowPlacementSetting);
@@ -143,23 +138,20 @@ public sealed class TrayServer : IAsyncDisposable
         {
             notebook = Notebook.Open(options.DataFolder, options.Clock);
             var keys = new ApiKeyStore(options.DataFolder);
-            var choices = new AppChoices(notebook);
-            lookups = new LookupRunner(new Engine(keys, claudeHttp, options.Clock), notebook, choices);
+            var settings = ReaderSettings.Read(notebook);
+            lookups = new LookupRunner(new Engine(keys, claudeHttp, options.Clock), notebook, settings.Choices);
             var startWithWindows = new StartWithWindows(notebook, options.StartWithWindowsKey, options.StartCommand);
             startWithWindows.Apply();
-            var switches = new LookupSwitches(notebook);
-            var sitesOff = new SitesOff(notebook);
-            var windowApi = new WindowApi(keys, startWithWindows, switches, choices, sitesOff, notebook, options.Clock,
+            var windowApi = new WindowApi(keys, startWithWindows, settings, notebook, options.Clock,
                 options.OnExitAsked, options.OnOpenMainWindow, options.ChooseFileToSave);
             var windowSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-            var settings = new ExtensionSettings(switches, choices, sitesOff);
             foreach (var port in options.Ports)
             {
                 var app = Build(port, notebook, lookups, settings, windowApi, windowSecret);
                 try
                 {
                     await app.StartAsync();
-                    return new TrayServer(app, claudeHttp, notebook, lookups, switches, choices, sitesOff, port, windowSecret);
+                    return new TrayServer(app, claudeHttp, notebook, lookups, settings, port, windowSecret);
                 }
                 catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException)
                 {
@@ -179,21 +171,8 @@ public sealed class TrayServer : IAsyncDisposable
         }
     }
 
-    /// <summary>What the extension's pages follow: the switches, the panel's two choices, and the sites turned off.</summary>
-    private sealed record ExtensionSettings(LookupSwitches Switches, AppChoices Choices, SitesOff SitesOff)
-    {
-        public PageSettings Now => PageSettings.Of(Switches, Choices, SitesOff);
-
-        /// <summary>
-        /// Why nothing is asked for a page at this address (or of this host), by the notice that
-        /// says so; null when it may be. A page whose copy of the settings is old still asks.
-        /// </summary>
-        public string? WhyNothingStarts(string? address) =>
-            Switches.Paused ? ExplainEvent.Paused : SitesOff.Covers(address) ? ExplainEvent.SiteOff : null;
-    }
-
     private static WebApplication Build(
-        int port, Notebook notebook, LookupRunner lookups, ExtensionSettings settings, WindowApi windowApi, string windowSecret)
+        int port, Notebook notebook, LookupRunner lookups, ReaderSettings settings, WindowApi windowApi, string windowSecret)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -230,22 +209,24 @@ public sealed class TrayServer : IAsyncDisposable
         app.MapPost("/health", () => Results.Json(new { app = AppName }, Json));
 
         // The extension's copy of the settings: Pause and the two extra ways in, which change
-        // how a Lookup starts, the panel's language and text size, and the sites turned off.
-        // It asks again whenever its tab gains focus, so a change made in the app reaches the
-        // page then.
-        app.MapPost("/settings", () => Results.Json(settings.Now, Json));
+        // how a Lookup starts, the panel's language and text size, the sites turned off, and
+        // where the reader left the panel. It asks again whenever its tab gains focus, so a
+        // change made in the app reaches the page then.
+        app.MapPost("/settings", () => Results.Json(settings.ForPages, Json));
 
-        // A change made on the page: Ctrl twice turns Dictionary Mode on or off, and "Turn off
-        // on this site" turns the page's website off.
+        // A change made on the page: Ctrl twice turns Dictionary Mode on or off, "Turn off on
+        // this site" turns the page's website off, and a drag leaves the panel somewhere.
         app.MapPost("/settings/change", async (HttpContext context) =>
         {
             if (await ReadAsync<PageSettingsChange>(context) is not { } change
-                || (change.DictionaryMode is null && change.TurnOffSites is not { Count: > 0 }))
+                || (change.DictionaryMode is null && change.TurnOffSites is not { Count: > 0 } && change.PanelPosition is null))
                 return Results.BadRequest();
             if (change.DictionaryMode is { } on) settings.Switches.Set(dictionaryMode: on);
-            // A page's own host always names a site; anything else has nothing to turn off.
+            // What a page sends of its own site or of where its panel was left is always good;
+            // anything else is let go, so that a change waiting in the extension is never stuck.
             foreach (var site in change.TurnOffSites ?? []) settings.SitesOff.TurnOff(site);
-            return Results.Json(settings.Now, Json);
+            settings.PanelPlace.Keep(change.PanelPosition);
+            return Results.Json(settings.ForPages, Json);
         });
 
         app.MapPost("/explain", async (HttpContext context) =>
@@ -289,7 +270,7 @@ public sealed class TrayServer : IAsyncDisposable
     /// and otherwise the reply as it is written.
     /// </summary>
     private static async Task AnswerForSavedLookupAsync(
-        HttpContext context, ExtensionSettings settings, Func<Guid, CancellationToken, IAsyncEnumerable<ExplainEvent>?> answer)
+        HttpContext context, ReaderSettings settings, Func<Guid, CancellationToken, IAsyncEnumerable<ExplainEvent>?> answer)
     {
         if (await ReadAsync<SavedLookupRequest>(context) is not { LookupId: { } lookupId } request)
         {

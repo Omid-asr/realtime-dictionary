@@ -1,47 +1,90 @@
 // @ts-check
-// Remembers where the reader left the panel. The browser keeps it for the extension, so
-// the next panel opens there on every page, and after the browser is closed and opened
-// again.
+// Where the panel opens. Once the reader has dragged it, where they left the last one (the
+// tray app keeps that place with its settings, in content/settings.js). Until then, and
+// after "Put the panel back", it finds its own place where it doesn't cover the paragraph
+// being read: by the right edge of the window when that misses the paragraph's column,
+// otherwise by the left edge, otherwise (text across the whole window) as a card just
+// below or above the sentence.
 
-const PANEL_POSITION_KEY = 'panelPosition';
-
-/** Where the reader left the panel; null until it has been dragged once. @type {PanelPosition | null} */
-let panelPosition = null;
+/** How far the panel keeps from the window's edges, and from the text it must not cover. */
+const PANEL_GAP_PX = 16;
 
 /**
- * What was kept, if it is a position.
- *
- * @param {unknown} kept
- * @returns {PanelPosition | null}
+ * The room below the sentence that is enough for a card, even when there is more above:
+ * about a whole answer with its More. With less below, the card goes where there is more.
  */
-function asPanelPosition(kept) {
-  if (!kept || typeof kept !== 'object') return null;
-  const { side, inset, top } = /** @type {Record<string, unknown>} */ (kept);
-  if (side !== 'left' && side !== 'right') return null;
-  if (typeof inset !== 'number' || typeof top !== 'number' || !Number.isFinite(inset) || !Number.isFinite(top)) return null;
-  return { side, inset, top };
+const CARD_ROOM_PX = 360;
+
+/**
+ * The room a card needs beside the sentence. A sentence that leaves less both above and
+ * below it is almost as tall as the window: the card then keeps clear of the clicked word's
+ * line instead, and covers some of the sentence.
+ */
+const CARD_ROOM_BY_SENTENCE_PX = 160;
+
+/** A card is never squeezed shorter than this, too small to read: in a window that small, it covers some of the text. */
+const CARD_LEAST_ROOM_PX = 80;
+
+/**
+ * Where a panel the reader hasn't dragged opens when the text runs across the whole window:
+ * a card with its left edge at `left`, just below the sentence and growing down from `top`,
+ * or just above it and growing up from `bottom`; no taller than `room`. All are counted
+ * from the window's left or top edge.
+ * @typedef {{ left: number, room: number } & ({ top: number } | { bottom: number })} CardPlace
+ */
+
+/**
+ * A box in the window, counted from its left and top edges.
+ * @typedef {{ left: number, right: number, top: number, bottom: number }} Box
+ */
+
+/**
+ * Where the clicked word is in the window, and the sentence and the paragraph's column
+ * around it.
+ * @typedef {{ column: Box, sentence: Box, word: Box }} ClickedPlace
+ */
+
+/**
+ * Where the pointed word, its sentence and its paragraph are in the window now.
+ *
+ * @param {PointedWord} pointed
+ * @returns {ClickedPlace}
+ */
+function clickedPlace(pointed) {
+  const column = pointed.block.getBoundingClientRect();
+  const sentence = pointed.placeOf(0, pointed.sentence.length)?.getBoundingClientRect() ?? column;
+  const word = pointed.placeOf(pointed.wordStart, pointed.word.length)?.getBoundingClientRect() ?? sentence;
+  /** @param {DOMRect} rect @returns {Box} */
+  const box = ({ left, right, top, bottom }) => ({ left, right, top, bottom });
+  return { column: box(column), sentence: box(sentence), word: box(word) };
 }
 
 /**
- * Keeps where the reader left the panel, for this page and every other.
+ * Where a panel the reader hasn't dragged opens: by the right edge when it misses the
+ * column of the paragraph clicked in, otherwise by the left edge, otherwise as a card by
+ * the sentence, below it when there is room enough there or more room than above it, and
+ * under the word as far as the window allows.
  *
- * @param {PanelPosition} position
+ * @param {number} width  The panel's width as drawn: it follows the text size.
+ * @param {ClickedPlace} clicked
+ * @param {{ width: number, height: number }} drawn  The part of the window the page is drawn in.
+ * @returns {PanelPosition | CardPlace}
  */
-function rememberPanelPosition(position) {
-  panelPosition = position;
-  try {
-    chrome.storage.local.set({ [PANEL_POSITION_KEY]: position }).catch(() => {});
-  } catch {
-    // The extension was reloaded or removed; this page's copy can no longer reach it.
-    // The panel on this page still opens where it was left.
+function placePanel(width, { column, sentence, word }, drawn) {
+  if (drawn.width - PANEL_GAP_PX - width - PANEL_GAP_PX >= column.right) return { side: 'right', inset: PANEL_GAP_PX, top: PANEL_GAP_PX };
+  if (PANEL_GAP_PX + width + PANEL_GAP_PX <= column.left) return { side: 'left', inset: PANEL_GAP_PX, top: PANEL_GAP_PX };
+  const underWord = (word.left + word.right) / 2 - width / 2;
+  const left = Math.max(PANEL_GAP_PX, Math.min(underWord, drawn.width - PANEL_GAP_PX - width));
+  /** @param {Box} text  What the card keeps clear of. */
+  const roomBeside = ({ top, bottom }) => ({
+    below: drawn.height - PANEL_GAP_PX - (bottom + PANEL_GAP_PX),
+    above: top - PANEL_GAP_PX - PANEL_GAP_PX,
+  });
+  const besideSentence = roomBeside(sentence);
+  const clear = Math.max(besideSentence.below, besideSentence.above) >= CARD_ROOM_BY_SENTENCE_PX ? sentence : word;
+  const { below, above } = clear === sentence ? besideSentence : roomBeside(word);
+  if (below >= CARD_ROOM_PX || below >= above) {
+    return { left, top: clear.bottom + PANEL_GAP_PX, room: Math.max(below, CARD_LEAST_ROOM_PX) };
   }
+  return { left, bottom: clear.top - PANEL_GAP_PX, room: Math.max(above, CARD_LEAST_ROOM_PX) };
 }
-
-chrome.storage.local.get(PANEL_POSITION_KEY).then((kept) => {
-  panelPosition ??= asPanelPosition(kept[PANEL_POSITION_KEY]);
-}).catch(() => {});
-
-// The reader dragged the panel on another page.
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && PANEL_POSITION_KEY in changes) panelPosition = asPanelPosition(changes[PANEL_POSITION_KEY].newValue);
-});

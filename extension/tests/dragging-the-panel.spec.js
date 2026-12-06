@@ -281,12 +281,12 @@ test.describe('the panel stays whole inside the window', () => {
     await page.setViewportSize({ width: 700, height: 420 });
     await lookUpTurnedDown(page);
 
+    // It moves before the browser next draws the page, which a test can measure ahead of.
     const drawn = await windowOf(page);
-    const now = await placeOf(panel.box);
-    expect(now.x).toBeGreaterThanOrEqual(0);
-    expect(now.y).toBeGreaterThanOrEqual(0);
-    expect(now.x + now.width).toBeLessThanOrEqual(drawn.width);
-    expect(now.y + now.height).toBeLessThanOrEqual(drawn.height);
+    await expect.poll(async () => {
+      const now = await placeOf(panel.box);
+      return now.x >= 0 && now.y >= 0 && now.x + now.width <= drawn.width && now.y + now.height <= drawn.height;
+    }).toBe(true);
   });
 
   test('when More makes it taller', async ({ page, tray, site }) => {

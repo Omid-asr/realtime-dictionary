@@ -10,7 +10,7 @@ const SECTIONS = ["overview", "notebook", "lookup", "panel", "sites", "app", "ke
  *   startWithWindows: { on: boolean, available: boolean },
  *   paused: boolean, doubleClick: boolean, dictionaryMode: boolean,
  *   explanationLanguage: string, model: string, models: { id: string, name: string }[], textSize: string,
- *   sitesOff: string[] } | null}
+ *   sitesOff: string[], panelMoved: boolean } | null}
  */
 let settings = null;
 /** @type {Overview | null} */
@@ -120,6 +120,8 @@ function render() {
   showModels();
   showChoices(settings);
   showSitesOff();
+  // Only a panel that was dragged can be put back.
+  /** @type {HTMLButtonElement} */ (byId("panel-back")).disabled = !settings.panelMoved;
 
   const startup = byId("startup");
   const { on, available } = settings.startWithWindows;
@@ -184,6 +186,14 @@ document.addEventListener("click", async event => {
       render();
       const crosses = document.querySelectorAll("[data-turn-on]");
       /** @type {HTMLElement} */ (crosses[Math.min(at, crosses.length - 1)] ?? byId("site-input")).focus();
+    } catch {
+      flash(t("تنظیم ذخیره نشد. دوباره امتحان کنید."));
+    }
+  } else if (target.closest("#panel-back") && settings?.panelMoved) {
+    try {
+      settings = await ask("api/panel/back", {});
+      render();
+      flash(t("پنل به جای اول برگشت."));
     } catch {
       flash(t("تنظیم ذخیره نشد. دوباره امتحان کنید."));
     }

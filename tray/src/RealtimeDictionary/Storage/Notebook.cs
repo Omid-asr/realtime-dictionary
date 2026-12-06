@@ -1050,6 +1050,16 @@ public sealed partial class Notebook : IDisposable
         }
     }
 
+    /// <summary>Forgets a setting of this device: it reads as never set, and its row is marked deleted.</summary>
+    public void ForgetSetting(string name)
+    {
+        lock (_oneAtATime)
+        {
+            Run("UPDATE setting SET deleted = 1, changed_at = $now WHERE device_id = $device AND name = $name AND deleted = 0",
+                ("$now", Now()), ("$device", _device), ("$name", name));
+        }
+    }
+
     /// <summary>The websites the reader turned the dictionary off on, A to Z.</summary>
     public IReadOnlyList<string> SitesOff()
     {

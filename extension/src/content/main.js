@@ -321,7 +321,8 @@ function startLookup(pointed, trigger) {
   const panel = openPanel({
     word: pointed.word,
     look,
-    position: panelPosition,
+    position: settings.panelPosition,
+    whereClicked: () => clickedPlace(pointed),
     language: settings.explanationLanguage,
     textSize: settings.textSize,
     onClosed: endLookup,

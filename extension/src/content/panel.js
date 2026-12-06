@@ -1,14 +1,15 @@
 // @ts-check
-// The panel at the right edge of the window. It explains the Expression and nothing
-// else: the reader's sentence stays in the page, where the Expression is lit up, and
-// is not repeated or put into Persian here (that is a Translation, asked for by
-// selecting text). Under the meaning a link brings More: one Example (with its Persian
-// version, in a Persian answer), and Details when there are any. In its bottom line a
-// link asks for another meaning when this one is not it. It speaks the Explanation
-// Language: in English it has English words and reads left-to-right throughout. Its text
-// is drawn at the reader's text size. The reader can drag it anywhere in the
-// window. It lives in its own isolated container, so the page's styles can't change it
-// and it can't change the page. It never takes the keyboard focus.
+// The panel, beside the paragraph being read and not over it (panel-position.js finds its
+// place). It explains the Expression and nothing else: the reader's sentence stays in the
+// page, where the Expression is lit up, and is not repeated or put into Persian here (that
+// is a Translation, asked for by selecting text). Under the meaning a link brings More:
+// one Example (with its Persian version, in a Persian answer), and Details when there are
+// any. In its bottom line a link asks for another meaning when this one is not it. It
+// speaks the Explanation Language: in English it has English words and reads
+// left-to-right throughout. Its text is drawn at the reader's text size. The reader can
+// drag it anywhere in the window, and later panels open where it was left. It lives in its
+// own isolated container, so the page's styles can't change it and it can't change the
+// page. It never takes the keyboard focus.
 
 const PANEL_ID = 'realtime-dictionary-panel';
 
@@ -18,9 +19,6 @@ const PANEL_ID = 'realtime-dictionary-panel';
  * right edge in a window of any width.
  * @typedef {{ side: 'left' | 'right', inset: number, top: number }} PanelPosition
  */
-
-/** Where the panel opens until the reader has dragged it: at the right edge of the window. */
-const FIRST_POSITION = /** @type {PanelPosition} */ ({ side: 'right', inset: 16, top: 16 });
 
 /** How far the mouse moves with its button down before that is a drag, not a click. */
 const DRAG_STARTS_AFTER_PX = 4;
@@ -264,7 +262,8 @@ function loadPersianFont() {
  * @param {object} lookup
  * @param {string} lookup.word        The pointed word.
  * @param {Look} lookup.look          The look of the page around the word.
- * @param {PanelPosition | null} lookup.position  Where the reader left the last panel, if it was ever dragged.
+ * @param {PanelPosition | null} lookup.position  Where the reader left the last panel; null when it finds its own place.
+ * @param {() => ClickedPlace} lookup.whereClicked  Where the word, its sentence and its paragraph are now: the panel's own place keeps clear of them.
  * @param {ExplanationLanguage} lookup.language  The language the panel speaks until the answer says which it is in.
  * @param {TextSize} lookup.textSize
  * @param {() => void} lookup.onClosed  Called when the reader clicks the ✕; the caller then closes the panel.
@@ -272,7 +271,7 @@ function loadPersianFont() {
  * @param {(position: PanelPosition) => void} lookup.onMoved  Called when the reader has dragged the panel, with where it was left.
  * @param {() => void} lookup.onTurnOff  Called when the reader clicks "Turn off on this site"; the caller then closes the panel.
  */
-function openPanel({ word, look, position, language, textSize, onClosed, onRetry, onMoved, onTurnOff }) {
+function openPanel({ word, look, position, whereClicked, language, textSize, onClosed, onRetry, onMoved, onTurnOff }) {
   document.getElementById(PANEL_ID)?.remove();
   loadPersianFont();
 
@@ -436,8 +435,26 @@ function openPanel({ word, look, position, language, textSize, onClosed, onRetry
   root.append(panel);
   document.documentElement.append(host);
 
-  /** Where the reader wants the panel. What is drawn may differ, to keep the panel whole inside the window. */
-  let wanted = position ?? FIRST_POSITION;
+  /**
+   * The panel's own place, by where the clicked word and its sentence are now, measured
+   * with the panel's width as drawn. A card by the sentence grows no taller than the room
+   * beside it; past that, it scrolls.
+   */
+  const ownPlace = () => {
+    const place = placePanel(host.getBoundingClientRect().width, whereClicked(), drawnWindow());
+    panel.style.maxHeight = 'room' in place ? `${place.room}px` : '';
+    return place;
+  };
+
+  /**
+   * Where the panel is wanted: where the reader left the last one, or its own place. What
+   * is drawn may differ, to keep the panel whole inside the window.
+   * @type {PanelPosition | CardPlace}
+   */
+  let wanted = position ?? ownPlace();
+
+  /** Whether the panel keeps to its own place: it was left nowhere, and is not dragged yet. */
+  let keepsToOwnPlace = position === null;
 
   /**
    * Draws the panel where it is wanted, moved as little as it takes to keep all of it
@@ -447,15 +464,33 @@ function openPanel({ word, look, position, language, textSize, onClosed, onRetry
   const keepInWindow = () => {
     const drawn = drawnWindow();
     const { width, height } = host.getBoundingClientRect();
-    const left = wanted.side === 'left' ? wanted.inset : drawn.width - wanted.inset - width;
+    const [left, top] = 'side' in wanted
+      ? [wanted.side === 'left' ? wanted.inset : drawn.width - wanted.inset - width, wanted.top]
+      : [wanted.left, 'top' in wanted ? wanted.top : wanted.bottom - height];   // a card above the sentence grows up
     host.style.setProperty('left', `${Math.min(Math.max(0, left), drawn.width - width)}px`, 'important');
-    host.style.setProperty('top', `${Math.max(0, Math.min(wanted.top, drawn.height - height))}px`, 'important');
+    host.style.setProperty('top', `${Math.max(0, Math.min(top, drawn.height - height))}px`, 'important');
   };
   keepInWindow();
-  // The window changes its size, and the panel grows as the answer arrives.
-  window.addEventListener('resize', keepInWindow);
+  // The panel grows as the answer arrives.
   const whenPanelGrows = new ResizeObserver(keepInWindow);
   whenPanelGrows.observe(host);
+
+  // The page scrolls, or the window changes its size: a panel that keeps to its own place
+  // finds it again, so a card follows its sentence; any panel stays whole inside the window.
+  // Once each time the page is drawn, however many scrolls came before it.
+  let lookingAgain = false;
+  const lookAgain = () => {
+    if (lookingAgain) return;
+    lookingAgain = true;
+    requestAnimationFrame(() => {
+      lookingAgain = false;
+      if (keepsToOwnPlace) wanted = ownPlace();
+      keepInWindow();
+    });
+  };
+  window.addEventListener('resize', lookAgain);
+  // Also a part of the page that scrolls on its own: its scroll is heard on the way down.
+  document.addEventListener('scroll', lookAgain, { capture: true, passive: true });
 
   // The reader drags the panel by any part of it that is not a button. A press on the
   // panel's own scrollbar never becomes a drag: the browser keeps the moves that follow
@@ -475,7 +510,10 @@ function openPanel({ word, look, position, language, textSize, onClosed, onRetry
       const dy = move.clientY - press.clientY;
       if (!moved && Math.hypot(dx, dy) < DRAG_STARTS_AFTER_PX) return;
       moved = true;
+      keepsToOwnPlace = false;
       panel.classList.add('dragged');
+      // A card dragged away from the sentence may be as tall as any panel.
+      panel.style.removeProperty('max-height');
       // Where the mouse has taken it so far, counted from the left edge until it is let go.
       wanted = { side: 'left', inset: from.left + dx, top: from.top + dy };
       keepInWindow();
@@ -753,7 +791,8 @@ function openPanel({ word, look, position, language, textSize, onClosed, onRetry
       notThisMeaningLink.hidden = false;
     },
     close() {
-      window.removeEventListener('resize', keepInWindow);
+      window.removeEventListener('resize', lookAgain);
+      document.removeEventListener('scroll', lookAgain, { capture: true });
       whenPanelGrows.disconnect();
       host.remove();
     },

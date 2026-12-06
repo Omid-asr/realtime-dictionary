@@ -143,7 +143,10 @@ export async function tapCtrl(page, times = 2) {
  * may be anything.
  *
  * @param {import('@playwright/test').BrowserContext} context
- * @param {{ paused?: boolean, doubleClick?: boolean, dictionaryMode?: boolean, explanationLanguage?: string, textSize?: string, sitesOff?: string[] }} expected
+ * @param {{
+ *   paused?: boolean, doubleClick?: boolean, dictionaryMode?: boolean, explanationLanguage?: string, textSize?: string, sitesOff?: string[],
+ *   panelPosition?: { side: string, inset: number, top: number } | null,
+ * }} expected
  */
 export async function settingsKept(context, expected) {
   const background = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');

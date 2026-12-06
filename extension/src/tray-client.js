@@ -10,6 +10,9 @@ const APP_NAME = 'RealtimeDictionary';
 const HEALTH_TIMEOUT_MS = 1000;
 const REPORT_TIMEOUT_MS = 5000;
 
+/** Farther than any screen reaches, in pixels: no place in a window is farther from its edges. */
+const FARTHEST_PX = 100_000;
+
 /** The port where the tray app answered, while this background script lives. @type {number | null} */
 let trayPort = null;
 
@@ -103,19 +106,26 @@ async function ask(path, request, onEvent, signal) {
 
 /**
  * The tray app's settings that the pages follow: those that change how a Lookup starts,
- * the language and text size of the panel, and the websites the reader turned the
- * dictionary off on.
+ * the language and text size of the panel, the websites the reader turned the dictionary
+ * off on, and where the reader left the panel (null: it finds its own place).
  * @typedef {{
  *   paused: boolean, doubleClick: boolean, dictionaryMode: boolean,
  *   explanationLanguage: 'Persian' | 'English', textSize: 'small' | 'medium' | 'large',
- *   sitesOff: string[],
+ *   sitesOff: string[], panelPosition: PanelPosition | null,
  * }} PageSettings
  */
 
 /**
- * A change made on the pages: Dictionary Mode turned on or off (Ctrl twice), and the hosts
- * of the pages where the reader clicked "Turn off on this site".
- * @typedef {{ dictionaryMode?: boolean, turnOffSites?: string[] }} PageSettingsChange
+ * Where the reader left the panel in the window: by the side edge it was nearer to, how far
+ * from that edge and from the top.
+ * @typedef {{ side: 'left' | 'right', inset: number, top: number }} PanelPosition
+ */
+
+/**
+ * A change made on the pages: Dictionary Mode turned on or off (Ctrl twice), the sites of
+ * the pages where the reader clicked "Turn off on this site", and where the reader last left
+ * the panel.
+ * @typedef {{ dictionaryMode?: boolean, turnOffSites?: string[], panelPosition?: PanelPosition }} PageSettingsChange
  */
 
 /**
@@ -147,17 +157,35 @@ async function askForSettings(path, request) {
   try {
     const reply = await send(path, request, AbortSignal.timeout(REPORT_TIMEOUT_MS));
     if (!reply?.ok) return null;
-    const { paused, doubleClick, dictionaryMode, explanationLanguage, textSize, sitesOff } = await reply.json();
+    const { paused, doubleClick, dictionaryMode, explanationLanguage, textSize, sitesOff, panelPosition } = await reply.json();
     if (typeof paused !== 'boolean' || typeof doubleClick !== 'boolean' || typeof dictionaryMode !== 'boolean') return null;
     return {
       paused, doubleClick, dictionaryMode,
       explanationLanguage: explanationLanguage === 'English' ? 'English' : 'Persian',
       textSize: textSize === 'small' || textSize === 'large' ? textSize : 'medium',
       sitesOff: Array.isArray(sitesOff) ? sitesOff.filter((site) => typeof site === 'string') : [],
+      panelPosition: asPanelPosition(panelPosition),
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * What was given, if it is a place in a window: a side, and two distances a window can
+ * have. Null otherwise. The pages and the tray app check it the same way (asPanelPosition
+ * in content/panel-position.js, PanelPosition.IsPlace).
+ *
+ * @param {unknown} given
+ * @returns {PanelPosition | null}
+ */
+export function asPanelPosition(given) {
+  if (!given || typeof given !== 'object') return null;
+  const { side, inset, top } = /** @type {Record<string, unknown>} */ (given);
+  /** @param {unknown} pixels */
+  const isDistance = (pixels) => typeof pixels === 'number' && Number.isFinite(pixels) && pixels >= 0 && pixels <= FARTHEST_PX;
+  if ((side !== 'left' && side !== 'right') || !isDistance(inset) || !isDistance(top)) return null;
+  return { side, inset: /** @type {number} */ (inset), top: /** @type {number} */ (top) };
 }
 
 /**

@@ -12,6 +12,8 @@
 
 **From 14:** "nothing happens on a site turned off, or while paused" is checked in two places. The page checks with `nothingStarts()` in `content/main.js`. The app checks again, for a page whose copy is old, with `ExtensionSettings.WhyNothingStarts(address)` in `TrayServer.cs`; Translate should call it with the page's address and answer with `NoticeReply`, as Explain does. The page closes its panel on the `paused` and `site-off` notices. A Lookup's panel ends with «در این سایت خاموش شود»; whether a Translation's panel has it too is this ticket's choice.
 
+**From 15:** `ExtensionSettings` is now `ReaderSettings` (`ReaderSettings.cs`), with `WhyNothingStarts` on it. The panel finds its own place from where the reader clicked: `openPanel` takes `whereClicked`, a function that measures where that is now (a `ClickedPlace` in `content/panel-position.js`: the column, the sentence and the word, as boxes in the window). It is called again on scroll and resize, so a card follows its sentence until dragged. For a Translation, the selection's box measured again each time can stand for the sentence and the word, and the blocks it covers for the column, so the panel keeps clear of the text being translated.
+
 - [ ] With text selected, Ctrl+click on the selection opens the panel and streams the Translation of exactly the selected text; the selection stays selected.
 - [ ] Ctrl+click on a word outside the selection is a Lookup as before, and the selection is left alone.
 - [ ] A selection that is a single word is a Lookup of that word, not a Translation.

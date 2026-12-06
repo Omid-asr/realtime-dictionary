@@ -55,7 +55,7 @@ public class SitesOffTests
 
         await TurnOffInWindowAsync(tray, "www.example.com");
 
-        Assert.Equal(covered, tray.Server.SitesOff.Covers(address));
+        Assert.Equal(covered, tray.Server.Settings.SitesOff.Covers(address));
     }
 
     // The main window
@@ -160,7 +160,7 @@ public class SitesOffTests
     {
         await using var tray = await TrayUnderTest.StartAsync();
         var heard = 0;
-        tray.Server.SitesOff.Changed += () => Interlocked.Increment(ref heard);
+        tray.Server.Settings.SitesOff.Changed += () => Interlocked.Increment(ref heard);
 
         await TurnOffInWindowAsync(tray, "example.com");
         await TurnOffInWindowAsync(tray, "www.example.com");
@@ -192,7 +192,7 @@ public class SitesOffTests
     {
         await using var tray = await TrayUnderTest.StartAsync();
         var heard = 0;
-        tray.Server.SitesOff.Changed += () => Interlocked.Increment(ref heard);
+        tray.Server.Settings.SitesOff.Changed += () => Interlocked.Increment(ref heard);
 
         using var reply = await tray.Extension.PostAsJsonAsync("/settings/change", new { turnOffSites = new[] { "www.example.com" } });
 

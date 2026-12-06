@@ -14,6 +14,8 @@
 
 **From 14:** so are ticket 14's: turning a site off from the panel in Chrome and in Edge, and back on from the main window.
 
+**From 15:** and ticket 15's: the panel's own place on a real news page and as a card in a narrow window, a drag in Chrome that Edge follows, and «برگرداندن به جای اول» in the main window. The extension's storage may still hold `panelPosition` from the first build of dragging; the extension hands it to the app once and removes it, so nothing needs doing by hand.
+
 - [ ] One step builds the tray app as a single self-contained program, puts it in the user's programs folder and makes the Start menu and desktop shortcuts.
 - [ ] After installing, the app starts with Windows, and the shortcuts open the main window.
 - [ ] Installing a newer build over an older one keeps the Notebook, the settings and the API key.

@@ -33,7 +33,7 @@ internal static class AppPage
     {
         try
         {
-            var environment = await EnvironmentAsync(dataFolder, server.Choices.Now);
+            var environment = await EnvironmentAsync(dataFolder, server.Settings.Choices.Now);
             if (window.IsDisposed) return null;
             await view.EnsureCoreWebView2Async(environment);
         }
@@ -44,7 +44,7 @@ internal static class AppPage
         }
         catch (Exception e) when (e is WebView2RuntimeNotFoundException or COMException or InvalidOperationException)
         {
-            ShowCannotOpen(window, view, AppText.In(server.Choices.Now));
+            ShowCannotOpen(window, view, AppText.In(server.Settings.Choices.Now));
             return null;
         }
         if (window.IsDisposed) return null;

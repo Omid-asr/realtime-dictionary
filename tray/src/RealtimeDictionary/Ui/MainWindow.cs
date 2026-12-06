@@ -27,7 +27,7 @@ internal sealed class MainWindow : Form
     {
         _server = server;
         _dataFolder = dataFolder;
-        Text = AppText.In(server.Choices.Now).AppName;
+        Text = AppText.In(server.Settings.Choices.Now).AppName;
         Icon = TrayApp.AppIcon(SystemInformation.IconSize);
         BackColor = Color.White;
         MinimumSize = Scaled(new Size(560, 400));
@@ -64,7 +64,7 @@ internal sealed class MainWindow : Form
     /// </summary>
     public void SettingsChanged()
     {
-        Text = AppText.In(_server.Choices.Now).AppName;
+        Text = AppText.In(_server.Settings.Choices.Now).AppName;
         _web?.PostWebMessageAsJson("""{"changed":true}""");
     }
 

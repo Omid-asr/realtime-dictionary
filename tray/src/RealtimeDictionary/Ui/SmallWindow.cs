@@ -40,7 +40,7 @@ internal sealed class SmallWindow : Form
     {
         _server = server;
         _dataFolder = dataFolder;
-        Text = AppText.In(server.Choices.Now).AppName;
+        Text = AppText.In(server.Settings.Choices.Now).AppName;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -81,7 +81,7 @@ internal sealed class SmallWindow : Form
     /// </summary>
     public void SettingsChanged()
     {
-        Text = AppText.In(_server.Choices.Now).AppName;
+        Text = AppText.In(_server.Settings.Choices.Now).AppName;
         _web?.PostWebMessageAsJson("""{"changed":true}""");
     }
 

@@ -1,6 +1,6 @@
 // @ts-check
 import http from 'node:http';
-import { TRAY_PORTS } from '../../src/tray-client.js';
+import { TRAY_PORTS, asPanelPosition } from '../../src/tray-client.js';
 
 /** The extension's fixed id, set by the key in its manifest. */
 export const EXTENSION_ORIGIN = 'chrome-extension://kloojoojffigcbojihlednpkajhpodkk';
@@ -132,11 +132,16 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
   const settingsChanges = [];
   /**
    * The settings the pages follow, as the app keeps them: the switches all off at first, a
-   * Persian panel at the medium text size, and no site turned off.
-   * @type {{ paused: boolean, doubleClick: boolean, dictionaryMode: boolean, explanationLanguage: string, textSize: string, sitesOff: string[] }}
+   * Persian panel at the medium text size, no site turned off, and no place where the reader
+   * left the panel.
+   * @type {{
+   *   paused: boolean, doubleClick: boolean, dictionaryMode: boolean, explanationLanguage: string, textSize: string, sitesOff: string[],
+   *   panelPosition: { side: string, inset: number, top: number } | null,
+   * }}
    */
   const settings = {
     paused: false, doubleClick: false, dictionaryMode: false, explanationLanguage: 'Persian', textSize: 'medium', sitesOff: [],
+    panelPosition: null,
   };
   let explainScript = whole(TURNED_DOWN);
   let moreScript = whole(TURNED_DOWN_MORE);
@@ -188,11 +193,15 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
       for await (const chunk of request) text += chunk;
       const body = JSON.parse(text);
       settingsChanges.push({ headers: request.headers, body });
-      // As the app: a page can change only Dictionary Mode, and turn sites off, named without
-      // "www." when what follows is still a website's name ("www.com" stays).
+      // As the app: a page can change only Dictionary Mode, turn sites off, named without
+      // "www." when what follows is still a website's name ("www.com" stays), and leave the
+      // panel somewhere; a place that is no place in a window is let go.
       const sites = Array.isArray(body.turnOffSites) ? body.turnOffSites : [];
-      if (typeof body.dictionaryMode !== 'boolean' && sites.length === 0) return response.writeHead(400).end();
+      if (typeof body.dictionaryMode !== 'boolean' && sites.length === 0 && !body.panelPosition) return response.writeHead(400).end();
       if (typeof body.dictionaryMode === 'boolean') settings.dictionaryMode = body.dictionaryMode;
+      // The app checks a place as the extension does (PanelPosition.IsPlace).
+      const place = asPanelPosition(body.panelPosition);
+      if (place) settings.panelPosition = place;
       for (const host of sites) {
         const site = String(host).replace(/^www\.(?=.*\.)/, '');
         if (!settings.sitesOff.includes(site)) settings.sitesOff = [...settings.sitesOff, site].sort();
