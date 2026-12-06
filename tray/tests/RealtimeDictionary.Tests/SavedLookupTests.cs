@@ -230,7 +230,7 @@ public class SavedLookupTests
     }
 
     /// <summary>Waits until the app, working on its own, has got so far.</summary>
-    private static async Task Eventually(Action check)
+    internal static async Task Eventually(Action check)
     {
         for (var tries = 0; ; tries++)
         {

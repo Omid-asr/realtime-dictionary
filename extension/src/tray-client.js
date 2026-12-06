@@ -1,6 +1,6 @@
 // @ts-check
-// Talks to the tray app on this PC: finds its port, sends Explain, More and Another
-// meaning, reads the reply as it arrives, reports how long the reader waited, and reads
+// Talks to the tray app on this PC: finds its port, sends Explain, Translate, More and
+// Another meaning, reads the reply as it arrives, reports how long the reader waited, and reads
 // and changes the settings that the pages follow. Only the background script
 // uses this; a page never calls the tray app.
 
@@ -32,6 +32,20 @@ let trayPort = null;
  */
 export function explain(request, onEvent, signal) {
   return ask('/explain', request, onEvent, signal);
+}
+
+/**
+ * Sends Translate to the tray app: the text the reader selected, and where it was read.
+ * The reply arrives like that of Explain: a start, the Translation in pieces as the next
+ * pieces of its one line, and an end that is never saved; or one notice, `too-long` among
+ * them for a text longer than one Translation takes.
+ *
+ * @param {{ text: unknown, pageTitle: unknown, pageUrl: unknown, site: unknown, browser: string }} request
+ * @param {(event: ReplyEvent) => void} onEvent
+ * @param {AbortSignal} signal  Aborted when the panel closes; the tray app still lets the call finish.
+ */
+export function translate(request, onEvent, signal) {
+  return ask('/translate', request, onEvent, signal);
 }
 
 /**
@@ -69,7 +83,7 @@ export function anotherMeaning(request, onEvent, signal) {
  * Posts a request to the tray app and hands over each event of the reply as it arrives.
  * When no answer can come, the one event is a notice saying why.
  *
- * @param {'/explain' | '/more' | '/another-meaning'} path
+ * @param {'/explain' | '/translate' | '/more' | '/another-meaning'} path
  * @param {object} request
  * @param {(event: ReplyEvent) => void} onEvent
  * @param {AbortSignal} signal

@@ -1,10 +1,11 @@
 // @ts-check
-// The background script: relays a Lookup, and a request for More or for another meaning
-// of one, from the page to the tray app, and the answer back to the page piece by piece.
+// The background script: relays a Lookup, a request for More or for another meaning of
+// one, and a Translation, from the page to the tray app, and the answer back to the page
+// piece by piece.
 // It also passes on how long the reader waited, and keeps every page's copy of the tray
 // app's settings that the pages follow.
 
-import { anotherMeaning, asPanelPosition, changeSettings, explain, more, readSettings, reportTiming } from './tray-client.js';
+import { anotherMeaning, asPanelPosition, changeSettings, explain, more, readSettings, reportTiming, translate } from './tray-client.js';
 
 /** @typedef {import('./tray-client.js').PageSettings} PageSettings */
 /** @typedef {import('./tray-client.js').PageSettingsChange} PageSettingsChange */
@@ -31,7 +32,7 @@ const FIRST_SETTINGS = {
 };
 
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== 'lookup' && !Object.hasOwn(ASKED_OF_SAVED_LOOKUP, port.name)) return;
+  if (port.name !== 'lookup' && port.name !== 'translate' && !Object.hasOwn(ASKED_OF_SAVED_LOOKUP, port.name)) return;
   const panelClosed = new AbortController();
   let open = true;
   port.onDisconnect.addListener(() => {
@@ -55,6 +56,12 @@ chrome.runtime.onConnect.addListener((port) => {
       const ask = ASKED_OF_SAVED_LOOKUP[/** @type {keyof typeof ASKED_OF_SAVED_LOOKUP} */ (message.type)];
       // The page's host, as the browser names it, lets the app check that the site isn't off since.
       if (typeof message.lookupId === 'string') ask({ lookupId: message.lookupId, site: hostOf(port.sender) }, pass, panelClosed.signal);
+      return;
+    }
+    if (message?.type === 'translate' && message.request && typeof message.request === 'object') {
+      // The page around the content script isn't trusted: only the known fields go on.
+      const { text, pageTitle, pageUrl, site } = message.request;
+      translate({ text, pageTitle, pageUrl, site, browser: browserName() }, pass, panelClosed.signal);
       return;
     }
     if (message?.type !== 'explain' || !message.request || typeof message.request !== 'object') return;

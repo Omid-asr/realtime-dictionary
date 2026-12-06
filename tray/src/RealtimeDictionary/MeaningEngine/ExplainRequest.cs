@@ -10,7 +10,8 @@ public sealed record ExplainRequest
 {
     public const int MaxSentenceLength = 4000;
 
-    private static readonly string[] Browsers = ["Chrome", "Edge"];
+    /// <summary>The browsers the extension runs in, as it names them.</summary>
+    public static readonly IReadOnlyList<string> Browsers = ["Chrome", "Edge"];
     private static readonly string[] Triggers = ["ctrl-click", "double-click", "dictionary-mode"];
 
     /// <summary>The word pointed at, exactly as it appears in the sentence.</summary>

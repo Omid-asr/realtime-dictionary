@@ -18,7 +18,7 @@ namespace RealtimeDictionary.Tests;
 public class OtherCompaniesTests
 {
     private const string OpenAiKey = "sk-proj-not-a-real-openai-key-7Qw2";
-    private const string Mini = "gpt-5.4-mini";
+    internal const string Mini = "gpt-5.4-mini";
     private const string MiniChoice = "openai/gpt-5.4-mini";
 
     /// <summary>What gpt-5.4-mini's answer costs by the price list: 1000 input tokens at $0.75, 2000 cached at $0.075, 250 output at $4.50, per million.</summary>
@@ -45,7 +45,7 @@ public class OtherCompaniesTests
     }
 
     /// <summary>Connects OpenAI and adds gpt-5.4-mini through a trial that passes; and chooses it, unless asked not to.</summary>
-    private static async Task AddMiniAsync(TrayUnderTest tray, bool choose = true)
+    internal static async Task AddMiniAsync(TrayUnderTest tray, bool choose = true)
     {
         tray.Others.ListModels(OpenAI, new { id = Mini });
         await ConnectAsync(tray, "openai");

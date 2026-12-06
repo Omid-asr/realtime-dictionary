@@ -13,12 +13,12 @@ namespace RealtimeDictionary.MeaningEngine;
 public sealed record Trial(AddedModel? Added, LabelledAnswer? Answer, ModelCall? Call, string? Why);
 
 /// <summary>
-/// Asks the model the reader chose what an Expression means in its sentence, and gives the
-/// answer back line by line, as it is written. Every answer ends with what the call cost.
-/// Claude's models are asked through Anthropic's own API, with the setup they were tested
-/// with; another company's through the OpenAI-style API (<see cref="OpenAiStyle"/>), with the
-/// same instructions and the same reader's turn, and without what only Anthropic has (the
-/// cache marks, the refusal fallback).
+/// Asks the model the reader chose what an Expression means in its sentence, or for the
+/// Persian of a text the reader selected, and gives the answer back as it is written. Every
+/// answer ends with what the call cost. Claude's models are asked through Anthropic's own API,
+/// with the setup they were tested with; another company's through the OpenAI-style API
+/// (<see cref="OpenAiStyle"/>), with the same instructions and the same reader's turn, and
+/// without what only Anthropic has (the cache marks, the refusal fallback).
 /// </summary>
 /// <param name="keys">Anthropic's key.</param>
 /// <param name="others">The other companies' keys.</param>
@@ -27,6 +27,9 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
 {
     /// <summary>An answer takes about three seconds; one that takes this long is not coming.</summary>
     private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>The Translation of a few pages takes a minute or two.</summary>
+    private static readonly TimeSpan TranslationTimeout = TimeSpan.FromMinutes(5);
 
     private const string ExplainOperation = "Operation: Explain\n";
 
@@ -64,8 +67,8 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
     /// <param name="model">The model the reader has chosen, asked with its own setup.</param>
     public IAsyncEnumerable<EngineOutput> ExplainAsync(
         ExplainRequest request, string explanationLanguage, AnsweringModel model, CancellationToken cancel) =>
-        AskAsync("explain", model, SentTextFor(request, explanationLanguage), explanationLanguage,
-            AnswerShape.Explain(explanationLanguage), cancel);
+        AskAsync(Asked.Meaning("explain", explanationLanguage, AnswerShape.Explain(explanationLanguage)), model,
+            SentTextFor(request, explanationLanguage), cancel);
 
     /// <summary>
     /// One Example for a Lookup that has its Explanation, and Details when they matter:
@@ -75,8 +78,8 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
     /// <param name="model">The model the reader has chosen now, whichever wrote the Explanation.</param>
     public IAsyncEnumerable<EngineOutput> MoreAsync(
         string explainSentText, string explanationLanguage, LabelledAnswer explanation, AnsweringModel model, CancellationToken cancel) =>
-        AskAsync("more", model, MoreTextFor(explainSentText, explanationLanguage, explanation), explanationLanguage,
-            AnswerShape.More(explanationLanguage), cancel);
+        AskAsync(Asked.Meaning("more", explanationLanguage, AnswerShape.More(explanationLanguage)), model,
+            MoreTextFor(explainSentText, explanationLanguage, explanation), cancel);
 
     /// <summary>
     /// The next most likely reading for a Lookup whose answers so far the reader rejected:
@@ -89,8 +92,23 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
     public IAsyncEnumerable<EngineOutput> AnotherMeaningAsync(
         string explainSentText, string explanationLanguage, IEnumerable<LabelledAnswer> rejected, AnsweringModel model,
         CancellationToken cancel) =>
-        AskAsync("another-meaning", model, AnotherMeaningTextFor(explainSentText, rejected), explanationLanguage,
-            AnswerShape.AnotherMeaning(explanationLanguage), cancel);
+        AskAsync(Asked.Meaning("another-meaning", explanationLanguage, AnswerShape.AnotherMeaning(explanationLanguage)), model,
+            AnotherMeaningTextFor(explainSentText, rejected), cancel);
+
+    /// <summary>
+    /// The Persian of a stretch of text the reader selected: the Translation's pieces as they
+    /// arrive, then one <see cref="AnswerEnded"/>. Whatever the Explanation Language, a
+    /// Translation is into Persian. One that the length limit cut short has lost its end: it
+    /// ends as too long, like a text too long to ask about.
+    /// </summary>
+    /// <param name="model">The model the reader chose for Lookups, asked with its own setup.</param>
+    public IAsyncEnumerable<EngineOutput> TranslateAsync(TranslateRequest request, AnsweringModel model, CancellationToken cancel) =>
+        AskAsync(Asked.Translation, model, TranslateTextFor(request), cancel);
+
+    /// <summary>The reader's turn for a Translation: the page's title, which tells what the text is about, then the text.</summary>
+    private static string TranslateTextFor(TranslateRequest request) =>
+        (request.ShortTitle is { Length: > 0 } title ? $"<page_title>{title}</page_title>\n" : "")
+        + $"<text>\n{request.TextToTranslate}\n</text>";
 
     /// <summary>
     /// The trial of another company's model before it is added: an Explain of one sentence
@@ -109,7 +127,8 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
         {
             added = new AddedModel(company.Id, modelId, name, price, reasoning);
             await foreach (var output in AskOtherAsync(
-                "trial", new OtherModel(company, added), readersTurn, explanationLanguage, AnswerShape.Explain(explanationLanguage), cancel))
+                Asked.Meaning("trial", explanationLanguage, AnswerShape.Explain(explanationLanguage)), new OtherModel(company, added),
+                readersTurn, cancel))
             {
                 if (output is AnswerEnded last) ended = last;
             }
@@ -121,18 +140,54 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
         return new Trial(ended?.Answer is null ? null : added, ended?.Answer, ended?.Call, why);
     }
 
-    private IAsyncEnumerable<EngineOutput> AskAsync(
-        string operation, AnsweringModel model, string readersTurn, string explanationLanguage, AnswerShape shape,
-        CancellationToken cancel) => model switch
+    /// <summary>
+    /// How one operation is asked, of any model: the instructions, what goes beside them, how
+    /// long the answer may be and take, and what reads it.
+    /// </summary>
+    /// <param name="Operation">The operation as the cost ledger writes it.</param>
+    /// <param name="LanguageLine">A second block after the instructions; null for none.</param>
+    /// <param name="Cached">
+    /// Whether Claude keeps the instructions in its cache: only the Meaning Engine's, which are
+    /// long and the same in every call.
+    /// </param>
+    /// <param name="ClaudeMaxTokens">
+    /// The most Claude's answer may use, thinking included. Another company's model is always
+    /// given <see cref="OpenAiStyle.MaxTokens"/>, which its trial passed with.
+    /// </param>
+    /// <param name="Timeout">How long the answer may take, from the call to its last word.</param>
+    /// <param name="NewReader">Makes what reads one answer.</param>
+    /// <param name="ProblemIfCutShort">
+    /// What an answer the length limit cut short is: null when its lines say whether enough
+    /// came, as the Meaning Engine's do; for a Translation, too long, since its end is missing.
+    /// </param>
+    private sealed record Asked(
+        string Operation, string Instructions, string? LanguageLine, bool Cached, long ClaudeMaxTokens, TimeSpan Timeout,
+        Func<IAnswerReader> NewReader, string? ProblemIfCutShort = null)
     {
-        ModelSetup claude => AskClaudeAsync(operation, claude, readersTurn, explanationLanguage, shape, cancel),
-        OtherModel other => AskOtherAsync(operation, other, readersTurn, explanationLanguage, shape, cancel),
-        _ => throw new ArgumentException("No such kind of model.", nameof(model)),
-    };
+        /// <summary>Explain, More, Another meaning and the trial: the Meaning Engine's instructions, and the Explanation Language.</summary>
+        public static Asked Meaning(string operation, string explanationLanguage, AnswerShape shape) => new(
+            operation, MeaningEngineSetup.Instructions, Engine.LanguageLine(explanationLanguage), Cached: true,
+            MeaningEngineSetup.MaxTokens, AnswerTimeout, () => new AnswerReader(shape));
+
+        /// <summary>A Translation: its own short instructions, and nothing beside them, since it is always into Persian.</summary>
+        public static Asked Translation => new(
+            "translate", MeaningEngineSetup.TranslateInstructions, LanguageLine: null, Cached: false,
+            MeaningEngineSetup.TranslateMaxTokens, TranslationTimeout, () => new TranslationReader(), ExplainEvent.TooLong);
+
+        /// <summary>The instructions and what goes beside them in one text, for a company that takes them as one message.</summary>
+        public string AllInstructions => LanguageLine is null ? Instructions : $"{Instructions}\n\n{LanguageLine}";
+    }
+
+    private IAsyncEnumerable<EngineOutput> AskAsync(Asked asked, AnsweringModel model, string readersTurn, CancellationToken cancel) =>
+        model switch
+        {
+            ModelSetup claude => AskClaudeAsync(asked, claude, readersTurn, cancel),
+            OtherModel other => AskOtherAsync(asked, other, readersTurn, cancel),
+            _ => throw new ArgumentException("No such kind of model.", nameof(model)),
+        };
 
     private async IAsyncEnumerable<EngineOutput> AskClaudeAsync(
-        string operation, ModelSetup model, string readersTurn, string explanationLanguage, AnswerShape shape,
-        [EnumeratorCancellation] CancellationToken cancel)
+        Asked asked, ModelSetup model, string readersTurn, [EnumeratorCancellation] CancellationToken cancel)
     {
         if (keys.Read() is not { Length: > 0 } apiKey)
         {
@@ -140,8 +195,8 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
             yield break;
         }
 
-        var client = new AnthropicClient { ApiKey = apiKey, HttpClient = claudeHttp, Timeout = AnswerTimeout };
-        var reader = new AnswerReader(shape);
+        var client = new AnthropicClient { ApiKey = apiKey, HttpClient = claudeHttp, Timeout = asked.Timeout };
+        var reader = asked.NewReader();
         var usage = new UsageReader();
         var sentAt = clock.GetTimestamp();
         long? firstWordsMs = null;
@@ -151,7 +206,7 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
 
         // Not cancelled through the stream itself: after a cancel, the last output must still come.
         await using var answer = client.Beta.Messages
-            .CreateStreaming(RequestFor(model, readersTurn, explanationLanguage), cancel)
+            .CreateStreaming(RequestFor(asked, model, readersTurn), cancel)
             .GetAsyncEnumerator(CancellationToken.None);
         while (!ended && problem is null)
         {
@@ -201,6 +256,7 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
         }
 
         if (usage.Refused) outcome = ModelCall.Refused;
+        if (usage.CutShort) problem ??= asked.ProblemIfCutShort;
         var complete = problem is null ? reader.Result : null;
         // An answer without every line its shape requires is no answer.
         if (complete is null) problem ??= ExplainEvent.Failed;
@@ -208,7 +264,7 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
         var (answeredBy, tokens, cost) = usage.Total(model.Id);
         var call = new ModelCall
         {
-            Operation = operation,
+            Operation = asked.Operation,
             Company = model.Company,
             Model = answeredBy,
             Effort = model.EffortName,
@@ -228,8 +284,7 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
     /// otherwise the model's price times its tokens.
     /// </summary>
     private async IAsyncEnumerable<EngineOutput> AskOtherAsync(
-        string operation, OtherModel model, string readersTurn, string explanationLanguage, AnswerShape shape,
-        [EnumeratorCancellation] CancellationToken cancel)
+        Asked asked, OtherModel model, string readersTurn, [EnumeratorCancellation] CancellationToken cancel)
     {
         var companyKeys = others.KeyOf(model.Connection.Id);
         if (companyKeys.Read() is not { Length: > 0 } apiKey)
@@ -238,7 +293,7 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
             yield break;
         }
 
-        var reader = new AnswerReader(shape);
+        var reader = asked.NewReader();
         var sentAt = clock.GetTimestamp();
         long? firstWordsMs = null;
         var ended = false;
@@ -247,7 +302,7 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
         OpenAiStyleAnswer? answer = null;
         // One time limit for the whole answer: a company may hold a request a long time before it begins.
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        timeout.CancelAfter(AnswerTimeout);
+        timeout.CancelAfter(asked.Timeout);
         try
         {
             while (!ended && problem is null)
@@ -258,7 +313,7 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
                     if (answer is null)
                     {
                         using var request = OpenAiStyle.AnswerRequest(model.Connection, apiKey, model.Id, model.Added.Reasoning,
-                            $"{MeaningEngineSetup.Instructions}\n\n{LanguageLine(explanationLanguage)}", readersTurn);
+                            asked.AllInstructions, readersTurn);
                         answer = await OpenAiStyleAnswer.AskAsync(othersHttp, request, timeout.Token);
                     }
                     else if (await answer.NextAsync(timeout.Token) is { } piece)
@@ -303,6 +358,7 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
         }
 
         if (answer?.FinishReason == "content_filter") outcome = ModelCall.Refused;
+        if (answer?.FinishReason == "length") problem ??= asked.ProblemIfCutShort;
         var complete = problem is null ? reader.Result : null;
         // An answer without every line its shape requires is no answer.
         if (complete is null && problem is null) (problem, why) = (ExplainEvent.Failed, OtherCompanyProblem.NoAnswer);
@@ -312,7 +368,7 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
             Input: (answer?.InputTokens ?? 0) - cached, CacheWrite5m: 0, CacheWrite1h: 0, CacheRead: cached, Output: answer?.OutputTokens ?? 0);
         var call = new ModelCall
         {
-            Operation = operation,
+            Operation = asked.Operation,
             Company = model.Company,
             Model = answer?.Model is { Length: > 0 } answeredBy ? answeredBy : model.Id,
             Effort = OpenAiStyle.EffortName(model.Added.Reasoning),
@@ -354,14 +410,16 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
     }
 
     /// <summary>The request in the shape the Meaning quality test ran this model with.</summary>
-    private static MessageCreateParams RequestFor(ModelSetup model, string readersTurn, string explanationLanguage)
+    private static MessageCreateParams RequestFor(Asked asked, ModelSetup model, string readersTurn)
     {
         var system = new List<BetaTextBlockParam>
         {
-            // The instructions never change, so they are cached for an hour.
-            new() { Text = MeaningEngineSetup.Instructions, CacheControl = new BetaCacheControlEphemeral { Ttl = Ttl.Ttl1h } },
-            new() { Text = LanguageLine(explanationLanguage) },
+            // The Meaning Engine's instructions never change, so they are cached for an hour.
+            asked.Cached
+                ? new() { Text = asked.Instructions, CacheControl = new BetaCacheControlEphemeral { Ttl = Ttl.Ttl1h } }
+                : new() { Text = asked.Instructions },
         };
+        if (asked.LanguageLine is { } languageLine) system.Add(new() { Text = languageLine });
         List<BetaMessageParam> messages = [new BetaUserMessageParam { Content = readersTurn }];
         BetaThinkingConfigParam thinking = model.Thinking ? new BetaThinkingConfigAdaptive() : new BetaThinkingConfigDisabled();
         var effort = new BetaOutputConfig { Effort = model.Effort };
@@ -371,7 +429,7 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
             ? new()
             {
                 Model = model.Id,
-                MaxTokens = MeaningEngineSetup.MaxTokens,
+                MaxTokens = asked.ClaudeMaxTokens,
                 Thinking = thinking,
                 OutputConfig = effort,
                 Betas = [MeaningEngineSetup.FallbackBeta],
@@ -382,7 +440,7 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
             : new()
             {
                 Model = model.Id,
-                MaxTokens = MeaningEngineSetup.MaxTokens,
+                MaxTokens = asked.ClaudeMaxTokens,
                 Thinking = thinking,
                 OutputConfig = effort,
                 System = system,
@@ -404,6 +462,9 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
         /// <summary>Whether the answer ended because the model declined to give one.</summary>
         public bool Refused { get; private set; }
 
+        /// <summary>Whether the answer ended because it reached the most tokens it may use.</summary>
+        public bool CutShort { get; private set; }
+
         /// <summary>Whether the answer began: Anthropic was reached, whatever happens to the connection after.</summary>
         public bool Started { get; private set; }
 
@@ -420,6 +481,7 @@ public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient clau
             {
                 var used = delta.Usage;
                 Refused = delta.Delta.StopReason?.Raw() == "refusal";
+                CutShort = delta.Delta.StopReason?.Raw() == "max_tokens";
                 _tokens = _tokens with
                 {
                     Input = used.InputTokens ?? _tokens.Input,

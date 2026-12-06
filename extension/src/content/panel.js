@@ -1,8 +1,11 @@
 // @ts-check
 // The panel, beside the paragraph being read and not over it (panel-position.js finds its
-// place). It explains the Expression and nothing else: the reader's sentence stays in the
-// page, where the Expression is lit up, and is not repeated or put into Persian here (that
-// is a Translation, asked for by selecting text). Under the meaning a link brings More:
+// place). For a Lookup it explains the Expression and nothing else: the reader's sentence
+// stays in the page, where the Expression is lit up, and is not repeated or put into
+// Persian here (that is a Translation, asked for by selecting text). For a Translation it
+// shows the Persian of the selected text as it arrives, and nothing else: it is always
+// Persian, right-to-left, with its paragraphs, whatever language the panel's own words
+// are in. Under the meaning of a Lookup a link brings More:
 // one Example (with its Persian version, in a Persian answer), and Details when there are
 // any. In its bottom line a link asks for another meaning when this one is not it. It
 // speaks the Explanation Language: in English it has English words and reads
@@ -60,7 +63,7 @@ const MORE_LABELS = /** @type {const} */ (['EXAMPLE', 'TRANSLATION', 'DIFFERENCE
  *   more: string, findingExample: string, noExample: string,
  *   notThisMeaning: string, findingAnotherMeaning: string, noOtherMeaningCame: string,
  *   notices: Record<string, string>, lookingUp: string, notEnglish: string, saved: string, turnOffSite: string,
- *   close: string,
+ *   translating: string, translationFailed: string, close: string,
  * }} PanelWords
  */
 
@@ -77,7 +80,7 @@ const PANEL_WORDS = {
     notThisMeaning: 'این معنی نیست؟',
     findingAnotherMeaning: 'در حال یافتن معنی دیگر…',
     noOtherMeaningCame: 'نشد معنی دیگری پیدا کنم. دوباره امتحان کنید.',
-    // The one line shown when no Explanation came, by the kind of notice.
+    // The one line shown when no Explanation or Translation came, by the kind of notice.
     notices: {
       'app-not-running': 'برنامه‌ی دیکشنری در حال اجرا نیست. آن را از منوی استارت باز کنید.',
       'key-missing': 'کلید Anthropic وارد نشده است. آن را در پنجره‌ی اصلی برنامه‌ی دیکشنری وارد کنید.',
@@ -89,9 +92,15 @@ const PANEL_WORDS = {
       'spend-limit': 'جست‌وجو تا اول ماه بعد متوقف است.',
       // Like "Couldn't explain this", a click on it tries again.
       offline: 'به اینترنت وصل نیست. کمی بعد دوباره امتحان کنید.',
+      // Only a Translation gets it; nothing was asked of the model.
+      'too-long': 'این متن برای یک‌بار ترجمه بلند است. بخش کوتاه‌تری را انتخاب کنید.',
     },
     // Shown beside the pointed word until the first line of the answer arrives.
     lookingUp: 'در حال یافتن معنی…',
+    // Shown until the first words of a Translation arrive.
+    translating: 'در حال ترجمه…',
+    // A Translation's line in place of "Couldn't explain this"; a click on it tries again.
+    translationFailed: 'نشد این را ترجمه کنم. برای امتحان دوباره کلیک کنید.',
     // The one line shown, with no model call, when the browser is sure the text isn't English.
     notEnglish: 'این متن انگلیسی نیست.',
     // The quiet line under an Explanation that was saved.
@@ -116,8 +125,11 @@ const PANEL_WORDS = {
       'month-limit': 'Lookups are stopped until next month (the $20 a month limit).',
       'spend-limit': 'Lookups are stopped until next month.',
       offline: 'Not connected to the internet. Try again in a moment.',
+      'too-long': 'This text is too long to translate at once. Select a shorter part.',
     },
     lookingUp: 'Looking up…',
+    translating: 'Translating…',
+    translationFailed: "Couldn't translate this, click to try again.",
     notEnglish: "This text isn't English.",
     saved: 'Saved to Notebook',
     turnOffSite: 'Turn off on this site',
@@ -130,8 +142,11 @@ const TEXT_SCALE = /** @type {Record<TextSize, number>} */ ({ small: 0.9, medium
 
 const PERSIAN_LETTER = /\p{Script=Arabic}/u;
 
-/** A run of English inside a Persian line: words in Latin letters, with the spaces between them. */
-const LATIN_RUN = /\p{Script=Latin}[\p{Script=Latin}\p{N}'’-]*(?:\s+[\p{Script=Latin}\p{N}][\p{Script=Latin}\p{N}'’-]*)*/gu;
+/**
+ * A run of English inside a Persian line: words in Latin letters, with the spaces between
+ * them. A line end ends it: a Translation's lines are its paragraphs.
+ */
+const LATIN_RUN = /\p{Script=Latin}[\p{Script=Latin}\p{N}'’-]*(?:[^\S\n]+[\p{Script=Latin}\p{N}][\p{Script=Latin}\p{N}'’-]*)*/gu;
 
 const PANEL_STYLES = `
   .panel {
@@ -157,7 +172,7 @@ const PANEL_STYLES = `
     --shadow: 0 10px 30px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .3);
     color-scheme: dark;
   }
-  [data-field]:empty, .looking-up:empty, [hidden] { display: none; }
+  [data-field]:empty, .waiting-line:empty, [hidden] { display: none; }
   [dir="ltr"] { direction: ltr; text-align: left; }
   [dir="rtl"] { direction: rtl; text-align: right; font-family: var(--persian); }
   bdi[dir="ltr"] { font-family: var(--english); }
@@ -185,12 +200,16 @@ const PANEL_STYLES = `
     padding: 1px 8px; border-radius: 99px; background: var(--chip-bg); color: var(--chip-fg);
     font-size: calc(12px * var(--text-scale)); white-space: nowrap;
   }
-  .looking-up { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); animation: pulse 1s infinite alternate; }
+  .waiting-line { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); animation: pulse 1s infinite alternate; }
   @keyframes pulse { from { opacity: .45; } to { opacity: 1; } }
 
-  [data-field="meaning"], [data-field="equivalents"], [data-field="notice"] {
+  [data-field="meaning"], [data-field="equivalents"], [data-field="notice"], [data-field="translation"] {
     margin: 0 0 7px; font-size: calc(15.5px * var(--text-scale)); line-height: 1.9;
   }
+  /* A Translation keeps the line ends of its paragraphs. */
+  [data-field="translation"] { white-space: pre-line; }
+  /* In Persian, the line that waits for a Translation stands where the Persian will start. */
+  .panel[data-shows="translation"]:lang(fa) .head { direction: rtl; }
   /* English reads closer than Persian, which needs the room for its dots and marks. */
   [data-field="meaning"]:lang(en), [data-field="notice"]:lang(en) { line-height: 1.6; }
   [data-field="equivalents"] { font-weight: 600; }
@@ -239,7 +258,7 @@ const PANEL_STYLES = `
   [data-field="another-meaning-status"] { line-height: 1.9; }
 
   @media (prefers-reduced-motion: reduce) {
-    .looking-up, .waiting { animation: none; }
+    .waiting-line, .waiting { animation: none; }
   }
 `;
 
@@ -265,21 +284,22 @@ function loadPersianFont() {
 
 /**
  * Opens the panel, replacing one that is already open. Until the answer arrives it shows
- * the pointed word.
+ * the pointed word, or for a Translation only a line that says it is coming.
  *
- * @param {object} lookup
- * @param {string} lookup.word        The pointed word.
- * @param {Look} lookup.look          The look of the page around the word.
- * @param {PanelPosition | null} lookup.position  Where the reader left the last panel; null when it finds its own place.
- * @param {() => ClickedPlace} lookup.whereClicked  Where the word, its sentence and its paragraph are now: the panel's own place keeps clear of them.
- * @param {ExplanationLanguage} lookup.language  The language the panel speaks until the answer says which it is in.
- * @param {TextSize} lookup.textSize
- * @param {() => void} lookup.onClosed  Called when the reader clicks the ✕; the caller then closes the panel.
- * @param {() => void} lookup.onRetry   Called when the reader clicks "couldn't explain this".
- * @param {(position: PanelPosition) => void} lookup.onMoved  Called when the reader has dragged the panel, with where it was left.
- * @param {() => void} lookup.onTurnOff  Called when the reader clicks "Turn off on this site"; the caller then closes the panel.
+ * @param {object} opened  What the panel opens for: a Lookup, or a Translation.
+ * @param {string} [opened.word]      The pointed word; none for a Translation.
+ * @param {boolean} [opened.translation]  Whether the panel shows a Translation of selected text, not a Lookup.
+ * @param {Look} opened.look          The look of the page around the word.
+ * @param {PanelPosition | null} opened.position  Where the reader left the last panel; null when it finds its own place.
+ * @param {() => ClickedPlace} opened.whereClicked  Where the word, its sentence and its paragraph are now: the panel's own place keeps clear of them.
+ * @param {ExplanationLanguage} opened.language  The language the panel speaks until the answer says which it is in.
+ * @param {TextSize} opened.textSize
+ * @param {() => void} opened.onClosed  Called when the reader clicks the ✕; the caller then closes the panel.
+ * @param {() => void} opened.onRetry   Called when the reader clicks "couldn't explain this" or "couldn't translate this".
+ * @param {(position: PanelPosition) => void} opened.onMoved  Called when the reader has dragged the panel, with where it was left.
+ * @param {() => void} opened.onTurnOff  Called when the reader clicks "Turn off on this site"; the caller then closes the panel.
  */
-function openPanel({ word, look, position, whereClicked, language, textSize, onClosed, onRetry, onMoved, onTurnOff }) {
+function openPanel({ word = '', translation = false, look, position, whereClicked, language, textSize, onClosed, onRetry, onMoved, onTurnOff }) {
   document.getElementById(PANEL_ID)?.remove();
   loadPersianFont();
 
@@ -297,6 +317,7 @@ function openPanel({ word, look, position, whereClicked, language, textSize, onC
   panel.className = 'panel';
   panel.dataset.look = look;
   panel.dataset.size = textSize;
+  panel.dataset.shows = translation ? 'translation' : 'lookup';
   // A click in the panel is not a click in the page: the focus and the page's selection stay.
   panel.addEventListener('mousedown', (event) => event.preventDefault());
 
@@ -333,8 +354,8 @@ function openPanel({ word, look, position, whereClicked, language, textSize, onC
   close.textContent = '✕';
   close.addEventListener('click', onClosed);
 
-  const lookingUp = document.createElement('span');
-  lookingUp.className = 'looking-up';
+  const waitingLine = document.createElement('span');
+  waitingLine.className = 'waiting-line';
 
   /**
    * Calls what a click asks for when the reader's own hand clicked: the panel is in reach of
@@ -373,7 +394,8 @@ function openPanel({ word, look, position, whereClicked, language, textSize, onC
   panel.append(
     group('top', 'Realtime Dictionary', close),
     field('pronunciation', 'ltr'),
-    group('head', field('expression', 'ltr', 'span'), field('kind', 'rtl', 'span'), lookingUp),
+    group('head', field('expression', 'ltr', 'span'), field('kind', 'rtl', 'span'), waitingLine),
+    field('translation', 'rtl'),
     field('meaning', 'rtl'),
     field('equivalents', 'rtl'),
     group('more',
@@ -396,9 +418,13 @@ function openPanel({ word, look, position, whereClicked, language, textSize, onC
   /** The panel's own words, in the language it speaks now. */
   let words = PANEL_WORDS[language];
 
+  /** Which of the panel's words make the line shown until the answer arrives. */
+  const waitingWords = translation ? 'translating' : 'lookingUp';
+
   /**
    * Speaks a language: the panel's own words are in it, and every part of the panel reads
-   * the way an answer in it does. An English answer reads left-to-right throughout.
+   * the way an answer in it does. An English answer reads left-to-right throughout; a
+   * Translation is Persian in either.
    *
    * @param {ExplanationLanguage} spoken
    */
@@ -406,13 +432,15 @@ function openPanel({ word, look, position, whereClicked, language, textSize, onC
     words = PANEL_WORDS[spoken];
     const inEnglish = spoken === 'English';
     panel.lang = inEnglish ? 'en' : 'fa';
-    for (const [name, element] of Object.entries(fields)) readsAs(element, inEnglish ? 'ltr' : persianDirection[name]);
-    for (const element of [lookingUp, moreLink, notThisMeaningLink, turnOffLink]) readsAs(element, inEnglish ? 'ltr' : 'rtl');
+    for (const [name, element] of Object.entries(fields)) {
+      readsAs(element, inEnglish && name !== 'translation' ? 'ltr' : persianDirection[name]);
+    }
+    for (const element of [waitingLine, moreLink, notThisMeaningLink, turnOffLink]) readsAs(element, inEnglish ? 'ltr' : 'rtl');
     close.setAttribute('aria-label', words.close);
     moreLink.textContent = words.more;
     notThisMeaningLink.textContent = words.notThisMeaning;
     turnOffLink.textContent = words.turnOffSite;
-    if (lookingUp.textContent) lookingUp.textContent = words.lookingUp;
+    if (waitingLine.textContent) waitingLine.textContent = words[waitingWords];
   };
   speak(language);
 
@@ -435,10 +463,10 @@ function openPanel({ word, look, position, whereClicked, language, textSize, onC
     askForAnotherMeaning();
   });
 
-  // What the reader sees while waiting.
+  // What the reader sees while waiting: the pointed word, if any, and the waiting line.
   fields.expression.textContent = word;
   fields.expression.classList.add('pointed');
-  lookingUp.textContent = words.lookingUp;
+  waitingLine.textContent = words[waitingWords];
 
   root.append(panel);
   document.documentElement.append(host);
@@ -555,7 +583,7 @@ function openPanel({ word, look, position, whereClicked, language, textSize, onC
     if (!fields.expression.classList.contains('pointed')) return;
     fields.expression.classList.remove('pointed');
     fields.expression.textContent = '';
-    lookingUp.textContent = '';
+    waitingLine.textContent = '';
   };
 
   /**
@@ -680,6 +708,16 @@ function openPanel({ word, look, position, whereClicked, language, textSize, onC
         showText(fields[name], received[label]);
       }
     },
+    /**
+     * Adds the next piece of a Translation to what is already shown.
+     *
+     * @param {string} piece
+     */
+    addTranslation(piece) {
+      stopWaiting();
+      received.translation = (received.translation ?? '') + piece;
+      showText(fields.translation, received.translation);
+    },
     /** Empties the answer for one that starts again from its first line. */
     startOver() {
       emptyAll();
@@ -689,8 +727,8 @@ function openPanel({ word, look, position, whereClicked, language, textSize, onC
       fields.saved.textContent = words.saved;
     },
     /**
-     * Shows one line in place of an Explanation. "Couldn't explain this" and "Not connected
-     * to the internet" can be clicked to try again.
+     * Shows one line in place of an Explanation or a Translation. "Couldn't explain this"
+     * ("Couldn't translate this") and "Not connected to the internet" can be clicked to try again.
      *
      * @param {string} kind
      */
@@ -698,7 +736,7 @@ function openPanel({ word, look, position, whereClicked, language, textSize, onC
       stopWaiting();
       emptyAll();
       const known = kind in words.notices ? kind : 'failed';
-      fields.notice.textContent = words.notices[known];
+      fields.notice.textContent = known === 'failed' && translation ? words.translationFailed : words.notices[known];
       if (known === 'failed' || known === 'offline') fields.notice.dataset.action = 'retry';
       else delete fields.notice.dataset.action;
       offerTurnOff();

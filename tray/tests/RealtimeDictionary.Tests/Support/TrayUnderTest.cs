@@ -294,6 +294,10 @@ public sealed class TrayUnderTest : IAsyncDisposable
     public IAsyncEnumerable<JsonElement> ExplainAsync(object request, CancellationToken cancel = default) =>
         StreamAsync("/explain", request, cancel);
 
+    /// <summary>Sends Translate and returns the reply's events as they arrive.</summary>
+    public IAsyncEnumerable<JsonElement> TranslateAsync(object request, CancellationToken cancel = default) =>
+        StreamAsync("/translate", request, cancel);
+
     /// <summary>
     /// Sends More for a saved Lookup, from a panel on a page of this host, and returns the
     /// reply's events as they arrive.

@@ -84,6 +84,26 @@ export const TURNED_DOWN_IN_ENGLISH_MORE = [
 ];
 
 /**
+ * The reply the tray app streams to Translate for "They offered him the job, but he turned
+ * it down.": the Persian as the next pieces of one line, and an end that is not saved.
+ */
+export const OFFER_IN_PERSIAN = [
+  { type: 'start', repeat: false, language: 'Persian' },
+  { type: 'line', label: 'IN PERSIAN', text: 'کار را به او پیشنهاد دادند،' },
+  { type: 'line', label: 'IN PERSIAN', text: ' ولی او قبول نکرد.' },
+  { type: 'end', saved: false },
+];
+
+/** The reply to Translate for two paragraphs: an empty line between them, in the middle of a piece. */
+export const TWO_PARAGRAPHS_IN_PERSIAN = [
+  { type: 'start', repeat: false, language: 'Persian' },
+  { type: 'line', label: 'IN PERSIAN', text: 'دنیل ماه‌ها منتظر آن تماس مانده بود. کار را به او پیشنهاد دادند،' },
+  { type: 'line', label: 'IN PERSIAN', text: ' ولی او قبول نکرد. هیچ‌کس نفهمید چرا.\n\nآقای کارتر گفت این نقشه' },
+  { type: 'line', label: 'IN PERSIAN', text: ' بعید است بگیرد، یعنی قمار است. آن زن موافق نبود.' },
+  { type: 'end', saved: false },
+];
+
+/**
  * A reply to play back: its events, the one before which it waits to be released, and
  * whether the connection breaks after the last one in place of a proper end.
  * @typedef {{ events: object[], holdBefore: number, released: Promise<void>, breaksOff?: boolean }} Script
@@ -109,15 +129,19 @@ function held(events, holdBefore) {
 
 /**
  * A small stand-in for the tray app. It answers the health check with the app's name,
- * records what the extension sends, plays back a scripted reply to Explain, to More and
- * to Another meaning, and keeps the settings that the pages follow. The replies
- * are as the tray app sends them: a saved Lookup ends with its id.
+ * records what the extension sends, plays back a scripted reply to Explain, to More, to
+ * Another meaning and to Translate, and keeps the settings that the pages follow. The
+ * replies are as the tray app sends them: a saved Lookup ends with its id.
  *
  * @param {{ port?: number }} [options]
  */
 export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
   /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */
   const explains = [];
+  /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */
+  const translates = [];
+  /** @type {string[]} */
+  const repliesCutShort = [];
   /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */
   const mores = [];
   /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */
@@ -146,6 +170,7 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
   let explainScript = whole(TURNED_DOWN);
   let moreScript = whole(TURNED_DOWN_MORE);
   let anotherScript = whole(DOWN_ALONE);
+  let translateScript = whole(OFFER_IN_PERSIAN);
 
   /** Reads the request, notes it, and plays the script back as the reply. */
   const play = async (
@@ -154,10 +179,14 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
     let text = '';
     for await (const chunk of request) text += chunk;
     received.push({ headers: request.headers, body: JSON.parse(text) });
+    response.on('close', () => {
+      if (!response.writableEnded) repliesCutShort.push(request.url ?? '');
+    });
     const { events, holdBefore, released, breaksOff } = script;
     response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
     for (let i = 0; i < events.length; i++) {
       if (i === holdBefore) await released;
+      if (response.destroyed) return;   // the extension stopped listening while the reply was held
       response.write(JSON.stringify(events[i]) + '\n');
     }
     if (!breaksOff) return response.end();
@@ -175,6 +204,7 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
     if (request.method === 'POST' && request.url === '/explain') return play(request, response, explains, explainScript);
     if (request.method === 'POST' && request.url === '/more') return play(request, response, mores, moreScript);
     if (request.method === 'POST' && request.url === '/another-meaning') return play(request, response, anothers, anotherScript);
+    if (request.method === 'POST' && request.url === '/translate') return play(request, response, translates, translateScript);
     if (request.method === 'POST' && request.url === '/timing') {
       let text = '';
       for await (const chunk of request) text += chunk;
@@ -225,6 +255,13 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
     mores,
     /** Every Another meaning the extension sent, in order. */
     anothers,
+    /** Every Translate the extension sent, in order. */
+    translates,
+    /**
+     * The paths of the replies whose connection closed before their end, in order: the
+     * extension stopped listening (the panel closed), or the reply broke off as scripted.
+     */
+    repliesCutShort,
     healthChecks,
     /** Every timing report the extension sent, in order. */
     timings,
@@ -276,6 +313,16 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
     replyAnotherAndHold(/** @type {object[]} */ events, /** @type {number} */ holdBefore) {
       const [script, release] = held(events, holdBefore);
       anotherScript = script;
+      return release;
+    },
+    /** Sets the reply to the next Translate. */
+    replyTranslation(/** @type {object[]} */ events) {
+      translateScript = whole(events);
+    },
+    /** Sets the reply to the next Translate, held back like `replyAndHold`. */
+    replyTranslationAndHold(/** @type {object[]} */ events, /** @type {number} */ holdBefore) {
+      const [script, release] = held(events, holdBefore);
+      translateScript = script;
       return release;
     },
     async close() {

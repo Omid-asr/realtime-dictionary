@@ -68,6 +68,31 @@ export { expect };
 export const BROWSER_NAME = process.env.RTD_TEST_BROWSER === 'msedge' ? 'Edge' : 'Chrome';
 
 /**
+ * Where a stretch of text is drawn on the screen: the box of its first occurrence inside an element.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} selector
+ * @param {string} text
+ */
+export async function boxOf(page, selector, text) {
+  return page.evaluate(([selector, text]) => {
+    const root = document.querySelector(selector);
+    if (!root) throw new Error(`Nothing matches ${selector}`);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = (node.textContent ?? '').indexOf(text);
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + text.length);
+      const { left, right, top, bottom } = range.getBoundingClientRect();
+      return { left, right, top, bottom };
+    }
+    throw new Error(`"${text}" is not in ${selector}`);
+  }, [selector, text]);
+}
+
+/**
  * Where a word sits on the screen: the middle of its first occurrence inside an element.
  *
  * @param {import('@playwright/test').Page} page
@@ -75,21 +100,44 @@ export const BROWSER_NAME = process.env.RTD_TEST_BROWSER === 'msedge' ? 'Edge' :
  * @param {string} word
  */
 export async function middleOf(page, selector, word) {
-  return page.evaluate(([selector, word]) => {
-    const root = document.querySelector(selector);
-    if (!root) throw new Error(`Nothing matches ${selector}`);
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const at = (node.textContent ?? '').indexOf(word);
-      if (at < 0) continue;
-      const range = document.createRange();
-      range.setStart(node, at);
-      range.setEnd(node, at + word.length);
-      const box = range.getBoundingClientRect();
-      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    }
-    throw new Error(`"${word}" is not in ${selector}`);
-  }, [selector, word]);
+  const { left, right, top, bottom } = await boxOf(page, selector, word);
+  return { x: (left + right) / 2, y: (top + bottom) / 2 };
+}
+
+/**
+ * Selects, as a script of the page can, from where some text starts in one element to
+ * where some text ends in the same or another element, and gives back the selected text
+ * as the page has it.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {[string, string]} from  An element, and text in it.
+ * @param {[string, string]} [to]  The same, for the end; the end of `from` when not given.
+ */
+export function select(page, from, to = from) {
+  return page.evaluate(([from, to]) => {
+    /** @param {[string, string]} where */
+    const find = ([selector, text]) => {
+      const walker = document.createTreeWalker(/** @type {Element} */ (document.querySelector(selector)), NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = (node.textContent ?? '').indexOf(text);
+        if (at >= 0) return { node, at };
+      }
+      throw new Error(`"${text}" is not in ${selector}`);
+    };
+    const start = find(from);
+    const end = find(to);
+    getSelection()?.setBaseAndExtent(start.node, start.at, end.node, end.at + to[1].length);
+    return String(getSelection());
+  }, [from, to]);
+}
+
+/**
+ * What the reader has selected in the page.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+export function selectedIn(page) {
+  return page.evaluate(() => String(getSelection()));
 }
 
 /**
@@ -201,6 +249,10 @@ export function panelOn(page) {
     anotherMeaningStatus: panel.locator('[data-field="another-meaning-status"]'),
     notice: panel.locator('[data-field="notice"]'),
     saved: panel.locator('[data-field="saved"]'),
+    /** The Persian of the selected text, in a Translation. */
+    translation: panel.locator('[data-field="translation"]'),
+    /** The line shown until the answer arrives. */
+    waiting: panel.locator('.waiting-line'),
     close: panel.locator('[data-action="close"]'),
   };
 }

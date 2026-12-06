@@ -1,5 +1,18 @@
 namespace RealtimeDictionary.MeaningEngine;
 
+/// <summary>Reads one answer as the model writes it, and gives out what is ready to show.</summary>
+public interface IAnswerReader
+{
+    /// <summary>Takes the next piece of the model's text and gives back what is ready to show.</summary>
+    IEnumerable<EngineOutput> Read(string text);
+
+    /// <summary>Call when the model's text has ended.</summary>
+    IEnumerable<EngineOutput> Finish();
+
+    /// <summary>The complete answer, once <see cref="Finish"/> has run; null when the model gave none.</summary>
+    LabelledAnswer? Result { get; }
+}
+
 /// <summary>
 /// Turns the model's text into the lines of an answer and applies the guards for the
 /// model's rare format slips, so that what is shown and what is saved are the same
@@ -8,7 +21,7 @@ namespace RealtimeDictionary.MeaningEngine;
 /// writes its answer more than once, the last complete one is kept. The marks in an
 /// EXAMPLE line stay: they are saved with it, and say where to light it up when shown.
 /// </summary>
-public sealed class AnswerReader(AnswerShape shape)
+public sealed class AnswerReader(AnswerShape shape) : IAnswerReader
 {
     private readonly LabelledLineReader _lines = new(shape);
 

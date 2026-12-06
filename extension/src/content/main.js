@@ -1,12 +1,13 @@
 // @ts-check
 // Starts a Lookup when the reader holds Ctrl and clicks a word; also, when the reader has
 // turned them on, on a double-click on a word, and in Dictionary Mode when the pointer
-// rests on a word. Pressing Ctrl twice turns Dictionary Mode on or off. While the reader
-// has paused the app, nothing starts a Lookup; on a website the reader turned off, nothing
-// of the dictionary happens at all. It shows the answer in the panel as the background
-// script passes it on, lights up the Expression in the page, asks for More or for another
-// meaning when the reader clicks their links, and closes all of it again on Esc, a click
-// outside, or the panel's ✕.
+// rests on a word. The same Ctrl+click on text the reader has selected, of more than one
+// word, starts its Translation instead. Pressing Ctrl twice turns Dictionary Mode on or
+// off. While the reader has paused the app, nothing starts a Lookup or a Translation; on a
+// website the reader turned off, nothing of the dictionary happens at all. It shows the
+// answer in the panel as the background script passes it on, lights up the Expression in
+// the page, asks for More or for another meaning when the reader clicks their links, and
+// closes all of it again on Esc, a click outside, or the panel's ✕.
 //
 // Only what the reader's own hand did counts (`isTrusted`): a script of the page could
 // otherwise make up clicks and key presses that start paid Lookups, or turn Dictionary
@@ -17,6 +18,9 @@ const NO_OTHER_READING = 'NO OTHER READING';
 
 /** The label of the one line that answers Explain when the text isn't English, or is no language at all. */
 const NO_EXPLANATION = 'NO EXPLANATION';
+
+/** The label of a Translation's one line, which arrives in pieces. */
+const IN_PERSIAN = 'IN PERSIAN';
 
 /** How long the pointer rests on a word, in Dictionary Mode, before its Lookup starts. */
 const REST_MS = 700;
@@ -62,7 +66,12 @@ const DICTIONARY_MODE_NOTICES = /** @type {Record<ExplanationLanguage, { on: str
  * }} LookupOnScreen
  */
 
-/** The Lookup on screen, if any. @type {LookupOnScreen | null} */
+/**
+ * A Translation on screen: its panel, and the channel it arrives on.
+ * @typedef {{ panel: ReturnType<typeof openPanel>, port: chrome.runtime.Port | null }} TranslationOnScreen
+ */
+
+/** The Lookup or the Translation on screen, if any. @type {LookupOnScreen | TranslationOnScreen | null} */
 let current = null;
 
 /**
@@ -73,13 +82,15 @@ let current = null;
 let lookedUpLast = null;
 
 document.addEventListener('click', (event) => {
-  const pointed = wordToLookUp(event);
-  if (!pointed) return; // not a Lookup: the click is the browser's
+  const selected = selectionClickedOn(event);
+  const pointed = selected ? null : wordToLookUp(event);
+  if (!selected && !pointed) return; // neither a Translation nor a Lookup: the click is the browser's
 
-  // The link under the word doesn't open, and the button under it isn't pressed.
+  // The link under the click doesn't open, and the button under it isn't pressed.
   event.preventDefault();
   event.stopPropagation();
-  startLookup(pointed, 'ctrl-click');
+  if (selected) startTranslation(selected);
+  else if (pointed) startLookup(pointed, 'ctrl-click');
 }, true);
 
 // A double-click on a word, when the reader has turned that on. The browser still selects
@@ -200,7 +211,7 @@ function flipDictionaryMode() {
   if (isSiteOff()) return;
   const on = !settings.dictionaryMode;
   if (!changeDictionaryMode(on)) return;
-  if (!on) endLookup();
+  if (!on) closePanel();
   const notices = DICTIONARY_MODE_NOTICES[settings.explanationLanguage];
   showPageNotice(!on ? notices.off : settings.paused ? notices.onButPaused : notices.on, settings.explanationLanguage);
 }
@@ -209,7 +220,7 @@ function flipDictionaryMode() {
 settingsListeners.push(({ dictionaryMode }) => {
   if (!dictionaryMode || nothingStarts()) stopResting();
   // Paused, or this site turned off: the dictionary steps out of the way, its panel too.
-  if (nothingStarts()) endLookup();
+  if (nothingStarts()) closePanel();
 });
 
 /** Whether nothing starts a Lookup on this page now: the reader paused the app, or turned this website off. */
@@ -220,15 +231,16 @@ function nothingStarts() {
 /** "Turn off on this site" in the panel: the dictionary steps out of this website's pages, this panel first. */
 function turnOffHere() {
   turnOffThisSite();
-  endLookup();
+  closePanel();
 }
 
-// The press that begins such a click would unselect what the reader had selected in the
-// page. It is not a click in the text, so the selection stays.
+// The press that begins such a click, on a word or on the selection, would unselect what
+// the reader had selected in the page. It is not a click in the text, so the selection stays.
 document.addEventListener('mousedown', (event) => {
-  if (getSelection()?.isCollapsed === false && isForLookup(event) && isOnWordToLookUp(event.clientX, event.clientY)) {
-    event.preventDefault();
-  }
+  if (getSelection()?.isCollapsed !== false) return;
+  const startsSomething = selectionClickedOn(event) !== null
+    || (isDictionaryClick(event) && isOnWordToLookUp(event.clientX, event.clientY));
+  if (startsSomething) event.preventDefault();
 }, true);
 
 // Esc closes the panel. That Esc is the panel's: the page doesn't get it, so it doesn't
@@ -237,13 +249,13 @@ window.addEventListener('keydown', (event) => {
   if (!current || event.key !== 'Escape' || event.isComposing) return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  endLookup();
+  closePanel();
 }, true);
 
 // A press of the mouse anywhere outside the panel closes it. The press itself goes on to the page.
 window.addEventListener('mousedown', (event) => {
   if (!current || event.target === current.panel.host || isOnWindowScrollbar(event)) return;
-  endLookup();
+  closePanel();
 }, true);
 
 // A press inside an embedded frame (a video, a comment box) never reaches this script.
@@ -253,7 +265,7 @@ window.addEventListener('mousedown', (event) => {
 window.addEventListener('blur', () => {
   setTimeout(() => {
     const focused = document.activeElement;
-    if (current && focused instanceof HTMLIFrameElement && focused.matches(':hover')) endLookup();
+    if (current && focused instanceof HTMLIFrameElement && focused.matches(':hover')) closePanel();
   });
 });
 
@@ -264,18 +276,47 @@ window.addEventListener('blur', () => {
  * @param {MouseEvent} event
  */
 function wordToLookUp(event) {
-  return isForLookup(event) ? findPointedWord(event.clientX, event.clientY) : null;
+  return isDictionaryClick(event) ? findPointedWord(event.clientX, event.clientY) : null;
 }
 
 /**
- * Whether a click or a press of the mouse is one that asks for a Lookup: the reader's own,
- * Ctrl with the left button alone, not on the panel and not where the reader types, while
- * the app isn't paused and the site isn't off. Paused, or on a site turned off, the click is
- * the browser's: a link under it opens in a new tab.
+ * The selected text a click is on, when it is more than one word and the click is one the
+ * dictionary answers: that asks for its Translation. Null otherwise: a Ctrl+click on a
+ * selection of one word is a Lookup of that word, and so is one on a word of a selection
+ * that reaches where the reader types.
  *
  * @param {MouseEvent} event
  */
-function isForLookup(event) {
+function selectionClickedOn(event) {
+  if (!isDictionaryClick(event)) return null;
+  const selected = selectionAt(event.clientX, event.clientY);
+  if (!selected || isPartlyTypedIn(selected)) return null;
+  return selected.text.trim().split(/\s+/).length > 1 ? selected : null;
+}
+
+/**
+ * Whether selected text begins or ends where the reader types. It is never translated:
+ * that text is the reader's own. The browser shows and copies only the part on one side
+ * of the edge of a text box or an editable area, so a click on the rest is not on what
+ * the reader sees selected.
+ *
+ * @param {SelectedText} selected
+ */
+function isPartlyTypedIn({ range }) {
+  const isTypedIn = (/** @type {Node} */ edge) => isOffLimits(edge instanceof Element ? edge : edge.parentElement);
+  return isTypedIn(range.startContainer) || isTypedIn(range.endContainer);
+}
+
+/**
+ * Whether a click or a press of the mouse is one the dictionary answers, with a Lookup or
+ * with the Translation of the selection it is on: the reader's own, Ctrl with the left button alone,
+ * not on the panel and not where the reader types, while the app isn't paused and the site
+ * isn't off. Paused, or on a site turned off, the click is the browser's: a link under it
+ * opens in a new tab.
+ *
+ * @param {MouseEvent} event
+ */
+function isDictionaryClick(event) {
   if (!event.isTrusted || nothingStarts()) return false;
   if (!event.ctrlKey || event.button !== 0 || event.shiftKey || event.altKey || event.metaKey) return false;
   return !isOffLimits(event.target);
@@ -314,7 +355,7 @@ function isOnWindowScrollbar(event) {
  * @param {Trigger} trigger
  */
 function startLookup(pointed, trigger) {
-  endLookup();
+  closePanel();
   lookedUpLast = pointed;
   const clickedAt = performance.now();
   const look = lookAround(pointed.block);
@@ -325,7 +366,7 @@ function startLookup(pointed, trigger) {
     whereClicked: () => clickedPlace(pointed),
     language: settings.explanationLanguage,
     textSize: settings.textSize,
-    onClosed: endLookup,
+    onClosed: closePanel,
     onRetry: () => startLookup(pointed, trigger),
     onMoved: rememberPanelPosition,
     onTurnOff: turnOffHere,
@@ -392,13 +433,7 @@ function askToExplain(lookup, clickedAt) {
       panel.host.dataset.relayMs = String(since());
     } else if (event.type === 'start') {
       repeat = event.repeat === true;
-      // The answer is in the Explanation Language the app has now. This page's copy of the
-      // settings may not have heard of a change yet: the panel speaks the answer's, and the
-      // copy is read again.
-      if (event.language === 'Persian' || event.language === 'English') {
-        panel.speak(event.language);
-        if (event.language !== settings.explanationLanguage) refreshSettings();
-      }
+      speakAsAnswered(panel, event.language);
     } else if (event.type === 'line') {
       firstWordsMs ??= since();
       panel.host.dataset.firstWordsMs = String(firstWordsMs);
@@ -429,7 +464,7 @@ function askToExplain(lookup, clickedAt) {
       // This page's copy of the settings was older than the reader's Pause, or than the site
       // turned off: no panel, as if the copy had been right, and the copy is read again.
       answered = true;
-      endLookup();
+      closePanel();
       refreshSettings();
     } else if (event.type === 'notice') {
       answered = true;
@@ -458,6 +493,98 @@ function askToExplain(lookup, clickedAt) {
       site: location.hostname,
       trigger: lookup.trigger,
     },
+  });
+}
+
+/**
+ * Speaks the Explanation Language the start of a reply gives: the one the app has now, which
+ * an Explanation is in, and the panel's own words beside a Translation. This page's copy of
+ * the settings may not have heard of a change yet, so it is read again.
+ *
+ * @param {ReturnType<typeof openPanel>} panel
+ * @param {unknown} language  As the start of the reply gives it.
+ */
+function speakAsAnswered(panel, language) {
+  if (language !== 'Persian' && language !== 'English') return;
+  panel.speak(language);
+  if (language !== settings.explanationLanguage) refreshSettings();
+}
+
+/**
+ * Opens the panel for the Translation of the selected text, and asks the tray app for it.
+ * The selection stays as the reader made it, and nothing is lit up in the page.
+ *
+ * @param {SelectedText} selected
+ */
+function startTranslation(selected) {
+  closePanel();
+  const panel = openPanel({
+    translation: true,
+    look: lookAround(blockOf(selected.clicked.startContainer)),
+    position: settings.panelPosition,
+    whereClicked: () => selectedPlace(selected),
+    language: settings.explanationLanguage,
+    textSize: settings.textSize,
+    onClosed: closePanel,
+    onRetry: () => startTranslation(selected),
+    onMoved: rememberPanelPosition,
+    onTurnOff: turnOffHere,
+  });
+  /** @type {TranslationOnScreen} */
+  const translation = { panel, port: null };
+  current = translation;
+  askToTranslate(translation, selected.text);
+}
+
+/**
+ * Asks the tray app to translate a text, and shows the Translation as it arrives. Closing
+ * the panel closes the channel; the tray app lets the call finish, so its whole cost is
+ * counted, and keeps nothing of it.
+ *
+ * @param {TranslationOnScreen} translation
+ * @param {string} text
+ */
+function askToTranslate(translation, text) {
+  const { panel } = translation;
+  /** @type {chrome.runtime.Port} */
+  let port;
+  try {
+    port = chrome.runtime.connect({ name: 'translate' });
+  } catch {
+    // The extension was reloaded or removed; this page's copy can no longer reach it.
+    panel.showNotice('failed');
+    return;
+  }
+  translation.port = port;
+
+  let answered = false;
+  port.onMessage.addListener((event) => {
+    if (current?.port !== port) return;
+    if (event.type === 'start') {
+      speakAsAnswered(panel, event.language);
+    } else if (event.type === 'line' && event.label === IN_PERSIAN && typeof event.text === 'string') {
+      panel.addTranslation(event.text);
+    } else if (event.type === 'end') {
+      answered = true;
+      panel.offerTurnOff();
+    } else if (event.type === 'notice' && (event.kind === 'paused' || event.kind === 'site-off')) {
+      // As for a Lookup: this page's copy of the settings was behind; no panel, and the copy is read again.
+      answered = true;
+      closePanel();
+      refreshSettings();
+    } else if (event.type === 'notice') {
+      answered = true;
+      panel.showNotice(event.kind);
+    }
+  });
+  port.onDisconnect.addListener(() => {
+    // Only a background script that went away mid-answer is a failure.
+    if (current?.port === port && !answered) panel.showNotice('failed');
+  });
+
+  port.postMessage({
+    type: 'translate',
+    request: { text, pageTitle: document.title, pageUrl: location.href, site: location.hostname },
   });
 }
 
@@ -533,7 +660,7 @@ function askByLink(lookup, what, lookupId, onEvent, onNoAnswer) {
     }
     if (event.type === 'notice' && event.kind === 'site-off') {
       // The site was turned off since the panel opened, and this page hasn't heard yet.
-      endLookup();
+      closePanel();
       refreshSettings();
     } else if (event.type === 'notice') {
       onNoAnswer(event.kind);
@@ -652,12 +779,13 @@ function spansIn(given, text) {
   return spans.sort((a, b) => a[0] - b[0]);
 }
 
-function endLookup() {
+/** Closes the panel, with the Lookup or the Translation it shows: what is on its way for it is no longer waited for. */
+function closePanel() {
   if (!current) return;
-  const { panel, port, asked } = current;
+  const shown = current;
   current = null;
-  port?.disconnect();
-  for (const channel of Object.values(asked)) channel?.disconnect();
-  panel.close();
+  shown.port?.disconnect();
+  if ('asked' in shown) for (const channel of Object.values(shown.asked)) channel?.disconnect();
+  shown.panel.close();
   clearPageHighlight();
 }

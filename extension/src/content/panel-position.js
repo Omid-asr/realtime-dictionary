@@ -4,7 +4,7 @@
 // after "Put the panel back", it finds its own place where it doesn't cover the paragraph
 // being read: by the right edge of the window when that misses the paragraph's column,
 // otherwise by the left edge, otherwise (text across the whole window) as a card just
-// below or above the sentence.
+// below or above the sentence. For a Translation, the selected text is the sentence.
 
 /** How far the panel keeps from the window's edges, and from the text it must not cover. */
 const PANEL_GAP_PX = 16;
@@ -54,9 +54,40 @@ function clickedPlace(pointed) {
   const column = pointed.block.getBoundingClientRect();
   const sentence = pointed.placeOf(0, pointed.sentence.length)?.getBoundingClientRect() ?? column;
   const word = pointed.placeOf(pointed.wordStart, pointed.word.length)?.getBoundingClientRect() ?? sentence;
-  /** @param {DOMRect} rect @returns {Box} */
-  const box = ({ left, right, top, bottom }) => ({ left, right, top, bottom });
-  return { column: box(column), sentence: box(sentence), word: box(word) };
+  return { column: boxOf(column), sentence: boxOf(sentence), word: boxOf(word) };
+}
+
+/**
+ * Where the text selected for a Translation is in the window now, as a Lookup's place: all
+ * of it stands for the sentence, so the panel keeps clear of the text being translated; the
+ * character clicked stands for the word; the blocks it begins and ends in, with all of it,
+ * stand for the column.
+ *
+ * @param {SelectedText} selection
+ * @returns {ClickedPlace}
+ */
+function selectedPlace({ range, clicked }) {
+  const sentence = boxOf(range.getBoundingClientRect());
+  const word = clicked.getClientRects().length > 0 ? boxOf(clicked.getBoundingClientRect()) : sentence;
+  /** The block a container of the selection's edge is, or is in. @param {Node} node */
+  const blockAround = (node) => node instanceof Element && !isInline(node) ? node : blockOf(node);
+  const column = [range.startContainer, range.endContainer]
+    .map((edge) => boxOf(blockAround(edge).getBoundingClientRect()))
+    .reduce((all, block) => ({
+      left: Math.min(all.left, block.left), right: Math.max(all.right, block.right),
+      top: Math.min(all.top, block.top), bottom: Math.max(all.bottom, block.bottom),
+    }), sentence);
+  return { column, sentence, word };
+}
+
+/**
+ * A box of the window as the panel's place is found with it.
+ *
+ * @param {DOMRect} rect
+ * @returns {Box}
+ */
+function boxOf({ left, right, top, bottom }) {
+  return { left, right, top, bottom };
 }
 
 /**

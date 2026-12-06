@@ -101,6 +101,20 @@ public static class MeaningEngineSetup
     public static readonly string Instructions = ReadPrompt("system-prompt-v4.txt");
 
     /// <summary>
+    /// The instructions for a Translation (line ends as "\n"): natural Persian, the whole text,
+    /// nothing added and nothing left out, nothing but the Translation. Every model gets them,
+    /// whichever the reader chose. Written once and tried by hand: by the user's decision
+    /// (2026-12-05), a Translation has no quality test.
+    /// </summary>
+    public static readonly string TranslateInstructions = ReadPrompt("translate-prompt-v1.txt");
+
+    /// <summary>
+    /// The most a Translation from Claude may use, thinking included: the Persian of the longest
+    /// selection taken (<see cref="TranslateRequest.MaxWords"/> words), with room to spare.
+    /// </summary>
+    public const long TranslateMaxTokens = 16_000;
+
+    /// <summary>
     /// The line every More request ends with, as in the re-test of the minimal Explanation:
     /// without it the model wrote the optional lines almost every time. Explain gets none.
     /// </summary>

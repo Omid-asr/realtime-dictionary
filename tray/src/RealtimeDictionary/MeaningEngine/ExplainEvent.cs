@@ -3,10 +3,10 @@ using System.Text.Json.Serialization;
 namespace RealtimeDictionary.MeaningEngine;
 
 /// <summary>
-/// One event of the reply to Explain, to More or to Another meaning, sent to the
+/// One event of the reply to Explain, to More, to Another meaning or to Translate, sent to the
 /// extension as one line of JSON. A reply is a start event, the answer's labelled lines as they arrive, then an
 /// end event; or a notice saying why no answer came. A restart event between the lines
-/// says that the lines before it are void.
+/// says that the lines before it are void. A Translation is one line, in pieces, and its end is never saved.
 /// </summary>
 public sealed record ExplainEvent
 {
@@ -20,7 +20,7 @@ public sealed record ExplainEvent
     /// <summary>The reader turned the dictionary off on the page's website: nothing starts there, and nothing is asked.</summary>
     public const string SiteOff = "site-off";
 
-    /// <summary>The month's cost reached the app's own stop ($20): nothing is asked of Claude until the next month.</summary>
+    /// <summary>The month's cost reached the app's own stop ($20): nothing is asked of any model until the next month.</summary>
     public const string MonthLimit = "month-limit";
 
     /// <summary>Anthropic refused the call: the account's or the workspace's monthly spend limit is reached.</summary>
@@ -28,6 +28,12 @@ public sealed record ExplainEvent
 
     /// <summary>Anthropic's servers could not be reached: most likely this PC is not on the internet.</summary>
     public const string Offline = "offline";
+
+    /// <summary>
+    /// The selected text is more than one Translation takes: more than <see cref="TranslateRequest.MaxWords"/>
+    /// words, and nothing is asked; or the Translation reached the most tokens its answer may use, and lost its end.
+    /// </summary>
+    public const string TooLong = "too-long";
 
     public required string Type { get; init; }
 

@@ -1,7 +1,8 @@
 // @ts-check
 // Finds the word under a point of the page, and the sentence that word sits in. It also
 // remembers where each character of that sentence is in the page, so that words of the
-// sentence can be lit up later.
+// sentence can be lit up later. It also tells whether a point is on the text the reader
+// has selected.
 
 /**
  * @typedef {object} PointedWord
@@ -14,6 +15,13 @@
  * @property {Element} block     The paragraph, heading, list item... the word sits in.
  * @property {(start: number, length: number) => Range | null} placeOf
  *   Where a stretch of the sentence is in the page: `start` is counted like `wordStart`.
+ */
+
+/**
+ * @typedef {object} SelectedText
+ * @property {string} text      The selected text, as the browser gives it: blocks on lines of their own.
+ * @property {Range} range      Where the selected text is in the page, kept apart from the selection, which the reader may change.
+ * @property {Range} clicked    The selected character the point was on.
  */
 
 /** A word is made of letters and digits; apostrophes and hyphens inside it belong to it. */
@@ -126,6 +134,36 @@ function wordAt(x, y) {
     const word = read.text.slice(span.start, span.end);
     if (!LATIN_LETTER.test(word) || isInAddress(read.text, span)) return null;
     return { block, read, start: span.start, word };
+  }
+  return null;
+}
+
+/**
+ * The text the reader has selected, when the point is on it: on a character of the page
+ * that is selected. Null when nothing is selected, or the point is elsewhere (beside the
+ * selection, or on empty space between its lines).
+ *
+ * @param {number} x
+ * @param {number} y
+ * @returns {SelectedText | null}
+ */
+function selectionAt(x, y) {
+  const selection = getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+  const caret = document.caretPositionFromPoint(x, y);
+  if (!caret || !(caret.offsetNode instanceof Text)) return null;
+  const node = caret.offsetNode;
+  const selected = selection.getRangeAt(0);
+
+  // The caret sits between two characters; the point may be over either of them.
+  for (const at of [caret.offset, caret.offset - 1]) {
+    if (at < 0 || at >= node.length) continue;
+    const clicked = document.createRange();
+    clicked.setStart(node, at);
+    clicked.setEnd(node, at + 1);
+    if (isOver(clicked, x, y) && selected.isPointInRange(node, at) && selected.isPointInRange(node, at + 1)) {
+      return { text: selection.toString(), range: selected.cloneRange(), clicked };
+    }
   }
   return null;
 }

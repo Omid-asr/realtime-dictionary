@@ -1,5 +1,5 @@
 // @ts-check
-import { test, expect, ctrlClick, ctrlClickAt, highlightedIn, middleOf, panelOn } from './support/browser.js';
+import { test, expect, ctrlClick, ctrlClickAt, highlightedIn, middleOf, panelOn, selectedIn } from './support/browser.js';
 
 /** The middle of an element on the screen. */
 async function middleOfBox(/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ selector) {
@@ -7,9 +7,6 @@ async function middleOfBox(/** @type {import('@playwright/test').Page} */ page, 
   if (!box) throw new Error(`${selector} is not on screen.`);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
-
-/** What the reader has selected in the page. */
-const selectedIn = (/** @type {import('@playwright/test').Page} */ page) => page.evaluate(() => String(getSelection()));
 
 /**
  * Looks a word up and gives back what the extension sent for it: the latest Explain.
@@ -272,14 +269,20 @@ test.describe('text the reader had selected', () => {
     expect(await selectedIn(page)).toBe('Bank holiday getaway');
   });
 
-  test('stays selected when a word inside it is looked up, and that word is what is looked up', async ({ page, tray, site }) => {
+  // A Ctrl+click on a selection of more than one word is its Translation (translate-selection.spec.js).
+  test('of one word stays selected when that word is looked up, in its sentence', async ({ page, tray, site }) => {
     await page.goto(site.url('places.html'));
-    await page.evaluate(() => getSelection()?.selectAllChildren(/** @type {Element} */ (document.querySelector('#heading'))));
+    await page.evaluate(() => {
+      const text = /** @type {Text} */ (document.querySelector('#heading')?.firstChild);
+      getSelection()?.setBaseAndExtent(text, 5, text, 12);
+    });
+    expect(await selectedIn(page)).toBe('holiday');
 
     expect(await sentFor(page, tray, '#heading', 'holiday')).toMatchObject({ word: 'holiday', sentence: 'Bank holiday getaway' });
 
-    expect(await selectedIn(page)).toBe('Bank holiday getaway');
+    expect(await selectedIn(page)).toBe('holiday');
     await expect(panelOn(page).expression).toHaveText('turn (something) down');
+    expect(tray.translates).toHaveLength(0);
   });
 
   test('is the page\'s to change when the Ctrl+click is not on a word', async ({ page, tray, site }) => {

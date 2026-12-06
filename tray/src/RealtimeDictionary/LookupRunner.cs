@@ -16,7 +16,8 @@ namespace RealtimeDictionary;
 /// reading before it, is shown as a name: not saved, and with no More. The work runs to its
 /// end whoever is listening: closing the panel in the middle of an answer doesn't lose what
 /// was paid for, and a second request for an answer that is still being written listens to
-/// the same answer.
+/// the same answer. It answers Translate too, which is not a Lookup: a Translation is never
+/// saved, but its work runs to its end in the same way.
 /// </summary>
 /// <remarks>
 /// A Lookup is asked and saved in the Explanation Language chosen when it starts, and is a
@@ -77,6 +78,17 @@ public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices ch
             return ReplyTo(asked, reply => WriteAnotherMeaningOfNameAsync(name, reply), readerGone);
         return null;
     }
+
+    /// <summary>
+    /// The events of a Translation, from the first, as they come. No two readers share one.
+    /// Like a Lookup's, its work runs to its end when the reader goes (the panel closed, or
+    /// another answer took its place), though nothing of it is kept: a call stopped half way
+    /// is still billed for what it wrote, and only a whole one says what that was, so the
+    /// month's cost stays true.
+    /// </summary>
+    /// <param name="readerGone">Stops this reader only; the call itself goes on.</param>
+    public IAsyncEnumerable<ExplainEvent> TranslateAsync(TranslateRequest request, CancellationToken readerGone) =>
+        ReplyTo(new object(), reply => WriteTranslationAsync(request, reply), readerGone);
 
     /// <summary>
     /// The reply to what was asked: the one already being written, or a new one whose
@@ -274,11 +286,37 @@ public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices ch
     }
 
     /// <summary>
+    /// Writes the reply to Translate: one notice, and no call, for a text longer than one
+    /// Translation takes; otherwise the Translation, which is not saved, though its call is.
+    /// The panel's own words are in the Explanation Language; the Translation is in Persian.
+    /// </summary>
+    private async Task WriteTranslationAsync(TranslateRequest request, Reply reply)
+    {
+        if (request.IsTooLong)
+        {
+            reply.Add(ExplainEvent.Notice(ExplainEvent.TooLong));
+            return;
+        }
+
+        await RelayAsync(
+            engine.TranslateAsync(request, choices.Model, _closing.Token), reply, choices.Now.ExplanationLanguage, ExplainEvent.Line,
+            keep: (_, call) =>
+            {
+                notebook.RecordModelCall(call);
+                return ExplainEvent.EndNotSaved(rememberedAs: null);
+            },
+            madeFor: null);
+    }
+
+    /// <summary>
     /// Passes the Meaning Engine's answer on as the reply's events, keeps a complete answer,
     /// and writes the call down in the ledger either way. When the month's cost has reached
     /// the stop, nothing is asked, and the reply is the one notice that says so.
     /// </summary>
-    /// <param name="language">The Explanation Language the answer is in, which the reply's start says.</param>
+    /// <param name="language">
+    /// The Explanation Language, which the reply's start says: the language of an Explanation,
+    /// and of the panel's own words beside a Translation, which is Persian in either.
+    /// </param>
     /// <param name="asEvent">A line of the answer as the panel gets it.</param>
     /// <param name="keep">
     /// Saves or remembers the complete answer, writes its call down, and gives back the

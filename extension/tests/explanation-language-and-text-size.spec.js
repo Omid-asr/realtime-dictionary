@@ -62,7 +62,7 @@ test.describe('with English chosen', () => {
     await ctrlClick(page, '#offer', 'down');
 
     const panel = panelOn(page);
-    await expect(panel.panel.locator('.looking-up')).toHaveText('Looking up…');
+    await expect(panel.waiting).toHaveText('Looking up…');
     release();
     await expect(panel.notice).toHaveText("The Anthropic API key isn't entered. Enter it in the dictionary app's main window.");
     await expect(panel.notice).toHaveCSS('direction', 'ltr');
@@ -88,7 +88,7 @@ test.describe('the panel follows the language the answer is in', () => {
     await ctrlClick(page, '#offer', 'down');
 
     const panel = panelOn(page);
-    await expect(panel.panel.locator('.looking-up')).toHaveText('Looking up…');   // the start said English
+    await expect(panel.waiting).toHaveText('Looking up…');   // the start said English
     release();
     await expect(panel.saved).toHaveText('Saved to Notebook');
     await expect(panel.meaning).toHaveCSS('direction', 'ltr');

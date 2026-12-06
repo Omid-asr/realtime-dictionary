@@ -132,7 +132,7 @@ public sealed class TrayServer : IAsyncDisposable
     /// </summary>
     public ReaderSettings Settings { get; }
 
-    /// <summary>What keeps new Lookups from Claude (the month's cost, Anthropic's spend limit, no internet), and the cost reminder.</summary>
+    /// <summary>What keeps new calls from the model (the month's cost, Anthropic's spend limit, no internet), and the cost reminder.</summary>
     public ModelAccess Access { get; }
 
     /// <summary>Where the main window was and how big, as the window wrote it; null before it was ever closed.</summary>
@@ -263,6 +263,19 @@ public sealed class TrayServer : IAsyncDisposable
                 : lookups.ExplainAsync(request, context.RequestAborted));
         });
 
+        app.MapPost("/translate", async (HttpContext context) =>
+        {
+            if (await ReadAsync<TranslateRequest>(context) is not { IsValid: true } request)
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+
+            await StreamAsync(context, settings.WhyNothingStarts(request.PageUrl) is { } why
+                ? NoticeReply(why)
+                : lookups.TranslateAsync(request, context.RequestAborted));
+        });
+
         app.MapPost("/more", context => AnswerForSavedLookupAsync(context, settings, lookups.MoreAsync));
         app.MapPost("/another-meaning", context => AnswerForSavedLookupAsync(context, settings, lookups.AnotherMeaningAsync));
 
@@ -326,7 +339,7 @@ public sealed class TrayServer : IAsyncDisposable
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
-            // The panel was closed before the answer finished. The work itself goes on and is saved.
+            // The panel was closed before the answer finished. The work itself goes on: a Lookup is saved, and any call is written down.
         }
     }
 
