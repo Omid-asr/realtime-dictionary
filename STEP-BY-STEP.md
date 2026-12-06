@@ -31,10 +31,10 @@ Change `[ ]` to `[x]` as you finish each step.
 - [x] D1 Write the spec
 - [x] D2 Split into tickets
 - [x] D3 Install .NET and make the app's own workspace
-- [ ] D4 Build tickets one by one (repeat)
-- [ ] D5 Build the quality test (eval)
-- [ ] D6 Tune quality, speed and cost
-- [ ] D7 Use it for a week and fix what bothers you
+- [x] D4 Build tickets one by one (repeat)
+- [x] D5 Build the quality test (eval): done in planning, as the Test Set (.scratch/v1, tickets 10, 12 and 17)
+- [x] D6 Tune quality, speed and cost: done in planning (Sonnet 5.5 at low effort; checks only on request)
+- [ ] D7 Use it for a week and fix what bothers you (goes on beside Part E, started 2026-12-07)
 - [ ] D8 Retro
 
 **Part E: Milestone 2, the tray app in the Windows readers (PDF, EPUB, Kindle)**
