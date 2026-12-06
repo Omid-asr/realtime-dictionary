@@ -1,6 +1,6 @@
-// What the app's two windows share: talking to the tray app, Persian digits, what stops
-// new Lookups, and this month's cost on the bar marked at $10 and $20. Loaded before each
-// window's own script.
+// What the app's two windows share: talking to the tray app, what stops new Lookups, the
+// switches and the choices, and this month's cost on the bar marked at $10 and $20. Loaded
+// after language.js and before each window's own script.
 "use strict";
 
 const byId = id => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -14,11 +14,8 @@ async function ask(path, body) {
   return reply.status === 204 ? null : reply.json();
 }
 
-/** A number in Persian digits, with the Persian decimal point. */
-const fa = value => String(value).replace(/\d/g, d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]).replace(/\./g, "٫");
-
-/** Dollars, with two decimals, in Persian digits. */
-const dollars = costNanoUsd => fa((costNanoUsd / 1e9).toFixed(2));
+/** Dollars, with two decimals, as the windows write a number. */
+const dollars = costNanoUsd => figure((costNanoUsd / 1e9).toFixed(2));
 
 /**
  * What stops new Lookups, by the name the app gives it: the box's words, its colour (red
@@ -27,25 +24,25 @@ const dollars = costNanoUsd => fa((costNanoUsd / 1e9).toFixed(2));
  */
 const NOTICES = {
   "key-missing": {
-    title: "کلید حساب Anthropic وارد نشده است",
-    text: "تا کلید را وارد نکنید، معنی کلمه‌های تازه نمی‌آید.",
+    title: t("کلید حساب Anthropic وارد نشده است"),
+    text: t("تا کلید را وارد نکنید، معنی کلمه‌های تازه نمی‌آید."),
     look: "stop",
     key: true,
-    pill: "متوقف",
+    pill: t("متوقف"),
   },
   "key-rejected": {
-    title: "Anthropic کلید واردشده را قبول نکرد",
-    text: "کلید ممکن است باطل یا اشتباه باشد. کلید درست را از کنسول Anthropic بردارید و دوباره وارد کنید.",
+    title: t("Anthropic کلید واردشده را قبول نکرد"),
+    text: t("کلید ممکن است باطل یا اشتباه باشد. کلید درست را از کنسول Anthropic بردارید و دوباره وارد کنید."),
     look: "stop",
     key: true,
-    pill: "متوقف",
+    pill: t("متوقف"),
   },
   paused: {
-    title: "دیکشنری موقتاً خاموش است",
-    text: "تا دوباره روشنش نکنید، هیچ جست‌وجویی انجام نمی‌شود.",
+    title: t("دیکشنری موقتاً خاموش است"),
+    text: t("تا دوباره روشنش نکنید، هیچ جست‌وجویی انجام نمی‌شود."),
     look: "off",
     key: false,
-    pill: "موقتاً خاموش",
+    pill: t("موقتاً خاموش"),
   },
 };
 
@@ -57,7 +54,7 @@ const NOTICES = {
 /** The pill that says whether the app is ready, stopped, or paused. */
 function showStatus(/** @type {HTMLElement} */ pill, /** @type {Overview} */ overview) {
   const notice = NOTICES[overview.notice];
-  pill.textContent = notice ? notice.pill : overview.notice === "none" ? "آماده" : "متوقف";
+  pill.textContent = notice ? notice.pill : overview.notice === "none" ? t("آماده") : t("متوقف");
   pill.className = `pill ${notice ? notice.look : overview.notice === "none" ? "ok" : "stop"}`;
 }
 
@@ -93,6 +90,23 @@ function flipSwitch(/** @type {HTMLElement} */ button) {
   return ask("api/settings", { [button.dataset.switch ?? ""]: button.getAttribute("aria-checked") !== "true" });
 }
 
+/**
+ * Marks, among the buttons of each choice (explanationLanguage, model, textSize), the one
+ * whose data-value is the value chosen.
+ */
+function showChoices(/** @type {Record<string, unknown>} */ settings) {
+  for (const button of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("[data-choice]"))) {
+    const on = settings[button.dataset.choice ?? ""] === button.dataset.value;
+    button.classList.toggle("on", on);
+    button.setAttribute("aria-pressed", String(on));
+  }
+}
+
+/** Makes a choice in the app; throws when it wasn't made. */
+function makeChoice(/** @type {HTMLElement} */ button) {
+  return ask("api/settings", { [button.dataset.choice ?? ""]: button.dataset.value });
+}
+
 /** The month's cost, in dollars, at which the app reminds the reader, and at which Lookups stop. */
 const REMINDER_AT = 10;
 const STOP_AT = 20;
@@ -105,7 +119,7 @@ function showCost(/** @type {HTMLElement} */ bar, /** @type {number} */ costNano
   if (!bar.firstChild) {
     const fill = document.createElement("div");
     fill.className = "fill";
-    bar.append(fill, ...costMark(REMINDER_AT, "یادآوری"), ...costMark(STOP_AT, "توقف"));
+    bar.append(fill, ...costMark(REMINDER_AT, t("یادآوری")), ...costMark(STOP_AT, t("توقف")));
   }
   const fill = /** @type {HTMLElement} */ (bar.firstChild);
   const spent = costNanoUsd / 1e9;
@@ -120,7 +134,7 @@ function costMark(/** @type {number} */ dollarsAt, /** @type {string} */ what) {
   const words = document.createElement("span");
   tick.className = "tick";
   words.className = "tl";
-  words.textContent = `${fa(dollarsAt)} دلار: ${what}`;
+  words.textContent = t("{n} دلار: {what}", { n: dollarsAt, what });
   if (dollarsAt >= STOP_AT) {
     tick.style.insetInlineEnd = words.style.insetInlineEnd = "0";
   } else {

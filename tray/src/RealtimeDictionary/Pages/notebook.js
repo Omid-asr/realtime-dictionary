@@ -33,10 +33,10 @@ const notebookSection = (() => {
   /** A run of English inside a Persian line: words in Latin letters, with the spaces between them (as in the panel). */
   const LATIN_RUN = /\p{Script=Latin}[\p{Script=Latin}\p{N}'’-]*(?:\s+[\p{Script=Latin}\p{N}][\p{Script=Latin}\p{N}'’-]*)*/gu;
 
-  const EMPTY_NOTEBOOK = "هنوز کلمه‌ای در دفترچه نیست. معنی هر کلمه‌ای که در مرورگر ببینید، اینجا ذخیره می‌شود.";
-  const NOTHING_FOUND = "چیزی پیدا نشد.";
-  const NOT_DONE = "انجام نشد. دوباره امتحان کنید.";
-  const GENERAL = "عمومی";
+  const EMPTY_NOTEBOOK = t("هنوز کلمه‌ای در دفترچه نیست. معنی هر کلمه‌ای که در مرورگر ببینید، اینجا ذخیره می‌شود.");
+  const NOTHING_FOUND = t("چیزی پیدا نشد.");
+  const NOT_DONE = t("انجام نشد. دوباره امتحان کنید.");
+  const GENERAL = t("عمومی");
 
   /** The longest note a Flag takes, and the longest name of a Reading Source, as the tray app allows. */
   const FLAG_NOTE_LENGTH = 500;
@@ -81,7 +81,7 @@ const notebookSection = (() => {
     try {
       return await ask(pageAddress(from));
     } catch {
-      flash("دفترچه باز نشد. دوباره امتحان کنید.");
+      flash(t("دفترچه باز نشد. دوباره امتحان کنید."));
       return null;
     }
   }
@@ -169,7 +169,7 @@ const notebookSection = (() => {
 
   function showCount() {
     byId("nb-count").textContent = total <= 0 ? ""
-      : rows.size < total ? `${fa(rows.size)} تا از ${fa(total)} کلمه` : `${fa(total)} کلمه`;
+      : rows.size < total ? t("{shown} تا از {n} کلمه", { shown: rows.size, n: total }) : t("{n} کلمه", { n: total });
     const empty = byId("nb-empty");
     empty.hidden = total > 0;
     empty.textContent = search.value.trim() || filter ? NOTHING_FOUND : EMPTY_NOTEBOOK;
@@ -223,8 +223,8 @@ const notebookSection = (() => {
     if (source) {
       made.dataset.source = source.id;
       const acts = element("span", "nb-hacts");
-      if (canRename) acts.append(actButton("nb-link", "rename-source", "تغییر نام"));
-      acts.append(actButton("nb-link", "delete-source", "پاک کردن همه"));
+      if (canRename) acts.append(actButton("nb-link", "rename-source", t("تغییر نام")));
+      acts.append(actButton("nb-link", "delete-source", t("پاک کردن همه")));
       made.append(acts);
     }
     return made;
@@ -243,7 +243,7 @@ const notebookSection = (() => {
     const pick = /** @type {HTMLInputElement} */ (element("input", "nb-pick"));
     pick.type = "checkbox";
     pick.checked = chosen.has(row.id);
-    pick.setAttribute("aria-label", `انتخاب ${row.expression}`);
+    pick.setAttribute("aria-label", t("انتخاب {word}", { word: row.expression }));
 
     const head = element("button", "nb-head");
     head.setAttribute("aria-expanded", "false");
@@ -264,23 +264,23 @@ const notebookSection = (() => {
     const parts = [];
     if (order !== "source") parts.push(...sourceParts(row.source));
     parts.push(when(row.createdAt));
-    if (row.seen > 1) parts.push(`${fa(row.seen)} بار دیده‌شده`);
+    if (row.seen > 1) parts.push(t("{n} بار دیده‌شده", { n: row.seen }));
     parts.forEach((part, at) => meta.append(...(at ? [" · ", part] : [part])));
     if (row.flagged) {
-      const flag = element("span", "nb-flagnote", "جواب خوب نبود");
+      const flag = element("span", "nb-flagnote", t("جواب خوب نبود"));
       if (row.flagNote) flag.append(": ", bidi(row.flagNote));
       meta.append(flag);
     }
 
     const acts = element("span", "nb-acts");
-    const known = actButton("nb-act", "known", row.known ? "✓ بلدم" : "بلدم");
+    const known = actButton("nb-act", "known", row.known ? t("✓ بلدم") : t("بلدم"));
     known.classList.toggle("on", row.known);
     known.setAttribute("aria-pressed", String(row.known));
-    known.title = row.known ? "برگرداندن به فهرست اصلی" : "این کلمه را بلدم: از فهرست اصلی برود";
-    const flagged = actButton("nb-act flag", "flag", "جواب خوب نبود");
+    known.title = row.known ? t("برگرداندن به فهرست اصلی") : t("این کلمه را بلدم: از فهرست اصلی برود");
+    const flagged = actButton("nb-act flag", "flag", t("جواب خوب نبود"));
     flagged.classList.toggle("on", row.flagged);
     flagged.setAttribute("aria-pressed", String(row.flagged));
-    flagged.title = row.flagged ? "یادداشت یا برداشتن علامت" : "علامت بزنید تا برای بررسی کیفیت جمع شود";
+    flagged.title = row.flagged ? t("یادداشت یا برداشتن علامت") : t("علامت بزنید تا برای بررسی کیفیت جمع شود");
     acts.append(known, flagged);
     line.append(meta, acts);
 
@@ -308,11 +308,11 @@ const notebookSection = (() => {
   function when(/** @type {string} */ createdAt) {
     const saved = new Date(createdAt);
     const days = Math.round((startOfDay(new Date()) - startOfDay(saved)) / 86_400_000);
-    if (days <= 0) return "امروز";
-    if (days === 1) return "دیروز";
-    if (days < 7) return `${fa(days)} روز پیش`;
-    if (days < 14) return "هفته‌ی پیش";
-    return saved.toLocaleDateString("fa-IR", { day: "numeric", month: "long", year: "numeric" });
+    if (days <= 0) return t("امروز");
+    if (days === 1) return t("دیروز");
+    if (days < 7) return t("{n} روز پیش", { n: days });
+    if (days < 14) return t("هفته‌ی پیش");
+    return dateText(saved);
   }
 
   const startOfDay = (/** @type {Date} */ date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
@@ -393,7 +393,7 @@ const notebookSection = (() => {
     try {
       lookup = await ask(`api/notebook/${item.dataset.id}`);
     } catch {
-      flash("این کلمه باز نشد. دوباره امتحان کنید.");
+      flash(t("این کلمه باز نشد. دوباره امتحان کنید."));
       return;
     } finally {
       delete item.dataset.opening;
@@ -412,6 +412,8 @@ const notebookSection = (() => {
   function fullExplanation(/** @type {LookupInFull} */ lookup) {
     const { answer } = lookup;
     const card = element("div", "nb-full");
+    // The labels of its lines in the language it was saved in, as the panel showed them.
+    card.lang = lookup.language === "English" ? "en" : "fa";
 
     const pronunciation = element("div", "pronunciation", answer.PRONUNCIATION ?? "");
     pronunciation.dir = "ltr";
@@ -442,8 +444,8 @@ const notebookSection = (() => {
 
     const foot = element("div", "seen");
     const acts = element("span", "nb-full-acts");
-    acts.append(actButton("nb-link", "move-one", "انتقال به منبع دیگر…"), actButton("nb-link danger-text", "delete-one", "پاک کردن"));
-    foot.append(element("span", "", lookup.seen === 1 ? "یک بار دیده‌شده" : `${fa(lookup.seen)} بار دیده‌شده`), acts);
+    acts.append(actButton("nb-link", "move-one", t("انتقال به منبع دیگر…")), actButton("nb-link danger-text", "delete-one", t("پاک کردن")));
+    foot.append(element("span", "", lookup.seen === 1 ? t("یک بار دیده‌شده") : t("{n} بار دیده‌شده", { n: lookup.seen })), acts);
     card.append(foot);
     return card;
   }
@@ -455,13 +457,16 @@ const notebookSection = (() => {
     return shown;
   }
 
+  /** Puts a line of an answer in: an English one left-to-right, a Persian one marked Persian, which matters in the English window. */
   function showLine(/** @type {HTMLElement} */ shown, /** @type {string} */ text) {
     if (!PERSIAN_LETTER.test(text)) {
       shown.dir = "ltr";
+      shown.lang = "en";
       shown.textContent = text;
       return;
     }
     shown.dir = "rtl";
+    shown.lang = "fa";
     /** @type {(Node | string)[]} */
     const pieces = [];
     let from = 0;
@@ -531,7 +536,7 @@ const notebookSection = (() => {
         redraw(other.id);
       }
     }
-    flash(known ? "به «بلدم» رفت. با «بلدم» در بالای دفترچه پیدا می‌شود." : "از «بلدم» درآمد و به فهرست برگشت.");
+    flash(known ? t("به «بلدم» رفت. با «بلدم» در بالای دفترچه پیدا می‌شود.") : t("از «بلدم» درآمد و به فهرست برگشت."));
     settle();
   }
 
@@ -541,9 +546,9 @@ const notebookSection = (() => {
     note.type = "text";
     note.maxLength = FLAG_NOTE_LENGTH;
     note.value = row.flagNote ?? "";
-    note.placeholder = "مثلاً: معادل‌ها طبیعی نیستند";
-    note.setAttribute("aria-label", "یادداشت کوتاه");
-    const label = element("p", "hint", "چه چیزی خوب نبود؟ یک یادداشت کوتاه، اگر بخواهید. جواب‌های علامت‌خورده برای بررسی کیفیت جمع می‌شوند.");
+    note.placeholder = t("مثلاً: معادل‌ها طبیعی نیستند");
+    note.setAttribute("aria-label", t("یادداشت کوتاه"));
+    const label = element("p", "hint", t("چه چیزی خوب نبود؟ یک یادداشت کوتاه، اگر بخواهید. جواب‌های علامت‌خورده برای بررسی کیفیت جمع می‌شوند."));
 
     /** @param {boolean} flagged */
     const save = flagged => async () => {
@@ -561,13 +566,13 @@ const notebookSection = (() => {
         if (!flagged && filter === "flagged") removeRows([row.id]);
         else redraw(row.id);
       }
-      flash(flagged ? "علامت «جواب خوب نبود» خورد." : "علامت «جواب خوب نبود» برداشته شد.");
+      flash(flagged ? t("علامت «جواب خوب نبود» خورد.") : t("علامت «جواب خوب نبود» برداشته شد."));
       settle();
       return true;
     };
-    const buttons = [{ text: "ثبت", kind: "primary small", work: save(true) }];
-    if (row.flagged) buttons.push({ text: "برداشتن علامت", kind: "btn", work: save(false) });
-    dialog("جواب خوب نبود", [label, note], buttons);
+    const buttons = [{ text: t("ثبت"), kind: "primary small", work: save(true) }];
+    if (row.flagged) buttons.push({ text: t("برداشتن علامت"), kind: "btn", work: save(false) });
+    dialog(t("جواب خوب نبود"), [label, note], buttons);
   }
 
   /** Asks where to move these Lookups: to a Reading Source there is, or to a new one the reader names. */
@@ -582,7 +587,7 @@ const notebookSection = (() => {
     const here = new Set(ids.map(id => rows.get(id)?.source.id));
     const choices = element("div", "nb-choices");
     choices.setAttribute("role", "radiogroup");
-    choices.setAttribute("aria-label", "منبع");
+    choices.setAttribute("aria-label", t("منبع"));
     /** @type {HTMLInputElement | null} */
     let first = null;
     for (const source of sources) {
@@ -596,11 +601,11 @@ const notebookSection = (() => {
       named.append(source.general ? GENERAL : bidi(source.name));
       const about = element("span", "hint");
       if (source.website && !source.general) about.append(bidi(source.website), " · ");
-      about.append(`${fa(source.lookups)} کلمه`);
+      about.append(t("{n} کلمه", { n: source.lookups }));
       if (here.size === 1 && here.has(source.id)) {
         // Where the Lookups are already.
         choice.disabled = true;
-        about.append(" · همین‌جاست");
+        about.append(t(" · همین‌جاست"));
       } else {
         first ??= choice;
       }
@@ -615,8 +620,8 @@ const notebookSection = (() => {
     const freshName = /** @type {HTMLInputElement} */ (element("input", ""));
     freshName.type = "text";
     freshName.maxLength = SOURCE_NAME_LENGTH;
-    freshName.placeholder = "منبع تازه، مثلاً نام یک کتاب";
-    freshName.setAttribute("aria-label", "نام منبع تازه");
+    freshName.placeholder = t("منبع تازه، مثلاً نام یک کتاب");
+    freshName.setAttribute("aria-label", t("نام منبع تازه"));
     freshName.addEventListener("focus", () => { fresh.checked = true; });
     const freshLabel = element("label", "nb-choice nb-fresh");
     freshLabel.append(fresh, freshName);
@@ -624,16 +629,16 @@ const notebookSection = (() => {
     const start = first ?? fresh;
     start.checked = true;
 
-    const what = ids.length === 1 ? "این کلمه به کدام منبع برود؟" : `این ${fa(ids.length)} کلمه به کدام منبع بروند؟`;
-    dialog("انتقال به منبع دیگر", [element("p", "", what), choices], [{
-      text: "انتقال", kind: "primary small", work: async () => {
+    const what = ids.length === 1 ? t("این کلمه به کدام منبع برود؟") : t("این {n} کلمه به کدام منبع بروند؟", { n: ids.length });
+    dialog(t("انتقال به منبع دیگر"), [element("p", "", what), choices], [{
+      text: t("انتقال"), kind: "primary small", work: async () => {
         const picked = /** @type {HTMLInputElement | null} */ (choices.querySelector("input[type=radio]:checked"));
         const request = picked?.value
           ? { lookupIds: ids, sourceId: picked.value }
           : { lookupIds: ids, newSourceName: freshName.value.trim() };
         if (!picked?.value && !freshName.value.trim()) {
           freshName.focus();
-          flash("نام منبع تازه را بنویسید.");
+          flash(t("نام منبع تازه را بنویسید."));
           return false;
         }
         try {
@@ -643,7 +648,7 @@ const notebookSection = (() => {
           return false;
         }
         setChoosing(false);
-        flash(ids.length === 1 ? "منتقل شد." : `${fa(ids.length)} کلمه منتقل شد.`);
+        flash(ids.length === 1 ? t("منتقل شد.") : t("{n} کلمه منتقل شد.", { n: ids.length }));
         await reload();
         return true;
       },
@@ -654,13 +659,13 @@ const notebookSection = (() => {
   function askDelete(/** @type {string[]} */ ids) {
     const row = ids.length === 1 ? rows.get(ids[0]) : undefined;
     const question = element("p", "");
-    if (row) question.append(bidi(row.expression), " در این جمله از دفترچه پاک شود؟");
-    else question.append(`${fa(ids.length)} کلمه از دفترچه پاک شود؟`);
+    if (row) question.append(...withName("{name} در این جمله از دفترچه پاک شود؟", row.expression));
+    else question.append(t("{n} کلمه از دفترچه پاک شود؟", { n: ids.length }));
     confirmDelete(question, async () => {
       await ask("api/notebook/delete", { lookupIds: ids });
       removeRows(ids);
       setChoosing(false);
-      flash(ids.length === 1 ? "پاک شد." : `${fa(ids.length)} کلمه پاک شد.`);
+      flash(ids.length === 1 ? t("پاک شد.") : t("{n} کلمه پاک شد.", { n: ids.length }));
       settle();
     });
   }
@@ -676,20 +681,20 @@ const notebookSection = (() => {
     }
     if (!source) return reload();
     const question = element("p", "");
-    question.append(`همه‌ی ${fa(source.lookups)} کلمه‌ی «`, source.general ? GENERAL : bidi(source.name), "» از دفترچه پاک شود؟");
+    question.append(...withName("همه‌ی {n} کلمه‌ی «{name}» از دفترچه پاک شود؟", source.general ? GENERAL : source.name, { n: source.lookups }));
     confirmDelete(question, async () => {
       await ask("api/notebook/delete", { sourceId });
       setChoosing(false);
-      flash("پاک شد.");
+      flash(t("پاک شد."));
       await reload();
     });
   }
 
   /** The one confirmation before anything is deleted. It opens on «انصراف», so a key held down deletes nothing. */
   function confirmDelete(/** @type {HTMLElement} */ question, /** @type {() => Promise<void>} */ remove) {
-    const cost = element("p", "hint", "هزینه‌ی این جست‌وجوها در حساب هزینه‌ها می‌ماند.");
-    dialog("پاک کردن از دفترچه", [question, cost], [{
-      text: "پاک شود", kind: "primary small danger", work: async () => {
+    const cost = element("p", "hint", t("هزینه‌ی این جست‌وجوها در حساب هزینه‌ها می‌ماند."));
+    dialog(t("پاک کردن از دفترچه"), [question, cost], [{
+      text: t("پاک شود"), kind: "primary small danger", work: async () => {
         try {
           await remove();
           return true;
@@ -710,9 +715,9 @@ const notebookSection = (() => {
     name.maxLength = SOURCE_NAME_LENGTH;
     name.value = source.name;
     name.dir = "auto";
-    name.setAttribute("aria-label", "نام تازه");
-    dialog("تغییر نام منبع", [name], [{
-      text: "ذخیره", kind: "primary small", work: async () => {
+    name.setAttribute("aria-label", t("نام تازه"));
+    dialog(t("تغییر نام منبع"), [name], [{
+      text: t("ذخیره"), kind: "primary small", work: async () => {
         if (!name.value.trim()) {
           name.focus();
           return false;
@@ -723,7 +728,7 @@ const notebookSection = (() => {
           flash(NOT_DONE);
           return false;
         }
-        flash("نام منبع عوض شد.");
+        flash(t("نام منبع عوض شد."));
         await reload();
         return true;
       },
@@ -772,7 +777,7 @@ const notebookSection = (() => {
       });
       row.append(button);
     }
-    const cancel = /** @type {HTMLButtonElement} */ (element("button", "btn", "انصراف"));
+    const cancel = /** @type {HTMLButtonElement} */ (element("button", "btn", t("انصراف")));
     cancel.type = "button";
     cancel.addEventListener("click", close);
     row.append(cancel);
@@ -875,8 +880,8 @@ const notebookSection = (() => {
   function updateBar() {
     bar.hidden = !choosing;
     byId("nb-chosen").textContent = chosen.size
-      ? `${fa(chosen.size)} کلمه انتخاب شده`
-      : "روی کلمه‌ها بزنید تا انتخاب شوند.";
+      ? t("{n} کلمه انتخاب شده", { n: chosen.size })
+      : t("روی کلمه‌ها بزنید تا انتخاب شوند.");
     for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (bar.querySelectorAll("[data-act=move-chosen], [data-act=delete-chosen]")))
       button.disabled = chosen.size === 0;
   }
@@ -942,11 +947,11 @@ const notebookSection = (() => {
     try {
       const done = await ask(anki ? "api/notebook/anki" : "api/notebook/backup", {});
       if (done.cancelled) return;
-      if (!anki) flash("پشتیبان ذخیره شد.");
-      else if (done.cards === 0) flash("کلمه‌ی تازه‌ای برای Anki نیست.");
-      else flash(`${fa(done.cards)} کارت در فایل ذخیره شد. در Anki با Import واردش کنید.`);
+      if (!anki) flash(t("پشتیبان ذخیره شد."));
+      else if (done.cards === 0) flash(t("کلمه‌ی تازه‌ای برای Anki نیست."));
+      else flash(t("{n} کارت در فایل ذخیره شد. در Anki با Import واردش کنید.", { n: done.cards }));
     } catch {
-      flash("فایل ذخیره نشد. دوباره یا در جای دیگری امتحان کنید.");
+      flash(t("فایل ذخیره نشد. دوباره یا در جای دیگری امتحان کنید."));
     } finally {
       for (const each of outButtons) each.disabled = false;
     }

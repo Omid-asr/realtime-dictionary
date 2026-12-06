@@ -9,16 +9,18 @@ namespace RealtimeDictionary.Ui;
 /// The app as the reader sees it by the clock: the tray icon, its right-click menu, the
 /// small window a click on the icon opens, and the main window, of which there is only ever
 /// one. The app runs until Exit, with or without its windows. The icon is grey while the
-/// reader has paused the app.
+/// reader has paused the app. The menu speaks the Explanation Language the reader chose.
 /// </summary>
 internal sealed class TrayApp : ApplicationContext
 {
     private readonly TrayServer _server;
     private readonly string _dataFolder;
     private readonly ContextMenuStrip _menu;
+    private readonly ToolStripItem _open;
     private readonly ToolStripMenuItem _dictionaryMode;
     private readonly ToolStripMenuItem _doubleClick;
     private readonly ToolStripMenuItem _paused;
+    private readonly ToolStripItem _exit;
     private readonly NotifyIcon _icon;
     private readonly Icon _readyIcon;
     private readonly Icon _pausedIcon;
@@ -35,16 +37,17 @@ internal sealed class TrayApp : ApplicationContext
         _dataFolder = dataFolder;
         var switches = server.Switches;
 
-        // The approved prototype's menu: the two extra ways in, then Pause, each with a tick when on.
-        _menu = new ContextMenuStrip { RightToLeft = RightToLeft.Yes };
-        var open = _menu.Items.Add("باز کردن پنجره‌ی اصلی", null, (_, _) => ShowMainWindow());
-        open.Font = new Font(open.Font, FontStyle.Bold);
+        // The approved prototype's menu: the two extra ways in, then Pause, each with a tick when
+        // on. Its words are put on it, in the reader's language, by ShowSettings.
+        _menu = new ContextMenuStrip();
+        _open = _menu.Items.Add("", null, (_, _) => ShowMainWindow());
+        _open.Font = new Font(_open.Font, FontStyle.Bold);
         _menu.Items.Add(new ToolStripSeparator());
-        _dictionaryMode = new ToolStripMenuItem("حالت دیکشنری", null, (_, _) => switches.Set(dictionaryMode: !switches.DictionaryMode));
-        _doubleClick = new ToolStripMenuItem("دوبار کلیک روی کلمه", null, (_, _) => switches.Set(doubleClick: !switches.DoubleClick));
-        _paused = new ToolStripMenuItem("خاموش کردن موقت", null, (_, _) => switches.Set(paused: !switches.Paused));
+        _dictionaryMode = new ToolStripMenuItem("", null, (_, _) => switches.Set(dictionaryMode: !switches.DictionaryMode));
+        _doubleClick = new ToolStripMenuItem("", null, (_, _) => switches.Set(doubleClick: !switches.DoubleClick));
+        _paused = new ToolStripMenuItem("", null, (_, _) => switches.Set(paused: !switches.Paused));
         _menu.Items.AddRange([_dictionaryMode, _doubleClick, new ToolStripSeparator(), _paused, new ToolStripSeparator()]);
-        _menu.Items.Add("خروج از برنامه", null, (_, _) => Exit());
+        _exit = _menu.Items.Add("", null, (_, _) => Exit());
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
 
         _readyIcon = AppIcon(SystemInformation.SmallIconSize);
@@ -52,13 +55,13 @@ internal sealed class TrayApp : ApplicationContext
         _icon = new NotifyIcon
         {
             Icon = _readyIcon,
-            Text = "دیکشنری",
             ContextMenuStrip = _menu,
             Visible = true,
         };
         // Listening first, so that a change made in between (on a page: Ctrl twice) is not missed.
-        switches.Changed += OnSwitchesChanged;
-        ShowSwitches();
+        switches.Changed += OnSettingsChanged;
+        server.Choices.Changed += OnSettingsChanged;
+        ShowSettings();
         // A click opens or closes the small window. A double-click is not special: it leaves
         // the small window open, as a click on a closed one does (the approved prototype).
         _icon.MouseClick += (_, e) =>
@@ -140,24 +143,37 @@ internal sealed class TrayApp : ApplicationContext
         return answer == DialogResult.OK ? window.FileName : null;
     }
 
-    /// <summary>A switch was changed: in the menu, in a window, or on a page (Ctrl twice), on whatever thread did it.</summary>
-    private void OnSwitchesChanged() => FromAnyThread(() =>
+    /// <summary>
+    /// A switch or a choice was changed: in the menu, in a window, or on a page (Ctrl twice),
+    /// on whatever thread did it.
+    /// </summary>
+    private void OnSettingsChanged() => FromAnyThread(() =>
     {
-        ShowSwitches();
-        // The windows show the switches too, and Pause in their status.
+        ShowSettings();
+        // The windows show the switches too, Pause in their status, and the language in every word.
         if (_smallWindow is { IsDisposed: false }) _smallWindow.SettingsChanged();
         if (_mainWindow is { IsDisposed: false }) _mainWindow.SettingsChanged();
     });
 
-    /// <summary>Puts the switches' state on the menu's ticks, and Pause on the icon: grey, and saying so when pointed at.</summary>
-    private void ShowSwitches()
+    /// <summary>
+    /// Puts the menu's words in the reader's language and the switches' state on its ticks,
+    /// and Pause on the icon: grey, and saying so when pointed at.
+    /// </summary>
+    private void ShowSettings()
     {
         var now = _server.Switches.Now;
+        var text = AppText.In(_server.Choices.Now);
+        _menu.RightToLeft = text.RightToLeft ? RightToLeft.Yes : RightToLeft.No;
+        _open.Text = text.OpenMainWindow;
+        _dictionaryMode.Text = text.DictionaryMode;
+        _doubleClick.Text = text.DoubleClick;
+        _paused.Text = text.Pause;
+        _exit.Text = text.Exit;
         _dictionaryMode.Checked = now.DictionaryMode;
         _doubleClick.Checked = now.DoubleClick;
         _paused.Checked = now.Paused;
         _icon.Icon = now.Paused ? _pausedIcon : _readyIcon;
-        _icon.Text = now.Paused ? "دیکشنری: موقتاً خاموش" : "دیکشنری";
+        _icon.Text = now.Paused ? text.WhilePaused : text.AppName;
     }
 
     /// <summary>Does this on the windows' thread. Asked once the app is ending, it does nothing.</summary>
@@ -200,7 +216,8 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (_exiting) return;
         _exiting = true;
-        _server.Switches.Changed -= OnSwitchesChanged;
+        _server.Switches.Changed -= OnSettingsChanged;
+        _server.Choices.Changed -= OnSettingsChanged;
         _secondStart.Unregister(null);
         _smallWindow?.Dispose();
         _mainWindow?.Close();
@@ -256,7 +273,8 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (disposing)
         {
-            _server.Switches.Changed -= OnSwitchesChanged;
+            _server.Switches.Changed -= OnSettingsChanged;
+            _server.Choices.Changed -= OnSettingsChanged;
             _mainWindow?.Dispose();
             _smallWindow?.Dispose();
             _icon.Dispose();

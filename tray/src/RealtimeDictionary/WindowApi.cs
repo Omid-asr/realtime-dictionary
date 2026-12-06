@@ -11,7 +11,9 @@ namespace RealtimeDictionary;
 public sealed record KeyEntry(string? Key);
 
 /// <summary>What the app's windows send to change settings; a setting left out stays as it is.</summary>
-public sealed record SettingsChange(bool? StartWithWindows, bool? Paused, bool? DoubleClick, bool? DictionaryMode);
+public sealed record SettingsChange(
+    bool? StartWithWindows, bool? Paused, bool? DoubleClick, bool? DictionaryMode,
+    string? ExplanationLanguage, string? Model, string? TextSize);
 
 /// <summary>What the small window sends to open the main window; a null section is where it was.</summary>
 public sealed record MainWindowRequest(string? Section);
@@ -40,9 +42,13 @@ public sealed record MoveRequest(IReadOnlyList<Guid>? LookupIds, Guid? SourceId,
 /// <param name="onOpenMainWindow">Called when the small window asks for the main window, on a section or null.</param>
 /// <param name="chooseFileToSave">Asks the reader where to save a file; null for cancelled.</param>
 internal sealed class WindowApi(
-    ApiKeyStore keys, StartWithWindows startWithWindows, LookupSwitches switches, Notebook notebook, TimeProvider clock,
-    Action? onExitAsked, Action<string?>? onOpenMainWindow, Func<FileToSave, Task<string?>>? chooseFileToSave)
+    ApiKeyStore keys, StartWithWindows startWithWindows, LookupSwitches switches, AppChoices choices, Notebook notebook,
+    TimeProvider clock, Action? onExitAsked, Action<string?>? onOpenMainWindow, Func<FileToSave, Task<string?>>? chooseFileToSave)
 {
+    /// <summary>How the two windows' pages begin, in Persian as they are written.</summary>
+    private const string PersianPageStart = """<html lang="fa" dir="rtl">""";
+    private const string EnglishPageStart = """<html lang="en" dir="ltr">""";
+
     /// <summary>The pages' files, by the address under /app/ they are served at.</summary>
     private static readonly IReadOnlyDictionary<string, (string Name, string ContentType)> Files =
         new Dictionary<string, (string, string)>
@@ -52,7 +58,8 @@ internal sealed class WindowApi(
             ["notebook.js"] = ("notebook.js", "text/javascript; charset=utf-8"),
             ["small"] = ("small-window.html", "text/html; charset=utf-8"),
             ["small-window.js"] = ("small-window.js", "text/javascript; charset=utf-8"),
-            // What both windows share: the look, and the month's figures with the cost bar.
+            // What both windows share: their words in English, the look, and the month's figures with the cost bar.
+            ["language.js"] = ("language.js", "text/javascript; charset=utf-8"),
             ["windows.css"] = ("windows.css", "text/css; charset=utf-8"),
             ["windows.js"] = ("windows.js", "text/javascript; charset=utf-8"),
             // The panel's own font file, built into the app from the extension's folder.
@@ -102,19 +109,23 @@ internal sealed class WindowApi(
             context.Response.Headers.ContentSecurityPolicy = PagePolicy;
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers.XContentTypeOptions = "nosniff";
-            return Results.Bytes(BuiltInFile.Bytes($"RealtimeDictionary.Pages.{served.Name}"), served.ContentType);
+            var bytes = BuiltInFile.Bytes($"RealtimeDictionary.Pages.{served.Name}");
+            return Results.Bytes(served.Name.EndsWith(".html", StringComparison.Ordinal) ? InLanguage(bytes) : bytes, served.ContentType);
         });
 
         app.MapGet("/app/api/settings", () => Results.Json(Settings(), json));
 
         app.MapPost("/app/api/settings", async (HttpContext context) =>
         {
-            if (await TrayServer.ReadAsync<SettingsChange>(context) is not { } change) return Results.BadRequest();
+            if (await TrayServer.ReadAsync<SettingsChange>(context) is not { } change
+                || !AppChoices.AreChoices(change.ExplanationLanguage, change.Model, change.TextSize))
+                return Results.BadRequest();
             // Windows' list may be locked by a policy or another program: then the choice stays
             // as it was, and so does everything else asked for with it.
             if (change.StartWithWindows is { } on && !startWithWindows.Set(on))
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             switches.Set(change.Paused, change.DoubleClick, change.DictionaryMode);
+            choices.Set(change.ExplanationLanguage, change.Model, change.TextSize);
             return Results.Json(Settings(), json);
         });
 
@@ -240,7 +251,8 @@ internal sealed class WindowApi(
         {
             var nothingNew = Results.Json(new { cards = 0, cancelled = false }, json);
             if (notebook.ForAnki().Count == 0) return nothingNew;
-            var file = new FileToSave("ذخیره‌ی فایل برای Anki", $"dictionary-anki-{Today()}.txt", "فایل متنی (*.txt)|*.txt");
+            var text = AppText.In(choices.Now);
+            var file = new FileToSave(text.SaveAnkiTitle, $"dictionary-anki-{Today()}.txt", text.AnkiFileKind);
             if (await ChooseAsync(file) is not { } path) return Results.Json(new { cards = 0, cancelled = true }, json);
             // Read again: while the reader chose where, a Lookup may have got another meaning in the browser.
             var cards = notebook.ForAnki();
@@ -254,7 +266,8 @@ internal sealed class WindowApi(
 
         app.MapPost("/app/api/notebook/backup", async () =>
         {
-            var file = new FileToSave("ذخیره‌ی پشتیبان کامل", $"dictionary-backup-{Today()}.xlsx", "فایل Excel (*.xlsx)|*.xlsx");
+            var text = AppText.In(choices.Now);
+            var file = new FileToSave(text.SaveBackupTitle, $"dictionary-backup-{Today()}.xlsx", text.BackupFileKind);
             if (await ChooseAsync(file) is not { } path) return Results.Json(new { saved = false, cancelled = true }, json);
             using var workbook = new MemoryStream();
             BackupWorkbook.Write(notebook.Backup(), workbook, clock.LocalTimeZone);
@@ -353,7 +366,7 @@ internal sealed class WindowApi(
 
     private object Settings()
     {
-        var now = switches.Now;
+        var (now, chosen) = (switches.Now, choices.Now);
         return new
         {
             key = keys.Status(),
@@ -361,7 +374,23 @@ internal sealed class WindowApi(
             paused = now.Paused,
             doubleClick = now.DoubleClick,
             dictionaryMode = now.DictionaryMode,
+            explanationLanguage = chosen.ExplanationLanguage,
+            model = chosen.Model,
+            models = MeaningEngineSetup.Models.Select(model => new { id = model.Id, name = model.Name }),
+            textSize = chosen.TextSize,
         };
+    }
+
+    /// <summary>
+    /// A window's page in the language the reader chose. The pages are written in Persian;
+    /// in English, the page starts left to right and its script puts its words in English
+    /// before it is first drawn (Pages/language.js).
+    /// </summary>
+    private byte[] InLanguage(byte[] page)
+    {
+        if (!choices.Now.InEnglish) return page;
+        var text = Encoding.UTF8.GetString(page);
+        return Encoding.UTF8.GetBytes(text.Replace(PersianPageStart, EnglishPageStart, StringComparison.Ordinal));
     }
 
     /// <summary>

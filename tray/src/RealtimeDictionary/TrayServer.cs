@@ -104,13 +104,14 @@ public sealed class TrayServer : IAsyncDisposable
     private readonly LookupRunner _lookups;
 
     private TrayServer(WebApplication app, HttpClient claudeHttp, Notebook notebook, LookupRunner lookups,
-        LookupSwitches switches, int port, string windowSecret)
+        LookupSwitches switches, AppChoices choices, int port, string windowSecret)
     {
         _app = app;
         _claudeHttp = claudeHttp;
         _notebook = notebook;
         _lookups = lookups;
         Switches = switches;
+        Choices = choices;
         Port = port;
         WindowSecret = windowSecret;
     }
@@ -119,6 +120,9 @@ public sealed class TrayServer : IAsyncDisposable
 
     /// <summary>Pause, double-click and Dictionary Mode: what the tray menu and the windows show and change.</summary>
     public LookupSwitches Switches { get; }
+
+    /// <summary>The Explanation Language, which the tray menu and the windows speak too; the model; the panel's text size.</summary>
+    public AppChoices Choices { get; }
 
     /// <summary>Where the main window was and how big, as the window wrote it; null before it was ever closed.</summary>
     public string? MainWindowPlacement => _notebook.Setting(MainWindowPlacementSetting);
@@ -135,20 +139,21 @@ public sealed class TrayServer : IAsyncDisposable
         {
             notebook = Notebook.Open(options.DataFolder, options.Clock);
             var keys = new ApiKeyStore(options.DataFolder);
-            lookups = new LookupRunner(new Engine(keys, claudeHttp, options.Clock), notebook);
+            var choices = new AppChoices(notebook);
+            lookups = new LookupRunner(new Engine(keys, claudeHttp, options.Clock), notebook, choices);
             var startWithWindows = new StartWithWindows(notebook, options.StartWithWindowsKey, options.StartCommand);
             startWithWindows.Apply();
             var switches = new LookupSwitches(notebook);
-            var windowApi = new WindowApi(keys, startWithWindows, switches, notebook, options.Clock, options.OnExitAsked,
+            var windowApi = new WindowApi(keys, startWithWindows, switches, choices, notebook, options.Clock, options.OnExitAsked,
                 options.OnOpenMainWindow, options.ChooseFileToSave);
             var windowSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             foreach (var port in options.Ports)
             {
-                var app = Build(port, notebook, lookups, switches, windowApi, windowSecret);
+                var app = Build(port, notebook, lookups, switches, choices, windowApi, windowSecret);
                 try
                 {
                     await app.StartAsync();
-                    return new TrayServer(app, claudeHttp, notebook, lookups, switches, port, windowSecret);
+                    return new TrayServer(app, claudeHttp, notebook, lookups, switches, choices, port, windowSecret);
                 }
                 catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException)
                 {
@@ -169,7 +174,8 @@ public sealed class TrayServer : IAsyncDisposable
     }
 
     private static WebApplication Build(
-        int port, Notebook notebook, LookupRunner lookups, LookupSwitches switches, WindowApi windowApi, string windowSecret)
+        int port, Notebook notebook, LookupRunner lookups, LookupSwitches switches, AppChoices choices, WindowApi windowApi,
+        string windowSecret)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -205,17 +211,17 @@ public sealed class TrayServer : IAsyncDisposable
         // A POST, because the browser sends no Origin with a background script's GET.
         app.MapPost("/health", () => Results.Json(new { app = AppName }, Json));
 
-        // The extension's copy of the settings that change how a Lookup starts: Pause and the
-        // two extra ways in. It asks again whenever its tab gains focus, so a change made in
-        // the app reaches the page then.
-        app.MapPost("/settings", () => Results.Json(switches.Now, Json));
+        // The extension's copy of the settings: Pause and the two extra ways in, which change
+        // how a Lookup starts, and the panel's language and text size. It asks again whenever
+        // its tab gains focus, so a change made in the app reaches the page then.
+        app.MapPost("/settings", () => Results.Json(PageSettings.Of(switches, choices), Json));
 
         // A change made on the page: Ctrl twice turns Dictionary Mode on or off.
         app.MapPost("/settings/change", async (HttpContext context) =>
         {
             if (await ReadAsync<PageSettingsChange>(context) is not { DictionaryMode: { } on }) return Results.BadRequest();
             switches.Set(dictionaryMode: on);
-            return Results.Json(switches.Now, Json);
+            return Results.Json(PageSettings.Of(switches, choices), Json);
         });
 
         app.MapPost("/explain", async (HttpContext context) =>

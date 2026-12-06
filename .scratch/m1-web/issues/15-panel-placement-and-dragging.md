@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+**From 13:** the panel's width follows the text size (`--text-scale` in `content/panel.js`): 315, 350 or about 403 px. The placement should measure the panel as drawn, as `keepInWindow` does, not count on 350 px. "Put the panel back" needs its English in the windows' table, `ENGLISH` in `Pages/language.js`.
+
 - [ ] The panel opens at the right edge of the window when that doesn't cover the clicked paragraph's column; otherwise at the left edge; otherwise (text across the whole window) as a card just above or below the sentence.
 - [x] The reader can drag the panel with the mouse; dragging never selects page text or closes the panel.
 - [x] After a drag, later panels open where it was left, on other pages and after the browser or the app restarts.

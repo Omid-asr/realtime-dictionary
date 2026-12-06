@@ -27,7 +27,7 @@ internal sealed class MainWindow : Form
     {
         _server = server;
         _dataFolder = dataFolder;
-        Text = "دیکشنری";
+        Text = AppText.In(server.Choices.Now).AppName;
         Icon = TrayApp.AppIcon(SystemInformation.IconSize);
         BackColor = Color.White;
         MinimumSize = Scaled(new Size(560, 400));
@@ -58,8 +58,15 @@ internal sealed class MainWindow : Form
         Activate();
     }
 
-    /// <summary>A switch was changed elsewhere (the tray menu, the small window, a page): the page shows it again.</summary>
-    public void SettingsChanged() => _web?.PostWebMessageAsJson("""{"changed":true}""");
+    /// <summary>
+    /// A setting was changed elsewhere (the tray menu, the small window, a page), or in this
+    /// window: the page shows it again, in the language chosen, and so does the title.
+    /// </summary>
+    public void SettingsChanged()
+    {
+        Text = AppText.In(_server.Choices.Now).AppName;
+        _web?.PostWebMessageAsJson("""{"changed":true}""");
+    }
 
     private async Task OpenPageAsync()
     {

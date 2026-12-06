@@ -25,7 +25,7 @@ What the reader is told about the Expression's Sense in this sentence, written i
 _Avoid_: translation, definition
 
 **Explanation Language**:
-The language the Explanation is written in: English or Persian. The text being read is English; a Lookup on text that isn't English, or is no language at all, gets one line in the Explanation Language saying so, and is not saved.
+The language the Explanation is written in: English or Persian. The text being read is English; a Lookup on text that isn't English, or is no language at all, gets one line in the Explanation Language saying so, and is not saved. The same one setting is the language of the app itself: the panel's own words, the windows, the tray menu and the notifications.
 _Avoid_: target language, translation language
 
 **Translation**:

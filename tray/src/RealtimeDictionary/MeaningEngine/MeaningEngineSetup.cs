@@ -4,24 +4,53 @@ using Anthropic.Models.Beta.Messages;
 namespace RealtimeDictionary.MeaningEngine;
 
 /// <summary>
-/// The one place that says which model answers Lookups and how it is asked.
-/// This is the setup the Meaning quality test approved: Sonnet 5.5, effort low,
-/// adaptive thinking, the server-side refusal fallback, and the instructions.
+/// One model the reader can choose for the Meaning Engine, with the setup it was tested with.
+/// </summary>
+/// <param name="Id">The model's name in the API, also as the Notebook and the cost ledger write it.</param>
+/// <param name="Name">The model's name as the settings show it.</param>
+/// <param name="EffortName">The effort as it is written in the Notebook and the cost ledger.</param>
+/// <param name="Thinking">Adaptive thinking when true; thinking off when false.</param>
+/// <param name="RefusalFallback">Whether Anthropic's servers may re-serve a refused request with another model.</param>
+public sealed record ModelSetup(string Id, string Name, Effort Effort, string EffortName, bool Thinking, bool RefusalFallback);
+
+/// <summary>
+/// The one place that says which models can answer Lookups and how each is asked. Each
+/// model has the setup the Meaning quality test ran it with: Sonnet 5.5 and Opus 5.5 with
+/// effort low, adaptive thinking and the server-side refusal fallback; Haiku 5.5 with
+/// thinking off and no fallback, which it doesn't have. Sonnet is the one the test approved,
+/// and the one the reader starts with. All three get the same instructions.
 /// </summary>
 public static class MeaningEngineSetup
 {
-    public const string Model = "claude-sonnet-5-5";
-    public static readonly Effort Effort = Effort.Low;
+    public static readonly ModelSetup Haiku =
+        new("claude-haiku-5-5", "Haiku 5.5", Effort.Medium, "medium", Thinking: false, RefusalFallback: false);
 
-    /// <summary>The effort as it is written in the Notebook and the cost ledger.</summary>
-    public const string EffortName = "low";
+    public static readonly ModelSetup Sonnet =
+        new("claude-sonnet-5-5", "Sonnet 5.5", Effort.Low, "low", Thinking: true, RefusalFallback: true);
+
+    public static readonly ModelSetup Opus =
+        new("claude-opus-5-5", "Opus 5.5", Effort.Low, "low", Thinking: true, RefusalFallback: true);
+
+    /// <summary>The models the settings offer, cheapest first.</summary>
+    public static readonly IReadOnlyList<ModelSetup> Models = [Haiku, Sonnet, Opus];
+
+    /// <summary>The model until the reader chooses another.</summary>
+    public static readonly ModelSetup DefaultModel = Sonnet;
+
+    /// <summary>The setup of a model by its id; one that is no longer offered is the default's.</summary>
+    public static ModelSetup ModelOf(string? id) => Models.FirstOrDefault(model => model.Id == id) ?? DefaultModel;
+
     public const long MaxTokens = 3000;
 
     /// <summary>Lets Anthropic's servers re-serve a refused request with another model.</summary>
     public const string FallbackBeta = "server-side-fallback-2026-07-01";
 
-    /// <summary>The Explanation Language until the setting exists (ticket 13).</summary>
-    public const string ExplanationLanguage = "Persian";
+    /// <summary>The Explanation Languages, as the request and the Notebook name them.</summary>
+    public const string Persian = "Persian";
+    public const string English = "English";
+
+    /// <summary>The Explanation Language until the reader chooses the other.</summary>
+    public const string DefaultExplanationLanguage = Persian;
 
     /// <summary>The version of the instructions below. Saved with every answer.</summary>
     public const string PromptVersion = "v4";
@@ -41,7 +70,7 @@ public static class MeaningEngineSetup
     /// The line every More request ends with, as in the re-test of the minimal Explanation:
     /// without it the model wrote the optional lines almost every time. Explain gets none.
     /// </summary>
-    public static string MoreReminder(string explanationLanguage) => explanationLanguage == "English"
+    public static string MoreReminder(string explanationLanguage) => explanationLanguage == English
         ? "Write EXAMPLE. Add DETAIL or WATCH OUT only if one of the cases listed for it applies; otherwise stop after EXAMPLE."
         : "Write EXAMPLE and TRANSLATION. Add DIFFERENCE or WATCH OUT only if one of the cases listed for it applies; otherwise stop after TRANSLATION.";
 

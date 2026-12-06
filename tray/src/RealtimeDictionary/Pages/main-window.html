@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>دیکشنری</title>
 <link rel="stylesheet" href="windows.css">
+<script src="language.js" defer></script>
 <script src="windows.js" defer></script>
 <script src="notebook.js" defer></script>
 <script src="main-window.js" defer></script>
@@ -35,7 +36,7 @@
       </div>
       <h3>این ماه</h3>
       <div class="tiles">
-        <div class="tile"><div class="n" id="lookups"></div><div class="t">جست‌وجو</div></div>
+        <div class="tile"><div class="n" id="lookups"></div><div class="t" data-key="جست‌وجوهای این ماه">جست‌وجو</div></div>
         <div class="tile"><div class="n" id="rejected"></div><div class="t">معنیِ ردشده</div></div>
         <div class="tile"><div class="n" id="flagged"></div><div class="t">«جواب خوب نبود»</div></div>
         <div class="tile"><div class="n" id="cost"></div><div class="t">دلار هزینه</div></div>
@@ -100,11 +101,29 @@
         <div class="lbl"><b>خاموش کردن موقت</b><p class="hint">تا دوباره روشنش نکنید، هیچ جست‌وجویی انجام نمی‌شود.</p></div>
         <div class="ctl"><button class="sw" data-switch="paused" role="switch" aria-checked="false" aria-label="خاموش کردن موقت"><i></i></button></div>
       </div>
+      <div class="row">
+        <div class="lbl"><b>زبان توضیح</b><p class="hint">زبان معنی‌ها، و زبان پنجره‌ها، منوی کنار ساعت و پنل. کلمه‌های ذخیره‌شده به زبان خودشان می‌مانند.</p></div>
+        <div class="ctl"><span class="seg" role="group" aria-label="زبان توضیح">
+          <button data-choice="explanationLanguage" data-value="Persian" aria-pressed="false" lang="fa">فارسی</button>
+          <button data-choice="explanationLanguage" data-value="English" aria-pressed="false" lang="en">English</button>
+        </span></div>
+      </div>
+      <div class="row">
+        <div class="lbl"><b>مدل</b><p class="hint" data-whole><bdi>Sonnet</bdi> پیش‌فرض است. <bdi>Haiku</bdi> خیلی ارزان‌تر است، ولی در آزمایش فقط حدود نیمی از جواب‌های فارسی‌اش طبیعی بود. <bdi>Opus</bdi> تقریباً هم‌کیفیت <bdi>Sonnet</bdi> است، با حدود دو برابر هزینه.</p></div>
+        <div class="ctl"><span class="seg" id="models" role="group" aria-label="مدل"></span></div>
+      </div>
     </section>
 
     <section id="panel" hidden>
       <h2>پنل</h2>
-      <p class="hint">این بخش در مرحله‌های بعد ساخته می‌شود.</p>
+      <div class="row">
+        <div class="lbl"><b>اندازه‌ی نوشته</b><p class="hint">از پنل بعدی دیده می‌شود.</p></div>
+        <div class="ctl"><span class="seg" role="group" aria-label="اندازه‌ی نوشته">
+          <button data-choice="textSize" data-value="small" aria-pressed="false">کوچک</button>
+          <button data-choice="textSize" data-value="medium" aria-pressed="false">متوسط</button>
+          <button data-choice="textSize" data-value="large" aria-pressed="false">بزرگ</button>
+        </span></div>
+      </div>
     </section>
 
     <section id="sites" hidden>
@@ -119,7 +138,7 @@
         <div class="ctl"><button class="sw" id="startup" role="switch" aria-checked="false" aria-label="اجرا با روشن شدن ویندوز"><i></i></button></div>
       </div>
       <div class="row">
-        <div class="lbl"><b>کلید حساب <bdi>Anthropic</bdi></b><p class="hint">رمزشده، فقط روی همین کامپیوتر نگه داشته می‌شود.</p></div>
+        <div class="lbl"><b data-whole>کلید حساب <bdi>Anthropic</bdi></b><p class="hint">رمزشده، فقط روی همین کامپیوتر نگه داشته می‌شود.</p></div>
         <div class="ctl"><span class="locked" id="key-state"></span><button class="btn" data-go="key" id="key-change">تغییر</button></div>
       </div>
       <div class="row">
@@ -129,8 +148,8 @@
     </section>
 
     <section id="key" hidden>
-      <h2 id="key-title">کلید حساب <bdi>Anthropic</bdi></h2>
-      <p id="key-welcome">دیکشنری معنی کلمه‌ها را از <bdi>Claude</bdi> می‌گیرد و برای این کار کلید حساب <bdi>Anthropic</bdi> شما را لازم دارد. کلید را از کنسول <bdi>Anthropic</bdi> بردارید و اینجا بچسبانید.</p>
+      <h2 id="key-title" data-whole>کلید حساب <bdi>Anthropic</bdi></h2>
+      <p id="key-welcome" data-whole>دیکشنری معنی کلمه‌ها را از <bdi>Claude</bdi> می‌گیرد و برای این کار کلید حساب <bdi>Anthropic</bdi> شما را لازم دارد. کلید را از کنسول <bdi>Anthropic</bdi> بردارید و اینجا بچسبانید.</p>
       <form id="key-form" class="keyform">
         <input id="key-input" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" aria-label="کلید حساب Anthropic">
         <p class="hint">کلید رمزشده و فقط روی همین کامپیوتر نگه داشته می‌شود. بعد از ذخیره، فقط چهار حرف آخرش نشان داده می‌شود.</p>

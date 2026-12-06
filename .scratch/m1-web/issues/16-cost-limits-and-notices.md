@@ -10,6 +10,8 @@
 
 **From 12:** the grey tray icon exists: `TrayApp` makes it once (`GreyCopy`) and shows it while paused, from `ShowSwitches`; the stop and no internet should share that place rather than set the icon on their own. Overview's `notice` now also says `paused`, after the two key problems; each entry of `NOTICES` in `windows.js` names its box's look (`stop`, `off`) and its pill. Pause sends no panel and refuses repeats too ("No panel opens"); this ticket's "a repeat still shows" applies to its own states only.
 
+**From 13:** the app's notifications are new here, and follow the Explanation Language like the rest of the app: their words, in both languages, go in `AppText.cs`, beside the tray menu's and the tooltip's. The panel's lines for the stop and for no internet go in `PANEL_WORDS` (`content/panel.js`), in both languages. Every new text of the windows needs its English in `ENGLISH` (`Pages/language.js`); the tray test `PagesInEnglishTests` checks it.
+
 - [ ] When the month's cost passes $10: one Windows notification (once per month) and a yellow box in both windows until the month ends; nothing in the panel; the tray icon is unchanged.
 - [ ] When the month's cost reaches $20: no more model calls until the next month; one Windows notification (once); a red box in both windows; one line in the panel in place of the Explanation; a grey tray icon.
 - [ ] The total is checked before every model call; the stop lifts by itself when the new month (UTC) starts.

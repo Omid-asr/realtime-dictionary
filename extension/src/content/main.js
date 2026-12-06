@@ -29,6 +29,20 @@ const CTRL_TAP_MS = 350;
 /** The longest time between two taps of Ctrl that makes them one "Ctrl twice". */
 const CTRL_TWICE_MS = 450;
 
+/** The notice that says what Ctrl twice did, in the Explanation Language. */
+const DICTIONARY_MODE_NOTICES = /** @type {Record<ExplanationLanguage, { on: string, onButPaused: string, off: string }>} */ ({
+  Persian: {
+    on: 'حالت دیکشنری روشن شد',
+    onButPaused: 'حالت دیکشنری روشن شد، ولی دیکشنری موقتاً خاموش است',
+    off: 'حالت دیکشنری خاموش شد',
+  },
+  English: {
+    on: 'Dictionary Mode is on',
+    onButPaused: 'Dictionary Mode is on, but the dictionary is paused',
+    off: 'Dictionary Mode is off',
+  },
+});
+
 /**
  * What started a Lookup, as the tray app saves it.
  * @typedef {'ctrl-click' | 'double-click' | 'dictionary-mode'} Trigger
@@ -185,9 +199,8 @@ function flipDictionaryMode() {
   const on = !settings.dictionaryMode;
   if (!changeDictionaryMode(on)) return;
   if (!on) endLookup();
-  showPageNotice(!on ? 'حالت دیکشنری خاموش شد'
-    : settings.paused ? 'حالت دیکشنری روشن شد، ولی دیکشنری موقتاً خاموش است'
-    : 'حالت دیکشنری روشن شد');
+  const notices = DICTIONARY_MODE_NOTICES[settings.explanationLanguage];
+  showPageNotice(!on ? notices.off : settings.paused ? notices.onButPaused : notices.on, settings.explanationLanguage);
 }
 
 // The settings changed: in the app, or on another page.
@@ -295,6 +308,8 @@ function startLookup(pointed, trigger) {
     word: pointed.word,
     look,
     position: panelPosition,
+    language: settings.explanationLanguage,
+    textSize: settings.textSize,
     onClosed: endLookup,
     onRetry: () => startLookup(pointed, trigger),
     onMoved: rememberPanelPosition,
@@ -361,6 +376,13 @@ function askToExplain(lookup, clickedAt) {
       panel.host.dataset.relayMs = String(since());
     } else if (event.type === 'start') {
       repeat = event.repeat === true;
+      // The answer is in the Explanation Language the app has now. This page's copy of the
+      // settings may not have heard of a change yet: the panel speaks the answer's, and the
+      // copy is read again.
+      if (event.language === 'Persian' || event.language === 'English') {
+        panel.speak(event.language);
+        if (event.language !== settings.explanationLanguage) refreshSettings();
+      }
     } else if (event.type === 'line') {
       firstWordsMs ??= since();
       panel.host.dataset.firstWordsMs = String(firstWordsMs);

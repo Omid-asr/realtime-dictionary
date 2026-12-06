@@ -1,7 +1,8 @@
 // @ts-check
-// A short notice at the top of the window, such as «حالت دیکشنری روشن شد», that goes away
-// by itself. Like the panel, it lives in its own isolated container; it never takes the
-// focus and lets the mouse through to the page under it.
+// A short notice at the top of the window, such as «حالت دیکشنری روشن شد» (Dictionary Mode
+// is on), that goes away by itself. It is in the Explanation Language, and reads the way
+// that language does. Like the panel, it lives in its own isolated container; it never
+// takes the focus and lets the mouse through to the page under it.
 
 const PAGE_NOTICE_ID = 'realtime-dictionary-notice';
 
@@ -16,6 +17,7 @@ const PAGE_NOTICE_STYLES = `
     box-shadow: 0 4px 16px rgba(0, 0, 0, .25); white-space: nowrap;
     animation: arrive .15s ease-out;
   }
+  .notice:lang(en) { direction: ltr; font-family: "Segoe UI", system-ui, sans-serif; }
   @keyframes arrive { from { opacity: 0; transform: translate(-50%, -6px); } }
   @media (prefers-reduced-motion: reduce) {
     .notice { animation: none; }
@@ -29,10 +31,11 @@ let pageNotice = null;
  * Shows a notice in place of one on show, for a moment.
  *
  * @param {string} text
+ * @param {ExplanationLanguage} language  The language the text is in.
  */
-function showPageNotice(text) {
+function showPageNotice(text, language) {
   hidePageNotice();
-  loadPersianFont();
+  if (language === 'Persian') loadPersianFont();
 
   const host = document.createElement('div');
   host.id = PAGE_NOTICE_ID;
@@ -46,7 +49,7 @@ function showPageNotice(text) {
 
   const notice = document.createElement('div');
   notice.className = 'notice';
-  notice.lang = 'fa';
+  notice.lang = language === 'English' ? 'en' : 'fa';
   notice.setAttribute('role', 'status');
   notice.textContent = text;
   root.append(notice);

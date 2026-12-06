@@ -14,7 +14,7 @@ export const TURNED_DOWN_ID = '01a2474f-9f8a-7b3c-8d4e-5f6071829304';
  * The tray app adds where the HIGHLIGHT words are in the sentence, and the kind in Persian.
  */
 export const TURNED_DOWN = [
-  { type: 'start', repeat: false },
+  { type: 'start', repeat: false, language: 'Persian' },
   { type: 'line', label: 'EXPRESSION', text: 'turned it down — turn (something) down' },
   { type: 'line', label: 'HIGHLIGHT', text: 'turned | down', spans: [[33, 6], [43, 4]] },
   { type: 'line', label: 'PRONUNCIATION', text: '/ˌtɜːn ˈdaʊn/' },
@@ -30,7 +30,7 @@ export const TURNED_DOWN = [
  * Expression's words are in it, and its Persian version.
  */
 export const TURNED_DOWN_MORE = [
-  { type: 'start', repeat: false },
+  { type: 'start', repeat: false, language: 'Persian' },
   { type: 'line', label: 'EXAMPLE', text: 'She applied for the loan twice, but the bank turned her down both times.', spans: [[45, 6], [56, 4]] },
   { type: 'line', label: 'TRANSLATION', text: '«دو بار درخواست وام داد، ولی بانک' },
   { type: 'line', label: 'TRANSLATION', text: ' هر دو بار درخواستش را رد کرد.»' },
@@ -42,7 +42,7 @@ export const TURNED_DOWN_MORE = [
  * likely reading, "down" by itself. The Lookup keeps its id.
  */
 export const DOWN_ALONE = [
-  { type: 'start', repeat: false },
+  { type: 'start', repeat: false, language: 'Persian' },
   { type: 'line', label: 'EXPRESSION', text: 'down — down' },
   { type: 'line', label: 'HIGHLIGHT', text: 'down', spans: [[43, 4]] },
   { type: 'line', label: 'PRONUNCIATION', text: '/daʊn/' },
@@ -55,8 +55,31 @@ export const DOWN_ALONE = [
 
 /** The reply the tray app streams to Another meaning when the sentence allows no other reading. */
 export const NO_OTHER_READING = [
-  { type: 'start', repeat: false },
+  { type: 'start', repeat: false, language: 'Persian' },
   { type: 'line', label: 'NO OTHER READING', text: 'در این جمله فقط همین معنی ممکن است.' },
+  { type: 'end', saved: true, lookupId: TURNED_DOWN_ID },
+];
+
+/**
+ * The reply the tray app streams for the same Lookup with English chosen as the
+ * Explanation Language: no Persian equivalents, and the kind as it is written.
+ */
+export const TURNED_DOWN_IN_ENGLISH = [
+  { type: 'start', repeat: false, language: 'English' },
+  { type: 'line', label: 'EXPRESSION', text: 'turned it down — turn (something) down' },
+  { type: 'line', label: 'HIGHLIGHT', text: 'turned | down', spans: [[33, 6], [43, 4]] },
+  { type: 'line', label: 'PRONUNCIATION', text: '/ˌtɜːn ˈdaʊn/' },
+  { type: 'line', label: 'KIND', text: 'phrasal verb', shown: 'phrasal verb' },
+  { type: 'line', label: 'MEANING', text: 'To refuse an offer or request, often politely' },
+  { type: 'line', label: 'MEANING', text: ' but firmly.' },
+  { type: 'end', saved: true, lookupId: TURNED_DOWN_ID },
+];
+
+/** The reply the tray app streams to More for the English Lookup: the Example, and a warning that matters. */
+export const TURNED_DOWN_IN_ENGLISH_MORE = [
+  { type: 'start', repeat: false, language: 'English' },
+  { type: 'line', label: 'EXAMPLE', text: 'She applied for the loan twice, but the bank turned her down both times.', spans: [[45, 6], [56, 4]] },
+  { type: 'line', label: 'WATCH OUT', text: 'Used of people and offers, not of a volume: "turn the music down" is another sense.' },
   { type: 'end', saved: true, lookupId: TURNED_DOWN_ID },
 ];
 
@@ -87,7 +110,7 @@ function held(events, holdBefore) {
 /**
  * A small stand-in for the tray app. It answers the health check with the app's name,
  * records what the extension sends, plays back a scripted reply to Explain, to More and
- * to Another meaning, and keeps the settings that change how a Lookup starts. The replies
+ * to Another meaning, and keeps the settings that the pages follow. The replies
  * are as the tray app sends them: a saved Lookup ends with its id.
  *
  * @param {{ port?: number }} [options]
@@ -107,8 +130,11 @@ export async function startFakeTray({ port = TRAY_PORTS[1] } = {}) {
   const settingsReads = [];
   /** @type {{ headers: http.IncomingHttpHeaders, body: any }[]} */
   const settingsChanges = [];
-  /** The settings that change how a Lookup starts, as the app keeps them: all off at first. */
-  const settings = { paused: false, doubleClick: false, dictionaryMode: false };
+  /**
+   * The settings the pages follow, as the app keeps them: the switches all off at first, and
+   * a Persian panel at the medium text size.
+   */
+  const settings = { paused: false, doubleClick: false, dictionaryMode: false, explanationLanguage: 'Persian', textSize: 'medium' };
   let explainScript = whole(TURNED_DOWN);
   let moreScript = whole(TURNED_DOWN_MORE);
   let anotherScript = whole(DOWN_ALONE);

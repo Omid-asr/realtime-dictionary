@@ -23,6 +23,13 @@ public sealed record ExplainEvent
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Repeat { get; init; }
 
+    /// <summary>
+    /// On start: the Explanation Language the answer is in. The panel speaks it, whatever
+    /// its own copy of the settings says: that copy can be a moment behind a change.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Language { get; init; }
+
     /// <summary>On a line: its label, exactly as the model writes it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Label { get; init; }
@@ -61,7 +68,7 @@ public sealed record ExplainEvent
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Kind { get; init; }
 
-    public static ExplainEvent Start(bool repeat) => new() { Type = "start", Repeat = repeat };
+    public static ExplainEvent Start(bool repeat, string language) => new() { Type = "start", Repeat = repeat, Language = language };
     public static ExplainEvent Line(string label, string text) => new() { Type = "line", Label = label, Text = text };
     public static ExplainEvent Restart() => new() { Type = "restart" };
     public static ExplainEvent End(Guid? savedAs) => new() { Type = "end", Saved = savedAs is not null, LookupId = savedAs };

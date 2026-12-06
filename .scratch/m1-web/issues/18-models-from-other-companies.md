@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+**From 13:** the Model row is built from `models` in `GET /app/api/settings` (`MeaningEngineSetup.Models`). The choice is the setting "model", which holds the model's id (`AppChoices.cs`); an id no longer offered counts as Sonnet 5.5. Each `ModelSetup` carries its tested setup (effort, thinking, refusal fallback), and `Engine.RequestFor` builds Claude's request from it. The ledger already records the model that answered and prices it by that model (`Prices.cs`). New words of the windows need their English in `ENGLISH` (`Pages/language.js`).
+
 - [ ] The main window's side list has a "Models" section between Lookup and Panel, with each company's key, the models added, and "Add a model". The Anthropic key row lives here instead of the App section.
 - [ ] Adding a model: choose a company (OpenAI, Google, DeepSeek, OpenRouter, Other), paste its key once, and pick a model from the list that company's API returns. "Other" asks for a name, an address and a key.
 - [ ] After a model is picked, the app runs a one-sentence trial Lookup and shows its answer, its time and its cost; a failed trial says why in plain words (wrong key, no credit, model not found) and the model is not added.

@@ -20,8 +20,8 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
     private static string LanguageLine(string explanationLanguage) => $"Explanation Language: {explanationLanguage}";
 
     /// <summary>The exact text sent to the model as the reader's turn. Saved with the Lookup.</summary>
-    public static string SentTextFor(ExplainRequest request) =>
-        $"{ExplainOperation}{LanguageLine(MeaningEngineSetup.ExplanationLanguage)}\n<sentence>{request.MarkedSentence}</sentence>";
+    public static string SentTextFor(ExplainRequest request, string explanationLanguage) =>
+        $"{ExplainOperation}{LanguageLine(explanationLanguage)}\n<sentence>{request.MarkedSentence}</sentence>";
 
     /// <summary>
     /// The reader's turn for More: what Explain was sent for this Lookup, the Explanation
@@ -47,18 +47,21 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
     /// The Explanation's lines as they arrive, then one <see cref="AnswerEnded"/>. Cancelling
     /// ends the call early; the answer still ends with what the call had used by then.
     /// </summary>
-    public IAsyncEnumerable<EngineOutput> ExplainAsync(ExplainRequest request, CancellationToken cancel) =>
-        AskAsync("explain", SentTextFor(request), MeaningEngineSetup.ExplanationLanguage,
-            AnswerShape.Explain(MeaningEngineSetup.ExplanationLanguage), cancel);
+    /// <param name="model">The model the reader has chosen, asked with its own setup.</param>
+    public IAsyncEnumerable<EngineOutput> ExplainAsync(
+        ExplainRequest request, string explanationLanguage, ModelSetup model, CancellationToken cancel) =>
+        AskAsync("explain", model, SentTextFor(request, explanationLanguage), explanationLanguage,
+            AnswerShape.Explain(explanationLanguage), cancel);
 
     /// <summary>
     /// One Example for a Lookup that has its Explanation, and Details when they matter:
     /// its lines as they arrive, then one <see cref="AnswerEnded"/>.
     /// </summary>
     /// <param name="explainSentText">The text Explain was sent for this Lookup.</param>
+    /// <param name="model">The model the reader has chosen now, whichever wrote the Explanation.</param>
     public IAsyncEnumerable<EngineOutput> MoreAsync(
-        string explainSentText, string explanationLanguage, LabelledAnswer explanation, CancellationToken cancel) =>
-        AskAsync("more", MoreTextFor(explainSentText, explanationLanguage, explanation), explanationLanguage,
+        string explainSentText, string explanationLanguage, LabelledAnswer explanation, ModelSetup model, CancellationToken cancel) =>
+        AskAsync("more", model, MoreTextFor(explainSentText, explanationLanguage, explanation), explanationLanguage,
             AnswerShape.More(explanationLanguage), cancel);
 
     /// <summary>
@@ -68,13 +71,15 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
     /// </summary>
     /// <param name="explainSentText">The text Explain was sent for this Lookup.</param>
     /// <param name="rejected">The rejected answers, the first one first.</param>
+    /// <param name="model">The model the reader has chosen now, whichever wrote the rejected answers.</param>
     public IAsyncEnumerable<EngineOutput> AnotherMeaningAsync(
-        string explainSentText, string explanationLanguage, IEnumerable<LabelledAnswer> rejected, CancellationToken cancel) =>
-        AskAsync("another-meaning", AnotherMeaningTextFor(explainSentText, rejected), explanationLanguage,
+        string explainSentText, string explanationLanguage, IEnumerable<LabelledAnswer> rejected, ModelSetup model,
+        CancellationToken cancel) =>
+        AskAsync("another-meaning", model, AnotherMeaningTextFor(explainSentText, rejected), explanationLanguage,
             AnswerShape.AnotherMeaning(explanationLanguage), cancel);
 
     private async IAsyncEnumerable<EngineOutput> AskAsync(
-        string operation, string readersTurn, string explanationLanguage, AnswerShape shape,
+        string operation, ModelSetup model, string readersTurn, string explanationLanguage, AnswerShape shape,
         [EnumeratorCancellation] CancellationToken cancel)
     {
         if (keys.Read() is not { Length: > 0 } apiKey)
@@ -94,7 +99,7 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
 
         // Not cancelled through the stream itself: after a cancel, the last output must still come.
         await using var answer = client.Beta.Messages
-            .CreateStreaming(RequestFor(readersTurn, explanationLanguage), cancel)
+            .CreateStreaming(RequestFor(model, readersTurn, explanationLanguage), cancel)
             .GetAsyncEnumerator(CancellationToken.None);
         while (!ended && problem is null)
         {
@@ -140,12 +145,12 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
         // An answer without every line its shape requires is no answer.
         if (complete is null) problem ??= ExplainEvent.Failed;
 
-        var (model, tokens, cost) = usage.Total(MeaningEngineSetup.Model);
+        var (answeredBy, tokens, cost) = usage.Total(model.Id);
         var call = new ModelCall
         {
             Operation = operation,
-            Model = model,
-            Effort = MeaningEngineSetup.EffortName,
+            Model = answeredBy,
+            Effort = model.EffortName,
             Tokens = tokens,
             CostNanoUsd = cost,
             FirstWordsMs = firstWordsMs,
@@ -157,23 +162,42 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
 
     private long ElapsedMs(long since) => (long)clock.GetElapsedTime(since).TotalMilliseconds;
 
-    /// <summary>The request in the shape the Meaning quality test approved.</summary>
-    private static MessageCreateParams RequestFor(string readersTurn, string explanationLanguage) => new()
+    /// <summary>The request in the shape the Meaning quality test ran this model with.</summary>
+    private static MessageCreateParams RequestFor(ModelSetup model, string readersTurn, string explanationLanguage)
     {
-        Model = MeaningEngineSetup.Model,
-        MaxTokens = MeaningEngineSetup.MaxTokens,
-        Thinking = new BetaThinkingConfigAdaptive(),
-        OutputConfig = new BetaOutputConfig { Effort = MeaningEngineSetup.Effort },
-        Betas = [MeaningEngineSetup.FallbackBeta],
-        Fallbacks = new Default(),
-        System = new List<BetaTextBlockParam>
+        var system = new List<BetaTextBlockParam>
         {
             // The instructions never change, so they are cached for an hour.
             new() { Text = MeaningEngineSetup.Instructions, CacheControl = new BetaCacheControlEphemeral { Ttl = Ttl.Ttl1h } },
             new() { Text = LanguageLine(explanationLanguage) },
-        },
-        Messages = [new BetaUserMessageParam { Content = readersTurn }],
-    };
+        };
+        List<BetaMessageParam> messages = [new BetaUserMessageParam { Content = readersTurn }];
+        BetaThinkingConfigParam thinking = model.Thinking ? new BetaThinkingConfigAdaptive() : new BetaThinkingConfigDisabled();
+        var effort = new BetaOutputConfig { Effort = model.Effort };
+
+        // Without the fallback, the request says nothing of it.
+        return model.RefusalFallback
+            ? new()
+            {
+                Model = model.Id,
+                MaxTokens = MeaningEngineSetup.MaxTokens,
+                Thinking = thinking,
+                OutputConfig = effort,
+                Betas = [MeaningEngineSetup.FallbackBeta],
+                Fallbacks = new Default(),
+                System = system,
+                Messages = messages,
+            }
+            : new()
+            {
+                Model = model.Id,
+                MaxTokens = MeaningEngineSetup.MaxTokens,
+                Thinking = thinking,
+                OutputConfig = effort,
+                System = system,
+                Messages = messages,
+            };
+    }
 
     /// <summary>
     /// Collects, from the events of one streamed answer, which model answered and the

@@ -1,39 +1,52 @@
 // @ts-check
-// This page's copy of the tray app's settings that change how a Lookup starts: Pause, and
-// the two extra ways in, double-click and Dictionary Mode. The background script keeps the
-// copy for every page in the browser's storage for the extension; this script asks it to
-// read the settings from the tray app again whenever this tab gains focus, so a switch
-// changed in the app reaches the page then. Pressing Ctrl twice changes Dictionary Mode
-// here at once, and in the app.
+// This page's copy of the tray app's settings that change how a Lookup starts and how its
+// panel speaks: Pause, the two extra ways in (double-click and Dictionary Mode), the
+// Explanation Language and the text size. The background script keeps the copy for every
+// page in the browser's storage for the extension; this script asks it to read the
+// settings from the tray app again whenever this tab gains focus, so a setting changed in
+// the app reaches the page then. Pressing Ctrl twice changes Dictionary Mode here at once,
+// and in the app.
 
 const SETTINGS_KEY = 'settings';
 
-/** @typedef {{ paused: boolean, doubleClick: boolean, dictionaryMode: boolean }} LookupSettings */
+/**
+ * The tray app's settings that the pages follow (ExplanationLanguage and TextSize are in panel.js).
+ * @typedef {{
+ *   paused: boolean, doubleClick: boolean, dictionaryMode: boolean,
+ *   explanationLanguage: ExplanationLanguage, textSize: TextSize,
+ * }} PageSettings
+ */
 
-/** The settings as this page knows them; all off until the app has said otherwise. @type {LookupSettings} */
-let settings = { paused: false, doubleClick: false, dictionaryMode: false };
+/** The settings as this page knows them; as the app has them at first until it has said otherwise. @type {PageSettings} */
+let settings = { paused: false, doubleClick: false, dictionaryMode: false, explanationLanguage: 'Persian', textSize: 'medium' };
 
-/** Called with the settings after each change of the copy. @type {((settings: LookupSettings) => void)[]} */
+/** Called with the settings after each change of the copy. @type {((settings: PageSettings) => void)[]} */
 const settingsListeners = [];
 
 /**
  * What was kept or answered, if it is the settings.
  *
  * @param {unknown} given
- * @returns {LookupSettings | null}
+ * @returns {PageSettings | null}
  */
 function asSettings(given) {
   if (!given || typeof given !== 'object') return null;
-  const { paused, doubleClick, dictionaryMode } = /** @type {Record<string, unknown>} */ (given);
+  const { paused, doubleClick, dictionaryMode, explanationLanguage, textSize } = /** @type {Record<string, unknown>} */ (given);
   if (typeof paused !== 'boolean' || typeof doubleClick !== 'boolean' || typeof dictionaryMode !== 'boolean') return null;
-  return { paused, doubleClick, dictionaryMode };
+  return {
+    paused, doubleClick, dictionaryMode,
+    // A copy kept before these were settings has neither: the app's first choices.
+    explanationLanguage: explanationLanguage === 'English' ? 'English' : 'Persian',
+    textSize: textSize === 'small' || textSize === 'large' ? textSize : 'medium',
+  };
 }
 
 /** @param {unknown} given */
 function takeSettings(given) {
   const next = asSettings(given);
   if (!next || (next.paused === settings.paused && next.doubleClick === settings.doubleClick
-    && next.dictionaryMode === settings.dictionaryMode)) return;
+    && next.dictionaryMode === settings.dictionaryMode && next.explanationLanguage === settings.explanationLanguage
+    && next.textSize === settings.textSize)) return;
   settings = next;
   for (const listener of settingsListeners) listener(settings);
 }

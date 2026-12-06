@@ -13,11 +13,17 @@ namespace RealtimeDictionary;
 /// saved: the short answer for a plain name and the one line for a text that isn't
 /// explained are remembered until the tray app closes, and pointing at them again is free
 /// too. A saved Lookup whose answer on show is a name, because the reader rejected the
-/// reading before it, is shown as a name: not saved, and with no More. The work runs to its end whoever is listening: closing the panel in the middle of
-/// an answer doesn't lose what was paid for, and a second request for an answer that is
-/// still being written listens to the same answer.
+/// reading before it, is shown as a name: not saved, and with no More. The work runs to its
+/// end whoever is listening: closing the panel in the middle of an answer doesn't lose what
+/// was paid for, and a second request for an answer that is still being written listens to
+/// the same answer.
 /// </summary>
-public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDisposable
+/// <remarks>
+/// A Lookup is asked and saved in the Explanation Language chosen when it starts, and is a
+/// repeat only of one saved in the same language. Every call to the Meaning Engine uses the
+/// model chosen when it starts, whichever model wrote the answers before it.
+/// </remarks>
+public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices choices) : IAsyncDisposable
 {
     /// <summary>The names and the one-line answers that are not saved, remembered until the tray app closes.</summary>
     private readonly UnsavedAnswers _unsaved = new();
@@ -35,7 +41,7 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
     {
         var lead = request.Sentence.Length - request.Sentence.TrimStart().Length;
         var key = new LookupKey(
-            SentenceText.KeyOf(request.Sentence), MeaningEngineSetup.ExplanationLanguage,
+            SentenceText.KeyOf(request.Sentence), choices.Now.ExplanationLanguage,
             request.WordStart - lead, request.Word.Length);
 
         return ReplyTo(key, reply => WriteExplainReplyAsync(request, key, lead, reply), readerGone);
@@ -131,7 +137,7 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
         // the other words of that sentence.
         if (notebook.FindSaved(key) is { } saved)
         {
-            reply.Add(ExplainEvent.Start(repeat: true));
+            reply.Add(ExplainEvent.Start(repeat: true, key.ExplanationLanguage));
             foreach (var (label, text) in saved.Explanation.Lines) reply.Add(ExplanationLine(key, lead, label, text, saved.Spans));
             // A More the reader opened before comes back with the Explanation.
             foreach (var (label, text) in saved.More?.Lines ?? []) reply.Add(MoreLine(label, text));
@@ -149,14 +155,15 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
 
         if (_unsaved.Find(key) is { } remembered)
         {
-            reply.Add(ExplainEvent.Start(repeat: true));
+            reply.Add(ExplainEvent.Start(repeat: true, key.ExplanationLanguage));
             foreach (var (label, text) in remembered.Answer.Lines) reply.Add(ExplanationLine(key, lead, label, text, remembered.Spans));
             reply.Add(ExplainEvent.EndNotSaved(remembered.Id));
             return;
         }
 
         await RelayAsync(
-            engine.ExplainAsync(request, _closing.Token), reply, (label, text) => ExplanationLine(key, lead, label, text),
+            engine.ExplainAsync(request, key.ExplanationLanguage, choices.Now.ModelSetup, _closing.Token), reply,
+            key.ExplanationLanguage, (label, text) => ExplanationLine(key, lead, label, text),
             keep: (answer, call) =>
             {
                 if (answer.Line(AnswerShape.NoExplanation) is { Length: > 0 } why)
@@ -182,14 +189,15 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
     {
         if (lookup.More is { } saved)
         {
-            reply.Add(ExplainEvent.Start(repeat: true));
+            reply.Add(ExplainEvent.Start(repeat: true, lookup.ExplanationLanguage));
             foreach (var (label, text) in saved.Lines) reply.Add(MoreLine(label, text));
             reply.Add(ExplainEvent.End(savedAs: lookup.LookupId));
             return;
         }
 
         await RelayAsync(
-            engine.MoreAsync(lookup.SentText, lookup.ExplanationLanguage, lookup.Explanation, _closing.Token), reply, MoreLine,
+            engine.MoreAsync(lookup.SentText, lookup.ExplanationLanguage, lookup.Explanation, choices.Now.ModelSetup, _closing.Token),
+            reply, lookup.ExplanationLanguage, MoreLine,
             keep: (more, call) =>
             {
                 notebook.SaveMore(lookup.LookupId, lookup.AnswerId, more, call);
@@ -211,7 +219,9 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
         notebook.RejectAnswerOnShow(lookup.LookupId);
 
         await RelayAsync(
-            engine.AnotherMeaningAsync(lookup.SentText, lookup.Key.ExplanationLanguage, lookup.Answers, _closing.Token), reply,
+            engine.AnotherMeaningAsync(
+                lookup.SentText, lookup.Key.ExplanationLanguage, lookup.Answers, choices.Now.ModelSetup, _closing.Token), reply,
+            lookup.Key.ExplanationLanguage,
             // The saved sentence has no spaces before its first word.
             (label, text) => ExplanationLine(lookup.Key, lead: 0, label, text),
             keep: (answer, call) =>
@@ -242,8 +252,9 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
 
         await RelayAsync(
             engine.AnotherMeaningAsync(
-                Engine.SentTextFor(request), name.Key.ExplanationLanguage, rejected.Select(answer => answer.Explanation), _closing.Token),
-            reply, (label, text) => ExplanationLine(name.Key, name.Lead, label, text),
+                Engine.SentTextFor(request, name.Key.ExplanationLanguage), name.Key.ExplanationLanguage,
+                rejected.Select(answer => answer.Explanation), choices.Now.ModelSetup, _closing.Token),
+            reply, name.Key.ExplanationLanguage, (label, text) => ExplanationLine(name.Key, name.Lead, label, text),
             keep: (answer, call) =>
             {
                 var explanation = new Explanation(answer.Lines);
@@ -264,6 +275,7 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
     /// Passes the Meaning Engine's answer on as the reply's events, keeps a complete answer,
     /// and writes the call down in the ledger either way.
     /// </summary>
+    /// <param name="language">The Explanation Language the answer is in, which the reply's start says.</param>
     /// <param name="asEvent">A line of the answer as the panel gets it.</param>
     /// <param name="keep">
     /// Saves or remembers the complete answer, writes its call down, and gives back the
@@ -271,7 +283,7 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
     /// </param>
     /// <param name="madeFor">The saved Lookup the call is for, when there is one already.</param>
     private async Task RelayAsync(
-        IAsyncEnumerable<EngineOutput> answer, Reply reply, Func<string, string, ExplainEvent> asEvent,
+        IAsyncEnumerable<EngineOutput> answer, Reply reply, string language, Func<string, string, ExplainEvent> asEvent,
         Func<LabelledAnswer, ModelCall, ExplainEvent> keep, Guid? madeFor)
     {
         var started = false;
@@ -280,7 +292,7 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
             switch (output)
             {
                 case AnswerLine line:
-                    if (!started) reply.Add(ExplainEvent.Start(repeat: false));
+                    if (!started) reply.Add(ExplainEvent.Start(repeat: false, language));
                     started = true;
                     reply.Add(asEvent(line.Label, line.Text));
                     break;
@@ -336,7 +348,7 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
             Key = key,
             PointedWord = request.Word,
             Sentence = request.Sentence.Trim(),
-            SentText = Engine.SentTextFor(request),
+            SentText = Engine.SentTextFor(request, key.ExplanationLanguage),
             Explanation = explanation,
             PageAddress = address,
             PageTitle = Shortened(request.PageTitle.Trim(), 300),

@@ -8,7 +8,8 @@ const SECTIONS = ["overview", "notebook", "lookup", "panel", "sites", "app", "ke
 /**
  * @type {{ key: { entered: boolean, endsWith: string | null, rejected: boolean },
  *   startWithWindows: { on: boolean, available: boolean },
- *   paused: boolean, doubleClick: boolean, dictionaryMode: boolean } | null}
+ *   paused: boolean, doubleClick: boolean, dictionaryMode: boolean,
+ *   explanationLanguage: string, model: string, models: { id: string, name: string }[], textSize: string } | null}
  */
 let settings = null;
 /** @type {Overview | null} */
@@ -48,18 +49,32 @@ function renderOverview() {
   const pausedBox = byId("paused-box");
   if (overview.notice === "paused") showNotice(pausedBox, overview);
   else pausedBox.hidden = true;
-  byId("lookups").textContent = fa(overview.lookups);
-  byId("rejected").textContent = fa(overview.rejected);
-  byId("flagged").textContent = fa(overview.flagged);
+  byId("lookups").textContent = figure(overview.lookups);
+  byId("rejected").textContent = figure(overview.rejected);
+  byId("flagged").textContent = figure(overview.flagged);
   byId("cost").textContent = dollars(overview.costNanoUsd);
   showCost(byId("cost-bar"), overview.costNanoUsd);
   const bad = overview.badAnswersOneIn === null
-    ? "جواب‌های بد: این ماه هیچ."
-    : `جواب‌های بد: حدود ۱ از هر ${fa(overview.badAnswersOneIn)} جست‌وجو.`;
+    ? t("جواب‌های بد: این ماه هیچ.")
+    : t("جواب‌های بد: حدود ۱ از هر {n} جست‌وجو.", { n: overview.badAnswersOneIn });
   const wait = overview.averageFirstViewMs === null
     ? ""
-    : ` میانگین زمان تا دیدن معنی: ${fa((overview.averageFirstViewMs / 1000).toFixed(1))} ثانیه.`;
+    : t(" میانگین زمان تا دیدن معنی: {n} ثانیه.", { n: figure((overview.averageFirstViewMs / 1000).toFixed(1)) });
   byId("quality").textContent = bad + wait;
+}
+
+/** The model's buttons, one for each model the app offers, made the first time. */
+function showModels() {
+  const models = byId("models");
+  if (!settings || models.firstChild) return;
+  for (const model of settings.models) {
+    const button = document.createElement("button");
+    button.dataset.choice = "model";
+    button.dataset.value = model.id;
+    button.textContent = model.name;
+    button.lang = "en";
+    models.append(button);
+  }
 }
 
 function render() {
@@ -77,6 +92,8 @@ function render() {
   }
 
   showSwitches(settings);
+  showModels();
+  showChoices(settings);
 
   const startup = byId("startup");
   const { on, available } = settings.startWithWindows;
@@ -85,19 +102,19 @@ function render() {
   startup.setAttribute("aria-checked", String(on));
   /** @type {HTMLButtonElement} */ (startup).disabled = !available;
   byId("startup-hint").textContent = available
-    ? "برنامه بی‌صدا کنار ساعت می‌نشیند."
-    : "این نسخه‌ی آزمایشی نمی‌تواند خودش همراه ویندوز روشن شود. نسخه‌ی نصب‌شده می‌تواند.";
+    ? t("برنامه بی‌صدا کنار ساعت می‌نشیند.")
+    : t("این نسخه‌ی آزمایشی نمی‌تواند خودش همراه ویندوز روشن شود. نسخه‌ی نصب‌شده می‌تواند.");
 
   const keyState = byId("key-state");
   const { entered, endsWith, rejected } = settings.key;
-  keyState.textContent = !entered ? "وارد نشده" : rejected ? "✕ پذیرفته نشد" : "✓ وارد شده، پایانش ";
+  keyState.textContent = !entered ? t("وارد نشده") : rejected ? t("✕ پذیرفته نشد") : t("✓ وارد شده، پایانش ");
   keyState.classList.toggle("bad", !entered || rejected);
   if (entered) {
     const end = document.createElement("bdi");
     end.textContent = `…${endsWith}`;
     keyState.append(rejected ? " " : "", end);
   }
-  byId("key-change").textContent = entered ? "تغییر" : "وارد کردن";
+  byId("key-change").textContent = entered ? t("تغییر") : t("وارد کردن");
 
   byId("key-welcome").hidden = entered;
   byId("key-cancel").hidden = !entered;
@@ -116,9 +133,11 @@ async function load() {
   try {
     [settings, overview] = await Promise.all([ask("api/settings"), ask("api/overview")]);
   } catch {
-    flash("برنامه‌ی دیکشنری جواب نداد.");
+    flash(t("برنامه‌ی دیکشنری جواب نداد."));
     return;
   }
+  // The language was changed: the page comes again in the new one, on the same section.
+  if (inOtherLanguage(settings)) return location.reload();
   render();
 }
 
@@ -128,20 +147,21 @@ document.addEventListener("click", async event => {
   if (go?.dataset.go) return show(go.dataset.go);
 
   const toggle = /** @type {HTMLElement | null} */ (target.closest("[data-switch]"));
+  const choice = /** @type {HTMLElement | null} */ (target.closest("[data-choice]"));
   if (target.closest("#startup") && settings?.startWithWindows.available) {
     try {
       settings = await ask("api/settings", { startWithWindows: !settings.startWithWindows.on });
       render();
     } catch {
-      flash("تنظیم ذخیره نشد. دوباره امتحان کنید.");
+      flash(t("تنظیم ذخیره نشد. دوباره امتحان کنید."));
     }
-  } else if (toggle) {
+  } else if (toggle || choice) {
     try {
-      await flipSwitch(toggle);
+      await (toggle ? flipSwitch(toggle) : makeChoice(/** @type {HTMLElement} */ (choice)));
     } catch {
-      flash("تنظیم ذخیره نشد. دوباره امتحان کنید.");
+      flash(t("تنظیم ذخیره نشد. دوباره امتحان کنید."));
     }
-    // Pause also changes the status.
+    // Pause also changes the status, and the language every word.
     load();
   } else if (target.closest("#key-cancel")) {
     /** @type {HTMLInputElement} */ (byId("key-input")).value = "";
@@ -151,7 +171,7 @@ document.addEventListener("click", async event => {
     try {
       await ask("api/exit", {});
     } catch {
-      flash("برنامه بسته نشد. از منوی کنار ساعت «خروج» را بزنید.");
+      flash(t("برنامه بسته نشد. از منوی کنار ساعت «خروج» را بزنید."));
     }
   }
 });
@@ -161,7 +181,7 @@ byId("key-form").addEventListener("submit", async event => {
   const input = /** @type {HTMLInputElement} */ (byId("key-input"));
   const error = byId("key-error");
   if (!input.value.trim()) {
-    error.textContent = "کلید خالی است. آن را اینجا بچسبانید.";
+    error.textContent = t("کلید خالی است. آن را اینجا بچسبانید.");
     error.hidden = false;
     return;
   }
@@ -172,9 +192,9 @@ byId("key-form").addEventListener("submit", async event => {
     input.value = "";
     error.hidden = true;
     show(backFromKey);
-    flash("کلید ذخیره شد.");
+    flash(t("کلید ذخیره شد."));
   } catch {
-    error.textContent = "کلید ذخیره نشد. دوباره امتحان کنید.";
+    error.textContent = t("کلید ذخیره نشد. دوباره امتحان کنید.");
     error.hidden = false;
   } finally {
     button.disabled = false;

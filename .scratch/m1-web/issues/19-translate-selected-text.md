@@ -8,6 +8,8 @@
 
 **Status:** ready-for-agent
 
+**From 13:** the Explanation Language can be English now. A Translation is into Persian, but with English chosen the panel's own words are English: the Translation's lines in the panel need words in both languages, in `PANEL_WORDS` (`content/panel.js`). The reply's `start` says the language of the answer, and the panel speaks it.
+
 - [ ] With text selected, Ctrl+click on the selection opens the panel and streams the Translation of exactly the selected text; the selection stays selected.
 - [ ] Ctrl+click on a word outside the selection is a Lookup as before, and the selection is left alone.
 - [ ] A selection that is a single word is a Lookup of that word, not a Translation.

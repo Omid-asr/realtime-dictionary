@@ -2,7 +2,7 @@
 // The background script: relays a Lookup, and a request for More or for another meaning
 // of one, from the page to the tray app, and the answer back to the page piece by piece.
 // It also passes on how long the reader waited, and keeps every page's copy of the tray
-// app's settings that change how a Lookup starts.
+// app's settings that the pages follow.
 
 import { anotherMeaning, changeSettings, explain, more, readSettings, reportTiming } from './tray-client.js';
 
@@ -90,7 +90,10 @@ async function keepSettingsFromTray() {
  */
 async function keepChange(change) {
   const { [SETTINGS_KEY]: kept } = await chrome.storage.local.get(SETTINGS_KEY);
-  await keepSettings({ paused: false, doubleClick: false, ...(kept ?? {}), ...change });
+  // Nothing kept yet: the app's first settings.
+  await keepSettings({
+    paused: false, doubleClick: false, explanationLanguage: 'Persian', textSize: 'medium', ...(kept ?? {}), ...change,
+  });
   await chrome.storage.local.set({ [PENDING_KEY]: change });
   await sendChange(change);
 }
@@ -108,9 +111,9 @@ async function sendChange(change) {
   await keepSettings(answered);
 }
 
-/** @param {{ paused: boolean, doubleClick: boolean, dictionaryMode: boolean }} settings */
-async function keepSettings({ paused, doubleClick, dictionaryMode }) {
-  await chrome.storage.local.set({ [SETTINGS_KEY]: { paused, doubleClick, dictionaryMode } });
+/** @param {import('./tray-client.js').PageSettings} settings */
+async function keepSettings({ paused, doubleClick, dictionaryMode, explanationLanguage, textSize }) {
+  await chrome.storage.local.set({ [SETTINGS_KEY]: { paused, doubleClick, dictionaryMode, explanationLanguage, textSize } });
 }
 
 /** Chrome or Edge: saved with each Lookup as the app it was read in. */

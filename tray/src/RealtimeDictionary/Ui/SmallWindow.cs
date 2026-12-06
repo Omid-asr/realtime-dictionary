@@ -40,7 +40,7 @@ internal sealed class SmallWindow : Form
     {
         _server = server;
         _dataFolder = dataFolder;
-        Text = "دیکشنری";
+        Text = AppText.In(server.Choices.Now).AppName;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -75,8 +75,15 @@ internal sealed class SmallWindow : Form
         _web?.PostWebMessageAsJson("""{"show":true}""");
     }
 
-    /// <summary>A switch was changed elsewhere (the tray menu, the main window, a page): the page shows it again.</summary>
-    public void SettingsChanged() => _web?.PostWebMessageAsJson("""{"changed":true}""");
+    /// <summary>
+    /// A setting was changed elsewhere (the tray menu, the main window, a page), or in this
+    /// window: the page shows it again, in the language chosen.
+    /// </summary>
+    public void SettingsChanged()
+    {
+        Text = AppText.In(_server.Choices.Now).AppName;
+        _web?.PostWebMessageAsJson("""{"changed":true}""");
+    }
 
     /// <summary>Closes the window by hiding it, ready for the next click on the icon.</summary>
     public void Dismiss()

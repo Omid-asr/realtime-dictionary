@@ -139,15 +139,16 @@ export async function tapCtrl(page, times = 2) {
 
 /**
  * Waits until the background script keeps these settings for every page, as it read them
- * from the tray app, and gives the pages a moment to hear of them.
+ * from the tray app, and gives the pages a moment to hear of them. Settings not named
+ * may be anything.
  *
  * @param {import('@playwright/test').BrowserContext} context
- * @param {{ paused: boolean, doubleClick: boolean, dictionaryMode: boolean }} expected
+ * @param {{ paused?: boolean, doubleClick?: boolean, dictionaryMode?: boolean, explanationLanguage?: string, textSize?: string }} expected
  */
 export async function settingsKept(context, expected) {
   const background = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
   await expect.poll(() => background.evaluate(
-    () => chrome.storage.local.get('settings').then((kept) => kept.settings ?? null))).toEqual(expected);
+    () => chrome.storage.local.get('settings').then((kept) => kept.settings ?? null))).toEqual(expect.objectContaining(expected));
   await new Promise((resolve) => setTimeout(resolve, 150));
 }
 

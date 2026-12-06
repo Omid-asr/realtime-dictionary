@@ -16,10 +16,10 @@ function render() {
   if (!overview) return;
   showStatus(byId("status"), overview);
   showNotice(byId("notice"), overview);
-  byId("cost").textContent = `${dollars(overview.costNanoUsd)} دلار`;
+  byId("cost").textContent = t("{n} دلار", { n: dollars(overview.costNanoUsd) });
   showCost(byId("cost-bar"), overview.costNanoUsd);
-  byId("nums").textContent =
-    `${fa(overview.lookups)} جست‌وجو · ${fa(overview.rejected)} معنیِ ردشده · ${fa(overview.flagged)} «جواب خوب نبود»`;
+  byId("nums").textContent = t("{lookups} جست‌وجو · {rejected} معنیِ ردشده · {flagged} «جواب خوب نبود»",
+    { lookups: overview.lookups, rejected: overview.rejected, flagged: overview.flagged });
 }
 
 async function load() {
@@ -29,6 +29,8 @@ async function load() {
   } catch {
     return;
   }
+  // The language was changed: the page comes again in the new one.
+  if (inOtherLanguage(settings)) return location.reload();
   showSwitches(settings);
   render();
 }

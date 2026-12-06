@@ -16,6 +16,12 @@ internal static class AppPage
     /// <summary>The web view's own names for the items of a text box's right-click menu that are kept.</summary>
     private static readonly HashSet<string> TextMenuItems = ["undo", "redo", "cut", "copy", "paste", "selectAll"];
 
+    /// <summary>
+    /// The web views' one setup, made for the first window that opens. Every web view of the
+    /// app shares its folder, and Microsoft's web view refuses a second setup that differs.
+    /// </summary>
+    private static Task<CoreWebView2Environment>? _environment;
+
     /// <summary>The address of the app's pages, ending in "/app/".</summary>
     public static string Address(TrayServer server) => $"http://127.0.0.1:{server.Port}/app/";
 
@@ -27,9 +33,7 @@ internal static class AppPage
     {
         try
         {
-            // In Persian, like the pages: the text box's right-click menu then offers «جای گذاری» (paste).
-            var environment = await CoreWebView2Environment.CreateAsync(
-                null, Path.Combine(dataFolder, "WebView2"), new CoreWebView2EnvironmentOptions { Language = "fa" });
+            var environment = await EnvironmentAsync(dataFolder, server.Choices.Now);
             if (window.IsDisposed) return null;
             await view.EnsureCoreWebView2Async(environment);
         }
@@ -40,7 +44,7 @@ internal static class AppPage
         }
         catch (Exception e) when (e is WebView2RuntimeNotFoundException or COMException or InvalidOperationException)
         {
-            ShowCannotOpen(window, view);
+            ShowCannotOpen(window, view, AppText.In(server.Choices.Now));
             return null;
         }
         if (window.IsDisposed) return null;
@@ -76,18 +80,39 @@ internal static class AppPage
         return web;
     }
 
+    /// <summary>
+    /// The web views' shared setup, in the language of the pages: in Persian, the text box's
+    /// right-click menu then offers «جای گذاری» (paste). A language chosen later shows there
+    /// from the next start. A setup that failed is made again by the next window: the web
+    /// view may have been installed since. One that worked is never made again.
+    /// </summary>
+    private static async Task<CoreWebView2Environment> EnvironmentAsync(string dataFolder, AppChoicesNow choices)
+    {
+        _environment ??= CoreWebView2Environment.CreateAsync(
+            null, Path.Combine(dataFolder, "WebView2"),
+            new CoreWebView2EnvironmentOptions { Language = choices.InEnglish ? "en" : "fa" });
+        try
+        {
+            return await _environment;
+        }
+        catch (Exception)
+        {
+            _environment = null;
+            throw;
+        }
+    }
+
     /// <summary>Without Microsoft's web view (part of Windows 11) the page can't show; the window says so.</summary>
-    private static void ShowCannotOpen(Form window, WebView2 view)
+    private static void ShowCannotOpen(Form window, WebView2 view, AppText text)
     {
         view.Visible = false;
         window.Controls.Add(new Label
         {
             Dock = DockStyle.Fill,
-            RightToLeft = RightToLeft.Yes,
+            RightToLeft = text.RightToLeft ? RightToLeft.Yes : RightToLeft.No,
             TextAlign = ContentAlignment.MiddleCenter,
             Font = new Font("Segoe UI", 11),
-            Text = "این پنجره باز نشد، چون بخشِ نمایشِ صفحه‌ی ویندوز (WebView2) روی این کامپیوتر نیست. " +
-                   "دیکشنری همچنان کار می‌کند.",
+            Text = text.NoWebView,
         });
     }
 }

@@ -1,7 +1,7 @@
 // @ts-check
 // Talks to the tray app on this PC: finds its port, sends Explain, More and Another
 // meaning, reads the reply as it arrives, reports how long the reader waited, and reads
-// and changes the settings that change how a Lookup starts. Only the background script
+// and changes the settings that the pages follow. Only the background script
 // uses this; a page never calls the tray app.
 
 /** The ports the tray app may listen on. It takes the first free one. */
@@ -16,7 +16,7 @@ let trayPort = null;
 /**
  * A reply event: a start, a labelled line (or the next piece of one), a restart (the
  * answer begins again from its first line), an end, or a notice.
- * @typedef {{ type: string, label?: string, text?: string, shown?: string, spans?: [number, number][], kind?: string, repeat?: boolean, saved?: boolean, lookupId?: string }} ReplyEvent
+ * @typedef {{ type: string, label?: string, text?: string, shown?: string, spans?: [number, number][], kind?: string, repeat?: boolean, language?: string, saved?: boolean, lookupId?: string }} ReplyEvent
  */
 
 /**
@@ -96,10 +96,19 @@ async function ask(path, request, onEvent, signal) {
 }
 
 /**
- * The tray app's settings that change how a Lookup starts, or null when the app can't be
- * reached or answers with something else.
+ * The tray app's settings that the pages follow: those that change how a Lookup starts,
+ * and the language and text size of the panel.
+ * @typedef {{
+ *   paused: boolean, doubleClick: boolean, dictionaryMode: boolean,
+ *   explanationLanguage: 'Persian' | 'English', textSize: 'small' | 'medium' | 'large',
+ * }} PageSettings
+ */
+
+/**
+ * The tray app's settings that the pages follow, or null when the app can't be reached or
+ * answers with something else.
  *
- * @returns {Promise<{ paused: boolean, doubleClick: boolean, dictionaryMode: boolean } | null>}
+ * @returns {Promise<PageSettings | null>}
  */
 export function readSettings() {
   return askForSettings('/settings', {});
@@ -118,15 +127,19 @@ export function changeSettings(change) {
 /**
  * @param {string} path
  * @param {object} request
- * @returns {Promise<{ paused: boolean, doubleClick: boolean, dictionaryMode: boolean } | null>}
+ * @returns {Promise<PageSettings | null>}
  */
 async function askForSettings(path, request) {
   try {
     const reply = await send(path, request, AbortSignal.timeout(REPORT_TIMEOUT_MS));
     if (!reply?.ok) return null;
-    const { paused, doubleClick, dictionaryMode } = await reply.json();
+    const { paused, doubleClick, dictionaryMode, explanationLanguage, textSize } = await reply.json();
     if (typeof paused !== 'boolean' || typeof doubleClick !== 'boolean' || typeof dictionaryMode !== 'boolean') return null;
-    return { paused, doubleClick, dictionaryMode };
+    return {
+      paused, doubleClick, dictionaryMode,
+      explanationLanguage: explanationLanguage === 'English' ? 'English' : 'Persian',
+      textSize: textSize === 'small' || textSize === 'large' ? textSize : 'medium',
+    };
   } catch {
     return null;
   }

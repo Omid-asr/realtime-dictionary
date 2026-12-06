@@ -10,6 +10,8 @@
 
 **From 11:** the tray app uses `DocumentFormat.OpenXml` 3.5.1 and `DocumentFormat.OpenXml.Framework` 3.5.1 (Microsoft's Open XML SDK, MIT) for the backup workbook. Put them in the licence list; MIT asks for its notice to ship with the app.
 
+**From 13:** ticket 13's hand checks of the tray menu in English are done on the installed copy too.
+
 - [ ] One step builds the tray app as a single self-contained program, puts it in the user's programs folder and makes the Start menu and desktop shortcuts.
 - [ ] After installing, the app starts with Windows, and the shortcuts open the main window.
 - [ ] Installing a newer build over an older one keeps the Notebook, the settings and the API key.
