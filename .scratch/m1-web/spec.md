@@ -202,7 +202,7 @@ Every Lookup that gets an Explanation is saved in the Notebook automatically, un
 
 All Notebook and settings operations are plain request and reply. The three Meaning Engine operations stream.
 
-- **Explain.** In: the pointed word and where it sits in the sentence; the whole sentence; a little text before and after; the page's title, address and website; the browser (Chrome or Edge); what started it (Ctrl+click, double-click, Dictionary Mode). Out, as a stream of events: a start event (saying whether this is a repeat), then each labelled line of the Explanation as it arrives (the long line, the meaning, arrives in pieces; short lines such as HIGHLIGHT arrive whole, after the guards below), then an end event with the Lookup's id and whether it was saved; or a single notice event (not English, nothing to explain, paused, site off, $20 stop, workspace limit, no internet, key missing or rejected, failed).
+- **Explain.** In: the pointed word and where it sits in the sentence; the whole sentence; a little text before and after; the page's title, address and website; the browser (Chrome or Edge); what started it (Ctrl+click, double-click, Dictionary Mode). Out, as a stream of events: a start event (saying whether this is a repeat), then each labelled line of the Explanation as it arrives (the long line, the meaning, arrives in pieces; short lines such as HIGHLIGHT arrive whole, after the guards below), then an end event with the Lookup's id and whether it was saved (a name's end is not saved, and carries the id "Not this meaning?" asks by); when the model says the text isn't English or is no language, the one line `NO EXPLANATION` and an end that is not saved; or a single notice event (nothing to explain, paused, site off, $20 stop, workspace limit, no internet, key missing or rejected, failed).
 - **Translate.** In: the selected text; the page's title, address and website; the browser. Out, as a stream: a start event, the Translation in pieces, then an end event or a notice. Nothing is saved; the cost is recorded. A selection above about 1,500 words is refused with a notice and no model call.
 - **More.** In: the Lookup's id. Out: the Example and any Details, streamed the same way. A saved More is replayed free.
 - **Another meaning.** In: the Lookup's id. Out: a new Explanation, streamed; the answer it replaces is marked rejected. Always a new model call.
@@ -247,7 +247,8 @@ Asked for by the user on 2026-12-05, after the spec's first draft. Built last (t
 - After a model call, if the Expression returned is already saved for that sentence, it counts as a repeat of that Lookup instead of a duplicate; the call's cost still goes in the ledger.
 - Another meaning is never served from the cache.
 - If the same request is already streaming, a second trigger joins it instead of starting a second call.
-- Answers that are not saved (names, `NO EXPLANATION`) are remembered until the tray app closes, so pointing at the same thing again is free.
+- Answers that are not saved (names, `NO EXPLANATION`) are remembered until the tray app closes, so pointing at the same thing again is free. A saved Lookup comes first: a `NO EXPLANATION` remembered for its sentence later does not hide it.
+- When "Not this meaning?" on a saved Lookup brings a name, the name is kept as the Lookup's answer (the Lookup keeps every answer it got) but is shown as a name: not saved, no More. The Notebook window and the Anki file leave out a Lookup whose answer on show is a name.
 - If the panel closes mid-answer, the tray app finishes the call and saves the Lookup.
 
 ### The Notebook's data

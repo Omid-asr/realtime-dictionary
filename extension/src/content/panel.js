@@ -69,6 +69,9 @@ const NOTICE_LINES = /** @type {Record<string, string>} */ ({
 /** Shown beside the pointed word until the first line of the answer arrives. */
 const LOOKING_UP_LINE = 'در حال یافتن معنی…';
 
+/** The one line shown, with no model call, when the browser is sure the text isn't English. */
+const NOT_ENGLISH_LINE = 'این متن انگلیسی نیست.';
+
 /** The quiet line under an Explanation that was saved. */
 const SAVED_LINE = 'در دفترچه ذخیره شد';
 
@@ -431,6 +434,19 @@ function openPanel({ word, look, position, onClosed, onRetry, onMoved }) {
    */
   const lineFor = (kind, failedLine) => kind in NOTICE_LINES && kind !== 'failed' ? NOTICE_LINES[kind] : failedLine;
 
+  /**
+   * Shows one line in place of an Explanation that won't come: the text can't be
+   * explained. Unlike "Couldn't explain this", a click on it does nothing.
+   *
+   * @param {string} line  In the Explanation Language.
+   */
+  const showNoExplanation = (line) => {
+    stopWaiting();
+    emptyAll();
+    showPersian(fields.notice, line);
+    delete fields.notice.dataset.action;
+  };
+
   /** Takes away what More has brought so far. */
   const emptyMore = () => {
     for (const label of MORE_LABELS) {
@@ -533,6 +549,19 @@ function openPanel({ word, look, position, onClosed, onRetry, onMoved }) {
       fields.notice.textContent = NOTICE_LINES[known];
       if (known === 'failed') fields.notice.dataset.action = 'retry';
       else delete fields.notice.dataset.action;
+    },
+    /**
+     * Shows the model's one line saying why it does not explain this text: it isn't
+     * English, or is no language at all.
+     *
+     * @param {string} line  The model's line, in the Explanation Language.
+     */
+    noExplanation(line) {
+      showNoExplanation(line);
+    },
+    /** Says in one line that the text isn't English: the browser is sure of it, so the model wasn't asked. */
+    notEnglish() {
+      showNoExplanation(NOT_ENGLISH_LINE);
     },
     /**
      * Puts the link «مثال و توضیح بیشتر» under the meaning. A Lookup that came with its

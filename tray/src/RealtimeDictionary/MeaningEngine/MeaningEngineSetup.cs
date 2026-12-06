@@ -24,15 +24,17 @@ public static class MeaningEngineSetup
     public const string ExplanationLanguage = "Persian";
 
     /// <summary>The version of the instructions below. Saved with every answer.</summary>
-    public const string PromptVersion = "v3";
+    public const string PromptVersion = "v4";
 
     /// <summary>
-    /// The instructions (line ends as "\n"): version 2, which the Meaning quality test
-    /// approved, without its last Explain line, the reader's whole sentence in Persian.
-    /// The user took that line out on 2026-12-05; nothing else was changed, and the Test
-    /// Set was not run again for it.
+    /// The instructions (line ends as "\n"). Version 2 was approved by the Meaning quality
+    /// test; version 3 took out its last Explain line, the reader's whole sentence in Persian
+    /// (the user's choice, 2026-12-05). Version 4 adds what the panel needs for text that
+    /// isn't an ordinary English word (2026-12-06): the KIND labels abbreviation and name,
+    /// the language of a foreign word, the short answer for a name, and the one line
+    /// NO EXPLANATION for a text that isn't English. The Test Set has not been run on it yet.
     /// </summary>
-    public static readonly string Instructions = ReadPrompt("system-prompt-v3.txt");
+    public static readonly string Instructions = ReadPrompt("system-prompt-v4.txt");
 
     /// <summary>
     /// The line every More request ends with, as in the re-test of the minimal Explanation:

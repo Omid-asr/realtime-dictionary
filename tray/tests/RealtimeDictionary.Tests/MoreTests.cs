@@ -154,7 +154,7 @@ public class MoreTests
         Assert.Equal(lookupId, more["lookup_id"]);
         Assert.Equal(Assert.Single(tray.Notebook.Rows("answer"))["id"], more["answer_id"]);
         Assert.Equal($"EXAMPLE: {Example}\nTRANSLATION: {ExampleInPersian}", more["lines"]);
-        Assert.Equal("v3", more["prompt_version"]);
+        Assert.Equal("v4", more["prompt_version"]);
         Assert.Equal("claude-sonnet-5-5", more["model"]);
         Assert.Equal("low", more["effort"]);
         Assert.Equal(0L, more["deleted"]);
@@ -343,7 +343,7 @@ public class MoreTests
         {
             file.Open();
             using var back = file.CreateCommand();
-            back.CommandText = "DROP TABLE more; PRAGMA user_version = 1;";
+            back.CommandText = "ALTER TABLE lookup DROP COLUMN shown_part; DROP TABLE more; PRAGMA user_version = 1;";
             back.ExecuteNonQuery();
         }
         await tray.StartAgainAsync();

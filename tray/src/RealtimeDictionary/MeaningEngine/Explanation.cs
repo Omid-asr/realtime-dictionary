@@ -37,6 +37,12 @@ public sealed class Explanation(IReadOnlyList<(string Label, string Text)> lines
 
     /// <summary>The words of the sentence that make up the Expression ("turned | down").</summary>
     public string Highlight => Line("HIGHLIGHT");
+
+    /// <summary>
+    /// Whether this is the short answer for a plain name (a person, a place, a company):
+    /// not an Expression to learn, so it is not saved.
+    /// </summary>
+    public bool IsName => Line("KIND").Split(',')[0].Trim().Equals("name", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>What the Meaning Engine gives out while it answers.</summary>

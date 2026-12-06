@@ -10,29 +10,37 @@ public sealed record AnswerShape(string[] Labels, string[] Required, string[] In
     /// <summary>The one line the model writes when the sentence allows no reading but the rejected ones.</summary>
     public const string NoOtherReading = "NO OTHER READING";
 
+    /// <summary>
+    /// The one line the model writes in place of an Explanation when the sentence isn't
+    /// English or is no language at all.
+    /// </summary>
+    public const string NoExplanation = "NO EXPLANATION";
+
+    /// <summary>The lines of an Explanation, in the order the model writes them.</summary>
+    private static readonly string[] ExplanationLabels = ["EXPRESSION", "HIGHLIGHT", "PRONUNCIATION", "KIND", "MEANING", "EQUIVALENTS"];
+
     /// <summary>Whether an answer with these labels written lacks nothing.</summary>
     public bool IsCompleteWith(IReadOnlySet<string> written) =>
         (CompleteAlone is not null && written.Contains(CompleteAlone)) || Required.All(written.Contains);
 
-    /// <summary>The first view. An English Explanation has no EQUIVALENTS line.</summary>
-    public static AnswerShape Explain(string explanationLanguage)
-    {
-        string[] labels = ["EXPRESSION", "HIGHLIGHT", "PRONUNCIATION", "KIND", "MEANING", "EQUIVALENTS"];
-        return new(
-            labels,
-            Required: explanationLanguage == "English" ? [.. labels.Where(label => label != "EQUIVALENTS")] : labels,
-            InPieces: ["MEANING"]);
-    }
+    /// <summary>
+    /// The first view, or the one line that says the text can't be explained. An English
+    /// Explanation has no EQUIVALENTS line.
+    /// </summary>
+    public static AnswerShape Explain(string explanationLanguage) => ExplanationOr(explanationLanguage, NoExplanation);
 
     /// <summary>
     /// The next most likely reading, in the lines of a first view; or the one line that
     /// says there is no other reading.
     /// </summary>
-    public static AnswerShape AnotherMeaning(string explanationLanguage)
-    {
-        var explain = Explain(explanationLanguage);
-        return explain with { Labels = [.. explain.Labels, NoOtherReading], CompleteAlone = NoOtherReading };
-    }
+    public static AnswerShape AnotherMeaning(string explanationLanguage) => ExplanationOr(explanationLanguage, NoOtherReading);
+
+    /// <summary>The lines of an Explanation, or one line that is a complete answer in its place.</summary>
+    private static AnswerShape ExplanationOr(string explanationLanguage, string inItsPlace) => new(
+        Labels: [.. ExplanationLabels, inItsPlace],
+        Required: explanationLanguage == "English" ? [.. ExplanationLabels.Where(label => label != "EQUIVALENTS")] : ExplanationLabels,
+        InPieces: ["MEANING"],
+        CompleteAlone: inItsPlace);
 
     /// <summary>
     /// One Example, and Details only when the model writes them. A Persian answer has the

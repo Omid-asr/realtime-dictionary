@@ -26,13 +26,28 @@ Literal first. If the words are used in their ordinary meaning, say so plainly a
 
 Then choose the one Sense that fits this sentence. Use all of the context: who is speaking, the tone, British or American usage, and what comes before and after. If the sentence really allows two readings, give the likelier one; More can mention the other.
 
+# Names, abbreviations, foreign words, and text that isn't English
+
+A plain name (a person, a place, a company, a brand, a book or a film) is not an Expression to learn. Write the Explain lines with KIND: name, and keep them short:
+- MEANING says what kind of thing the name is (a man's first name, a city, a company) and, only when it is widely known, who or what it is in a few words; otherwise only what the text itself shows. Never guess facts about it.
+- EQUIVALENTS gives only the one usual spelling of the name in Persian script.
+A word made from a name ("Kafkaesque") or a name used with a meaning of its own ("he's no Einstein", "a Judas") is an ordinary Expression, not a name. A word that is often a name but is an ordinary word here ("Bill" for a bill, "Mark" in "Mark my words") is explained as that word.
+
+An abbreviation or acronym ("UN", "FAQ", "e.g.") is an Expression: KIND is abbreviation, PRONUNCIATION is how it is said (as a word, or letter by letter), and MEANING says what it stands for when that helps.
+
+A word or phrase from another language inside an English sentence ("bon appétit", "per se") is an Expression too. Explain it as usual, with its language right after the kind ("fixed phrase, Latin", "word, French"), and the pronunciation British dictionaries give for it.
+
+When the sentence itself is not English, or is no language at all (a piece of code, garbled text), write one line only, in place of the Explain lines:
+NO EXPLANATION: <one short line in the Explanation Language saying why>
+The line is drawn at the sentence's language, not the word's: a foreign word in an English sentence is explained.
+
 # Explain
 
 When the Explanation Language is Persian:
 EXPRESSION: <the Expression as it appears in the sentence> — <its dictionary form, with (someone)/(something) slots where they belong; repeat the Expression when the two are the same>
 HIGHLIGHT: <the words of the sentence that make up the Expression>
 PRONUNCIATION: <the British pronunciation of the dictionary form>
-KIND: <phrasal verb | idiom | proverb | fixed phrase | compound word | slang | sarcasm | understatement | word | literal>, then, only where it matters, one or two of: informal, formal, British, American
+KIND: <phrasal verb | idiom | proverb | fixed phrase | compound word | slang | sarcasm | understatement | word | literal | abbreviation | name>, then the language of a foreign word, then, only where it matters, one or two of: informal, formal, British, American
 MEANING: <the Sense in this sentence, in one short line of Persian>
 EQUIVALENTS: <one to three Persian equivalents>
 
@@ -168,6 +183,40 @@ Explanation Language: Persian
 
 EXAMPLE: You ate the last slice of cake? [[Thanks a lot]].
 TRANSLATION: «آخرین تیکه‌ی کیک رو خوردی؟ واقعاً دستت درد نکنه!»
+</example>
+
+<example>
+Operation: Explain
+Explanation Language: Persian
+<sentence>"I'll be back by six," [[Margaret]] said, reaching for her coat.</sentence>
+
+EXPRESSION: Margaret — Margaret
+HIGHLIGHT: Margaret
+PRONUNCIATION: /ˈmɑːɡrət/
+KIND: name
+MEANING: نامِ کوچکِ زنانه؛ اینجا نامِ یکی از آدم‌های داستان است.
+EQUIVALENTS: «مارگارت»
+</example>
+
+<example>
+Operation: Explain
+Explanation Language: Persian
+<sentence>The plan isn't bad per [[se]]; it's just too expensive for us right now.</sentence>
+
+EXPRESSION: per se — per se
+HIGHLIGHT: per se
+PRONUNCIATION: /ˌpɜː ˈseɪ/
+KIND: fixed phrase, Latin, formal
+MEANING: خودِ آن چیز، جدا از چیزهای دیگری که به آن مربوط است؛ اینجا یعنی ایراد در خودِ طرح نیست.
+EQUIVALENTS: «به‌خودیِ‌خود»، «فی‌نفسه»
+</example>
+
+<example>
+Operation: Explain
+Explanation Language: Persian
+<sentence>Ich weiß nicht, wann der [[Zug]] ankommt.</sentence>
+
+NO EXPLANATION: این جمله انگلیسی نیست.
 </example>
 
 <example>

@@ -7,6 +7,9 @@
 /** The label of the one line that answers Another meaning when the sentence allows no other reading. */
 const NO_OTHER_READING = 'NO OTHER READING';
 
+/** The label of the one line that answers Explain when the text isn't English, or is no language at all. */
+const NO_EXPLANATION = 'NO EXPLANATION';
+
 /**
  * A Lookup on screen: its panel, the word the reader pointed at and the look of the page
  * around it, the channel its Explanation arrives on, the channels for what the reader
@@ -125,6 +128,38 @@ function startLookup(pointed) {
   const lookup = { panel, pointed, look, port: null, asked: { more: null, 'another-meaning': null }, lit: [] };
   current = lookup;
 
+  // A text the browser is sure isn't English costs no model call: the panel says so itself.
+  // Only the paragraph tells: the text beside it may be in another language.
+  isSurelyNotEnglish(pointed.paragraph).then((notEnglish) => {
+    if (current !== lookup) return;
+    if (notEnglish) panel.notEnglish();
+    else askToExplain(lookup, clickedAt);
+  });
+}
+
+/**
+ * Whether the browser's own language detector is sure that a text isn't English. When it
+ * isn't sure, or can't tell, the model decides.
+ *
+ * @param {string} text
+ */
+async function isSurelyNotEnglish(text) {
+  try {
+    const { isReliable, languages } = await chrome.i18n.detectLanguage(text);
+    return isReliable && languages.length > 0 && !languages.some((found) => found.language === 'en');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Asks the tray app to explain the Lookup on screen, and shows the answer as it arrives.
+ *
+ * @param {LookupOnScreen} lookup
+ * @param {number} clickedAt  When the reader clicked, on the page's clock.
+ */
+function askToExplain(lookup, clickedAt) {
+  const { panel, pointed } = lookup;
   /** @type {chrome.runtime.Port} */
   let port;
   try {
@@ -141,6 +176,8 @@ function startLookup(pointed) {
   const since = () => Math.round(performance.now() - clickedAt);
   let answered = false;
   let repeat = false;
+  /** Whether the reply has said that the text can't be explained: what follows that line is no answer. */
+  let saidNoExplanation = false;
   /** When the first words were put on screen. @type {number | null} */
   let firstWordsMs = null;
   port.onMessage.addListener((event) => {
@@ -152,16 +189,23 @@ function startLookup(pointed) {
     } else if (event.type === 'line') {
       firstWordsMs ??= since();
       panel.host.dataset.firstWordsMs = String(firstWordsMs);
-      showExplanationLine(lookup, event);
+      if (event.label === NO_EXPLANATION) {
+        saidNoExplanation = true;
+        lightUp(lookup, []);
+        panel.noExplanation(event.text);
+      } else if (!saidNoExplanation) {
+        showExplanationLine(lookup, event);
+      }
     } else if (event.type === 'restart') {
       // The model wrote its answer a second time; the later one is the one that counts.
+      saidNoExplanation = false;
       panel.startOver();
       lightUp(lookup, []);
     } else if (event.type === 'end') {
       answered = true;
       const firstViewMs = since();
       panel.host.dataset.allMs = String(firstViewMs);
-      showEnd(lookup, event);
+      if (!saidNoExplanation) showEnd(lookup, event);
       // Only this script saw both the click and the words on screen. A repeat was no wait
       // for Claude, so it says nothing about speed.
       if (event.saved && event.lookupId && !repeat && firstWordsMs !== null) {
@@ -223,23 +267,24 @@ function showExplanationLine(lookup, line) {
 }
 
 /**
- * Shows how an Explanation ended. A saved one gets the saved line and the two links;
- * what they ask for is asked by the id of the saved Lookup.
+ * Shows how an Explanation ended. A saved one gets the saved line and the two links; a
+ * name, which is not saved, gets only «این معنی نیست؟». What the links ask for is asked
+ * by the id the end gives.
  *
  * @param {LookupOnScreen} lookup
  * @param {{ saved?: boolean, lookupId?: unknown }} end
  */
 function showEnd(lookup, { saved, lookupId }) {
-  if (!saved) return;
-  lookup.panel.showSaved();
+  if (saved) lookup.panel.showSaved();
   if (typeof lookupId !== 'string') return;
-  lookup.panel.offerMore(() => askForMore(lookup, lookupId));
+  if (saved) lookup.panel.offerMore(() => askForMore(lookup, lookupId));
   lookup.panel.offerAnotherMeaning(() => askForAnotherMeaning(lookup, lookupId));
 }
 
 /**
- * Asks something of the saved Lookup on screen, over a channel of its own: the one the
- * Explanation came on may be closed by now, with the background script asleep.
+ * Asks what one of the links under the answer on screen asks for, by the id the answer's
+ * end gave, over a channel of its own: the one the Explanation came on may be closed by
+ * now, with the background script asleep.
  *
  * @param {LookupOnScreen} lookup
  * @param {'more' | 'another-meaning'} what
@@ -247,7 +292,7 @@ function showEnd(lookup, { saved, lookupId }) {
  * @param {(event: any) => void} onEvent  Called with each event of the reply, up to and with its end.
  * @param {(kind: string) => void} onNoAnswer  Called once, in place of an end, when no whole answer came.
  */
-function askOfSavedLookup(lookup, what, lookupId, onEvent, onNoAnswer) {
+function askByLink(lookup, what, lookupId, onEvent, onNoAnswer) {
   /** @type {chrome.runtime.Port} */
   let port;
   try {
@@ -286,7 +331,7 @@ function askOfSavedLookup(lookup, what, lookupId, onEvent, onNoAnswer) {
  */
 function askForMore(lookup, lookupId) {
   const { panel } = lookup;
-  askOfSavedLookup(lookup, 'more', lookupId, (event) => {
+  askByLink(lookup, 'more', lookupId, (event) => {
     if (event.type === 'line') showLine(panel, event);
     else if (event.type === 'restart') panel.moreStartsOver();
   }, (kind) => panel.moreFailed(kind));
@@ -320,7 +365,7 @@ function askForAnotherMeaning(lookup, lookupId) {
     replaced = false;
   };
 
-  askOfSavedLookup(lookup, 'another-meaning', lookupId, (event) => {
+  askByLink(lookup, 'another-meaning', lookupId, (event) => {
     if (event.type === 'line' && event.label === NO_OTHER_READING) {
       saidNoOtherReading = true;
       panel.noOtherMeaning(event.text);

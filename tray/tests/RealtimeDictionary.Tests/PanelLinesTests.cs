@@ -82,7 +82,4 @@ public class PanelLinesTests
             Assert.Equal(label == "KIND", line.TryGetProperty("shown", out _));
         }
     }
-
-    private static JsonElement LineEvent(IEnumerable<JsonElement> events, string label) =>
-        events.Last(e => TypeOf(e) == "line" && e.GetProperty("label").GetString() == label);
 }

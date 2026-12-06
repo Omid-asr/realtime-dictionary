@@ -9,16 +9,22 @@ namespace RealtimeDictionary;
 /// Answers Explain, More and Another meaning. A Lookup that repeats a saved one is
 /// answered from the Notebook, at once and free, and so is a More that was opened before.
 /// Anything else is asked of the Meaning Engine, and what it answers is saved, with the
-/// cost of the call; Another meaning is always asked of it. The work runs to its end
-/// whoever is listening: closing the panel in the middle of an answer doesn't lose what
-/// was paid for, and a second request for an answer that is still being written listens
-/// to the same answer.
+/// cost of the call; Another meaning is always asked of it. Only a real Explanation is
+/// saved: the short answer for a plain name and the one line for a text that isn't
+/// explained are remembered until the tray app closes, and pointing at them again is free
+/// too. A saved Lookup whose answer on show is a name, because the reader rejected the
+/// reading before it, is shown as a name: not saved, and with no More. The work runs to its end whoever is listening: closing the panel in the middle of
+/// an answer doesn't lose what was paid for, and a second request for an answer that is
+/// still being written listens to the same answer.
 /// </summary>
 public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDisposable
 {
+    /// <summary>The names and the one-line answers that are not saved, remembered until the tray app closes.</summary>
+    private readonly UnsavedAnswers _unsaved = new();
+
     /// <summary>
     /// The replies being written, by what was asked: a <see cref="LookupKey"/> for Explain,
-    /// an <see cref="AskedOfSaved"/> for More and for Another meaning.
+    /// an <see cref="AskedByLink"/> for More and for Another meaning.
     /// </summary>
     private readonly Dictionary<object, Reply> _beingAnswered = [];
     private readonly CancellationTokenSource _closing = new();
@@ -37,27 +43,31 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
 
     /// <summary>
     /// The events of More for a saved Lookup, from the first, as they come. Null when
-    /// there is no such Lookup.
+    /// there is no such Lookup, or its answer on show is a name: More is not asked of a name.
     /// </summary>
     /// <param name="readerGone">Stops this reader only; the call itself goes on.</param>
     public IAsyncEnumerable<ExplainEvent>? MoreAsync(Guid lookupId, CancellationToken readerGone)
     {
-        if (notebook.FindForMore(lookupId) is not { } lookup) return null;
+        if (notebook.FindForMore(lookupId) is not { } lookup || lookup.Explanation.IsName) return null;
         // By the answer: a More still being written for an answer the reader has rejected
         // since is not the More of the answer that took its place.
-        return ReplyTo(new AskedOfSaved("more", lookup.AnswerId), reply => WriteMoreReplyAsync(lookup, reply), readerGone);
+        return ReplyTo(new AskedByLink("more", lookup.AnswerId), reply => WriteMoreReplyAsync(lookup, reply), readerGone);
     }
 
     /// <summary>
-    /// The events of Another meaning for a saved Lookup, from the first, as they come: the
-    /// answer on show is marked rejected, and the next most likely reading is asked for.
-    /// Null when there is no such Lookup.
+    /// The events of Another meaning for a saved Lookup or a remembered name, from the
+    /// first, as they come: the answer on show is marked rejected, and the next most likely
+    /// reading is asked for. Null when there is no such Lookup or name.
     /// </summary>
     /// <param name="readerGone">Stops this reader only; the call itself goes on.</param>
     public IAsyncEnumerable<ExplainEvent>? AnotherMeaningAsync(Guid lookupId, CancellationToken readerGone)
     {
-        if (notebook.FindForAnotherMeaning(lookupId) is not { } lookup) return null;
-        return ReplyTo(new AskedOfSaved("another-meaning", lookupId), reply => WriteAnotherMeaningReplyAsync(lookup, reply), readerGone);
+        var asked = new AskedByLink("another-meaning", lookupId);
+        if (notebook.FindForAnotherMeaning(lookupId) is { } lookup)
+            return ReplyTo(asked, reply => WriteAnotherMeaningReplyAsync(lookup, reply), readerGone);
+        if (_unsaved.Find(lookupId) is { } name)
+            return ReplyTo(asked, reply => WriteAnotherMeaningOfNameAsync(name, reply), readerGone);
+        return null;
     }
 
     /// <summary>
@@ -110,10 +120,15 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
         }
     }
 
-    /// <summary>Writes the reply to Explain: the saved Lookup this repeats, or a new answer, which is saved.</summary>
+    /// <summary>
+    /// Writes the reply to Explain: the answer saved or remembered that this repeats, or a
+    /// new answer, which is saved when it is a real Explanation.
+    /// </summary>
     /// <param name="lead">How many spaces the sentence as sent has before its first word.</param>
     private async Task WriteExplainReplyAsync(ExplainRequest request, LookupKey key, int lead, Reply reply)
     {
+        // A saved Lookup first: a one-line answer remembered for its sentence since is about
+        // the other words of that sentence.
         if (notebook.FindSaved(key) is { } saved)
         {
             reply.Add(ExplainEvent.Start(repeat: true));
@@ -128,13 +143,37 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
             {
                 // The answer is on show and the Lookup is saved; only the count of this look is lost.
             }
-            reply.Add(ExplainEvent.End(savedAs: saved.LookupId));
+            reply.Add(saved.Explanation.IsName ? ExplainEvent.EndNotSaved(saved.LookupId) : ExplainEvent.End(savedAs: saved.LookupId));
+            return;
+        }
+
+        if (_unsaved.Find(key) is { } remembered)
+        {
+            reply.Add(ExplainEvent.Start(repeat: true));
+            foreach (var (label, text) in remembered.Answer.Lines) reply.Add(ExplanationLine(key, lead, label, text, remembered.Spans));
+            reply.Add(ExplainEvent.EndNotSaved(remembered.Id));
             return;
         }
 
         await RelayAsync(
             engine.ExplainAsync(request, _closing.Token), reply, (label, text) => ExplanationLine(key, lead, label, text),
-            save: (answer, call) => notebook.Save(NewLookupFrom(request, key, new Explanation(answer.Lines)), call),
+            keep: (answer, call) =>
+            {
+                if (answer.Line(AnswerShape.NoExplanation) is { Length: > 0 } why)
+                {
+                    notebook.RecordModelCall(call);
+                    // Only the line: whatever the model wrote after it is not an Explanation of this text.
+                    _unsaved.RememberNoExplanation(key, new LabelledAnswer([(AnswerShape.NoExplanation, why)]), call);
+                    return ExplainEvent.EndNotSaved(rememberedAs: null);
+                }
+                var explanation = new Explanation(answer.Lines);
+                if (explanation.IsName)
+                {
+                    notebook.RecordModelCall(call);
+                    return ExplainEvent.EndNotSaved(_unsaved.RememberName(request, key, lead, explanation, call).Id);
+                }
+                return ExplainEvent.End(savedAs: notebook.Save(NewLookupFrom(request, key, explanation), call));
+            },
             madeFor: null);
     }
 
@@ -151,18 +190,20 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
 
         await RelayAsync(
             engine.MoreAsync(lookup.SentText, lookup.ExplanationLanguage, lookup.Explanation, _closing.Token), reply, MoreLine,
-            save: (more, call) =>
+            keep: (more, call) =>
             {
                 notebook.SaveMore(lookup.LookupId, lookup.AnswerId, more, call);
-                return lookup.LookupId;
+                return ExplainEvent.End(savedAs: lookup.LookupId);
             },
             madeFor: lookup.LookupId);
     }
 
     /// <summary>
     /// Writes the reply to Another meaning: marks the answer on show rejected, and asks for
-    /// the next most likely Sense. A new Explanation is saved as the Lookup's answer; the
-    /// one line saying the sentence allows no other reading saves nothing but its call.
+    /// the next most likely Sense. A new Explanation is saved as the Lookup's answer, and a
+    /// name too, so that the Lookup keeps every answer it got; but a name is shown as a name,
+    /// not saved. The one line saying the sentence allows no other reading saves nothing
+    /// but its call.
     /// </summary>
     private async Task WriteAnotherMeaningReplyAsync(LookupForAnotherMeaning lookup, Reply reply)
     {
@@ -173,26 +214,65 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
             engine.AnotherMeaningAsync(lookup.SentText, lookup.Key.ExplanationLanguage, lookup.Answers, _closing.Token), reply,
             // The saved sentence has no spaces before its first word.
             (label, text) => ExplanationLine(lookup.Key, lead: 0, label, text),
-            save: (answer, call) =>
+            keep: (answer, call) =>
             {
-                var noOtherReading = answer.Line(AnswerShape.NoOtherReading).Length > 0;
-                if (noOtherReading) notebook.RecordModelCall(call, lookup.LookupId);
-                else notebook.SaveAnotherAnswer(lookup.LookupId, lookup.Key, new Explanation(answer.Lines), call);
-                return lookup.LookupId;
+                if (answer.Line(AnswerShape.NoOtherReading).Length > 0)
+                {
+                    notebook.RecordModelCall(call, lookup.LookupId);
+                    return ExplainEvent.End(savedAs: lookup.LookupId);
+                }
+                var explanation = new Explanation(answer.Lines);
+                notebook.SaveAnotherAnswer(lookup.LookupId, lookup.Key, explanation, call);
+                return explanation.IsName ? ExplainEvent.EndNotSaved(lookup.LookupId) : ExplainEvent.End(savedAs: lookup.LookupId);
             },
             madeFor: lookup.LookupId);
     }
 
     /// <summary>
-    /// Passes the Meaning Engine's answer on as the reply's events, saves a complete
-    /// answer, and writes the call down in the ledger either way.
+    /// Writes the reply to Another meaning of a remembered name: the next most likely
+    /// reading is asked for, with the name and any answer rejected before it. When that
+    /// reading is a real Explanation, the Lookup is saved now, with the answers it replaces
+    /// marked rejected before it. Another name is remembered in place of the first; the one
+    /// line saying the sentence allows no other reading leaves the name as it was.
+    /// </summary>
+    private async Task WriteAnotherMeaningOfNameAsync(UnsavedAnswer name, Reply reply)
+    {
+        var request = name.Request!;
+        var rejected = name.AllRejected;
+
+        await RelayAsync(
+            engine.AnotherMeaningAsync(
+                Engine.SentTextFor(request), name.Key.ExplanationLanguage, rejected.Select(answer => answer.Explanation), _closing.Token),
+            reply, (label, text) => ExplanationLine(name.Key, name.Lead, label, text),
+            keep: (answer, call) =>
+            {
+                var explanation = new Explanation(answer.Lines);
+                if (answer.Line(AnswerShape.NoOtherReading).Length > 0 || explanation.IsName)
+                {
+                    notebook.RecordModelCall(call);
+                    if (explanation.IsName) _unsaved.ReplaceName(name, explanation, call);
+                    return ExplainEvent.EndNotSaved(name.Id);
+                }
+                var savedAs = notebook.Save(NewLookupFrom(request, name.Key, explanation) with { RejectedBefore = rejected }, call);
+                _unsaved.Forget(name.Id!.Value);
+                return ExplainEvent.End(savedAs);
+            },
+            madeFor: null);
+    }
+
+    /// <summary>
+    /// Passes the Meaning Engine's answer on as the reply's events, keeps a complete answer,
+    /// and writes the call down in the ledger either way.
     /// </summary>
     /// <param name="asEvent">A line of the answer as the panel gets it.</param>
-    /// <param name="save">Saves the complete answer with its call, and gives back the Lookup's id.</param>
+    /// <param name="keep">
+    /// Saves or remembers the complete answer, writes its call down, and gives back the
+    /// reply's end, which says what became of the answer.
+    /// </param>
     /// <param name="madeFor">The saved Lookup the call is for, when there is one already.</param>
     private async Task RelayAsync(
         IAsyncEnumerable<EngineOutput> answer, Reply reply, Func<string, string, ExplainEvent> asEvent,
-        Func<LabelledAnswer, ModelCall, Guid> save, Guid? madeFor)
+        Func<LabelledAnswer, ModelCall, ExplainEvent> keep, Guid? madeFor)
     {
         var started = false;
         await foreach (var output in answer)
@@ -212,7 +292,7 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
                     reply.Add(ExplainEvent.Notice(ended.Problem ?? ExplainEvent.Failed));
                     break;
                 case AnswerEnded { Answer: { } complete, Call: { } call }:
-                    reply.Add(ExplainEvent.End(savedAs: save(complete, call)));
+                    reply.Add(keep(complete, call));
                     break;
             }
         }
@@ -269,10 +349,10 @@ public sealed class LookupRunner(Engine engine, Notebook notebook) : IAsyncDispo
     }
 
     /// <summary>
-    /// What one of the two links under a saved Lookup asks for: "more", of which answer; or
-    /// "another-meaning", of which Lookup.
+    /// What one of the two links under an answer asks for: "more", of which answer; or
+    /// "another-meaning", of which Lookup or remembered name.
     /// </summary>
-    private sealed record AskedOfSaved(string Operation, Guid Id);
+    private sealed record AskedByLink(string Operation, Guid Id);
 
     /// <summary>
     /// One reply while it is being written. Any number of readers can follow it; each gets

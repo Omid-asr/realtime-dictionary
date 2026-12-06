@@ -36,9 +36,6 @@ public class AnotherMeaningTests
         return (tray, events[^1].GetProperty("lookupId").GetString()!);
     }
 
-    private static string ReadersTurn(TrayUnderTest tray, int request) =>
-        Assert.Single(tray.Claude.Requests[request].Json.GetProperty("messages").EnumerateArray()).GetProperty("content").GetString()!;
-
     [Fact]
     public async Task Another_meaning_streams_a_new_Explanation_for_the_same_Lookup()
     {
@@ -111,7 +108,7 @@ public class AnotherMeaningTests
         Assert.Equal((1L, 1L, FirstAnswer), (answers[0]["position"], answers[0]["rejected"], answers[0]["lines"]));
         Assert.NotEqual(answers[0]["created_at"], answers[0]["changed_at"]);   // the mark is a change to the record
         Assert.Equal((2L, 0L, OtherReading), (answers[1]["position"], answers[1]["rejected"], answers[1]["lines"]));
-        Assert.Equal(("v3", "claude-sonnet-5-5", "low"), (answers[1]["prompt_version"], answers[1]["model"], answers[1]["effort"]));
+        Assert.Equal(("v4", "claude-sonnet-5-5", "low"), (answers[1]["prompt_version"], answers[1]["model"], answers[1]["effort"]));
 
         // The Lookup stays one Lookup, and names the Expression of the answer on show.
         var lookup = Assert.Single(tray.Notebook.Rows("lookup"));

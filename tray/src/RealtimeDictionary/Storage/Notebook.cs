@@ -25,7 +25,13 @@ public sealed record NewLookup
     public required string Website { get; init; }
     public required string ReadingApp { get; init; }
     public required string StartedBy { get; init; }
+
+    /// <summary>The answers the reader rejected before this one, the first one first; saved before it, marked rejected.</summary>
+    public IReadOnlyList<RejectedAnswer> RejectedBefore { get; init; } = [];
 }
+
+/// <summary>An answer the reader rejected, with the model that wrote it.</summary>
+public sealed record RejectedAnswer(Explanation Explanation, string Model, string Effort);
 
 /// <summary>A saved Lookup as a repeat shows it.</summary>
 /// <param name="Spans">Where the HIGHLIGHT words are in the sentence.</param>
@@ -189,6 +195,16 @@ public sealed class Notebook : IDisposable
         """;
 
     /// <summary>
+    /// Added on 2026-12-06 to files of version 2: for a long sentence, the part around the
+    /// Expression that the Notebook shows. Null when the sentence is shown whole.
+    /// </summary>
+    private const string ShownPartColumn = """
+        ALTER TABLE lookup ADD COLUMN shown_part TEXT;
+
+        PRAGMA user_version = 3;
+        """;
+
+    /// <summary>
     /// The id of the answer of Lookup "l" that is shown: the last one not rejected. When
     /// the reader rejected every one and no other came, the last one is still shown.
     /// </summary>
@@ -219,6 +235,7 @@ public sealed class Notebook : IDisposable
             // A file is brought up to date one version at a time; nothing already in it changes.
             if ((long)Scalar("PRAGMA user_version")! == 0) Run(Schema);
             if ((long)Scalar("PRAGMA user_version")! == 1) Run(MoreTable);
+            if ((long)Scalar("PRAGMA user_version")! == 2) Run(ShownPartColumn);
             _device = (string?)Scalar("SELECT id FROM this_device") ?? NewId();
             Run("INSERT OR IGNORE INTO this_device (id, created_at) VALUES ($id, $now)", ("$id", _device), ("$now", Now()));
             Run("""
@@ -402,15 +419,17 @@ public sealed class Notebook : IDisposable
         {
             using var all = _file.BeginTransaction();
             var spans = SentenceText.HighlightSpans(key.SentenceKey, explanation.Highlight, key.WordStart, key.WordLength);
+            var sentence = (string)Scalar("SELECT sentence FROM lookup WHERE id = $id", ("$id", Text(lookupId)))!;
             Run("""
                 UPDATE lookup SET expression = $expression, dictionary_form = $form, highlight = $highlight,
-                                  highlight_spans = $spans, changed_at = $now
+                                  highlight_spans = $spans, shown_part = $shown, changed_at = $now
                  WHERE id = $id
                 """,
                 ("$id", Text(lookupId)), ("$now", Now()),
                 ("$expression", explanation.Expression), ("$form", explanation.DictionaryForm),
-                ("$highlight", explanation.Highlight), ("$spans", SentenceText.SpansAsText(spans)));
-            AddAnswerRow(lookupId, explanation, call);
+                ("$highlight", explanation.Highlight), ("$spans", SentenceText.SpansAsText(spans)),
+                ("$shown", SentenceText.ShownPart(sentence, spans, key.WordStart, key.WordLength)));
+            AddAnswerRow(lookupId, explanation, call.Model, call.Effort);
             AddModelCall(call, lookupId);
             all.Commit();
         }
@@ -496,31 +515,34 @@ public sealed class Notebook : IDisposable
         Run("""
             INSERT INTO lookup (id, created_at, changed_at, device_id, reading_source_id, reading_app, started_by,
                                 explanation_language, pointed_word, pointed_word_start, expression, dictionary_form,
-                                highlight, highlight_spans, sentence, sentence_key, sent_text)
+                                highlight, highlight_spans, sentence, sentence_key, sent_text, shown_part)
             VALUES ($id, $now, $now, $device, $source, $app, $startedBy,
                     $language, $word, $wordStart, $expression, $form,
-                    $highlight, $spans, $sentence, $sentenceKey, $sentText)
+                    $highlight, $spans, $sentence, $sentenceKey, $sentText, $shown)
             """,
             ("$id", Text(id)), ("$now", Now()), ("$device", _device),
             ("$source", ReadingSourceFor(lookup)), ("$app", lookup.ReadingApp), ("$startedBy", lookup.StartedBy),
             ("$language", lookup.Key.ExplanationLanguage), ("$word", lookup.PointedWord), ("$wordStart", lookup.Key.WordStart),
             ("$expression", explanation.Expression), ("$form", explanation.DictionaryForm),
             ("$highlight", explanation.Highlight), ("$spans", SentenceText.SpansAsText(spans)),
-            ("$sentence", lookup.Sentence), ("$sentenceKey", lookup.Key.SentenceKey), ("$sentText", lookup.SentText));
-        AddAnswerRow(id, explanation, call);
+            ("$sentence", lookup.Sentence), ("$sentenceKey", lookup.Key.SentenceKey), ("$sentText", lookup.SentText),
+            ("$shown", SentenceText.ShownPart(lookup.Sentence, spans, lookup.Key.WordStart, lookup.Key.WordLength)));
+        foreach (var rejected in lookup.RejectedBefore)
+            AddAnswerRow(id, rejected.Explanation, rejected.Model, rejected.Effort, isRejected: true);
+        AddAnswerRow(id, explanation, call.Model, call.Effort);
         return id;
     }
 
     /// <summary>Adds an answer after those the Lookup already has.</summary>
-    private void AddAnswerRow(Guid lookupId, Explanation explanation, ModelCall call) => Run("""
-        INSERT INTO answer (id, created_at, changed_at, device_id, lookup_id, position, lines, prompt_version, model, effort)
+    private void AddAnswerRow(Guid lookupId, Explanation explanation, string model, string effort, bool isRejected = false) => Run("""
+        INSERT INTO answer (id, created_at, changed_at, device_id, lookup_id, position, lines, prompt_version, model, effort, rejected)
         VALUES ($id, $now, $now, $device, $lookup,
                 (SELECT COALESCE(MAX(position), 0) + 1 FROM answer WHERE lookup_id = $lookup),
-                $lines, $prompt, $model, $effort)
+                $lines, $prompt, $model, $effort, $rejected)
         """,
         ("$id", NewId()), ("$now", Now()), ("$device", _device), ("$lookup", Text(lookupId)),
         ("$lines", explanation.AsText()), ("$prompt", MeaningEngineSetup.PromptVersion),
-        ("$model", call.Model), ("$effort", call.Effort));
+        ("$model", model), ("$effort", effort), ("$rejected", isRejected ? 1 : 0));
 
     /// <summary>The id of the page's Reading Source, made now when this is the first Lookup on the page.</summary>
     private string ReadingSourceFor(NewLookup lookup)

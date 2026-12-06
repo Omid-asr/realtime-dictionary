@@ -10,6 +10,7 @@
  * @property {string} sentence   The whole sentence; for a heading, a caption, a list item, a table cell, a button or a label, its whole text.
  * @property {string} before     A little of the text before the sentence: the sentence before it, or "".
  * @property {string} after      A little of the text after the sentence: the sentence after it, or "".
+ * @property {string} paragraph  The text of the block around the sentence, as much of it as tells its language.
  * @property {Element} block     The paragraph, heading, list item... the word sits in.
  * @property {(start: number, length: number) => Range | null} placeOf
  *   Where a stretch of the sentence is in the page: `start` is counted like `wordStart`.
@@ -60,6 +61,15 @@ const ABBREVIATION_AT_END = /(?:^|[\s(\[“"'‘])(?:Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|
 
 /** How much of the text before and after the sentence goes along as context. */
 const CONTEXT_LENGTH = 300;
+
+/** How much of the block's text on each side of the sentence is read to tell its language. */
+const PARAGRAPH_LENGTH = 500;
+
+/** A sentence of more words than this is no sentence the segmenter could end: only a part of it is sent. */
+const LONGEST_SENTENCE_WORDS = 300;
+
+/** How many words on each side of the pointed word go along when only a part of a sentence is sent. */
+const WORDS_ON_EACH_SIDE = 150;
 
 /** How far, in pieces of text, the context is looked for beside a block. */
 const CONTEXT_IS_WITHIN_PIECES = 60;
@@ -185,18 +195,37 @@ function withSentence(block, { text, placeOf }, index, word) {
   // The sentence before and the one after: in this block, or in the text next to it.
   const before = at > 0 ? sentenceIn(text, parts[at - 1]) : sentenceBeside(block, 'before');
   const after = at + 1 < parts.length ? sentenceIn(text, parts[at + 1]) : sentenceBeside(block, 'after');
-  const sentenceStart = parts[at].start + lead;
-  const sentence = raw.trim();
+  const whole = raw.trim();
+  const part = partToSend(whole, index - (parts[at].start + lead));
+  const sentenceStart = parts[at].start + lead + part.start;
+  const sentence = whole.slice(part.start, part.end);
   return {
     word,
     wordStart: index - sentenceStart,
     sentence,
     before: before.slice(-CONTEXT_LENGTH),
     after: after.slice(0, CONTEXT_LENGTH),
+    paragraph: text.slice(Math.max(0, sentenceStart - PARAGRAPH_LENGTH), sentenceStart + sentence.length + PARAGRAPH_LENGTH),
     block,
     placeOf: (start, length) =>
       start >= 0 && length > 0 && start + length <= sentence.length ? placeOf(sentenceStart + start, length) : null,
   };
+}
+
+/**
+ * The part of a sentence that is sent: all of it; or, when no sentence end was found
+ * within about 300 words, about 150 words on each side of the pointed word.
+ *
+ * @param {string} sentence
+ * @param {number} wordAt  Where the pointed word starts in it.
+ */
+function partToSend(sentence, wordAt) {
+  const words = [...sentence.matchAll(/\S+/g)];
+  if (words.length <= LONGEST_SENTENCE_WORDS) return { start: 0, end: sentence.length };
+  const pointed = words.findLastIndex((word) => word.index <= wordAt);
+  const first = words[Math.max(0, pointed - WORDS_ON_EACH_SIDE)];
+  const last = words[Math.min(words.length - 1, pointed + WORDS_ON_EACH_SIDE)];
+  return { start: first.index, end: last.index + last[0].length };
 }
 
 /**

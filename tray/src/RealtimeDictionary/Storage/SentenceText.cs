@@ -8,6 +8,9 @@ namespace RealtimeDictionary.Storage;
 /// </summary>
 public static class SentenceText
 {
+    /// <summary>A sentence of more words than this is shown in part in the Notebook.</summary>
+    public const int ShownWholeUpToWords = 40;
+
     /// <summary>
     /// The sentence as it is compared: without spaces at its ends, and with one kind of
     /// quote and apostrophe. The same sentence copied from two pages is then one sentence.
@@ -69,6 +72,60 @@ public static class SentenceText
 
         static int Reach((int Start, int Length)[] spans) => spans[^1].Start + spans[^1].Length - spans[0].Start;
     }
+
+    /// <summary>
+    /// The part of a long sentence that the Notebook shows: the clauses that hold the pointed
+    /// word and every HIGHLIGHT word, and the clauses beside them, one at a time on each side,
+    /// while the part stays within 40 words; "…" stands where it was cut. A clause ends at a
+    /// comma, a semicolon or a colon before a space, or at a dash. Null when the sentence has
+    /// no more than 40 words, or nothing of it can be left out: it is shown whole.
+    /// </summary>
+    /// <param name="spans">Where the HIGHLIGHT words are in the sentence.</param>
+    public static string? ShownPart(string sentence, IReadOnlyList<(int Start, int Length)> spans, int wordStart, int wordLength)
+    {
+        if (WordsIn(sentence) <= ShownWholeUpToWords) return null;
+
+        var clauses = ClausesOf(sentence);
+        int ClauseAt(int at) => clauses.FindIndex(clause => at < clause.End);
+        var first = ClauseAt(spans.Select(span => span.Start).Append(wordStart).Min());
+        var last = ClauseAt(spans.Select(span => span.Start + span.Length).Append(wordStart + wordLength).Max() - 1);
+        int WordsFrom(int from, int to) => WordsIn(sentence[clauses[from].Start..clauses[to].End]);
+
+        for (var grew = true; grew;)
+        {
+            grew = false;
+            if (first > 0 && WordsFrom(first - 1, last) <= ShownWholeUpToWords) (first, grew) = (first - 1, true);
+            if (last < clauses.Count - 1 && WordsFrom(first, last + 1) <= ShownWholeUpToWords) (last, grew) = (last + 1, true);
+        }
+
+        if (first == 0 && last == clauses.Count - 1) return null;
+        var part = sentence[clauses[first].Start..clauses[last].End].Trim();
+        if (last < clauses.Count - 1) part = part.TrimEnd(',', ';', ':', '—', '–', '-', ' ') + "…";
+        if (first > 0) part = "…" + part;
+        return part;
+    }
+
+    /// <summary>The clauses of a sentence, as [start, end) places that follow one another and cover it.</summary>
+    private static List<(int Start, int End)> ClausesOf(string sentence)
+    {
+        var clauses = new List<(int Start, int End)>();
+        var start = 0;
+        for (var i = 0; i < sentence.Length - 1; i++)
+        {
+            var c = sentence[i];
+            var spaceAfter = char.IsWhiteSpace(sentence[i + 1]);
+            var endsClause = c is ',' or ';' or ':' ? spaceAfter
+                : c is '—' or '–' || (c == '-' && spaceAfter && i > 0 && char.IsWhiteSpace(sentence[i - 1]));
+            if (!endsClause) continue;
+            clauses.Add((start, i + 1));
+            start = i + 1;
+        }
+        clauses.Add((start, sentence.Length));
+        return clauses;
+    }
+
+    /// <summary>How many words a text has: the pieces between spaces.</summary>
+    private static int WordsIn(string text) => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
 
     /// <summary>Whether any of these places in a sentence shares a character with any of those.</summary>
     public static bool Overlap(IEnumerable<(int Start, int Length)> these, IReadOnlyList<(int Start, int Length)> those) =>

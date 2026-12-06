@@ -47,7 +47,10 @@ public sealed record ExplainEvent
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Saved { get; init; }
 
-    /// <summary>On end: the saved Lookup's id.</summary>
+    /// <summary>
+    /// On end: the id that the links under the answer ask by. The saved Lookup's; or, for
+    /// a name, which is not saved, the id it is remembered by until the tray app closes.
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? LookupId { get; init; }
 
@@ -59,5 +62,8 @@ public sealed record ExplainEvent
     public static ExplainEvent Line(string label, string text) => new() { Type = "line", Label = label, Text = text };
     public static ExplainEvent Restart() => new() { Type = "restart" };
     public static ExplainEvent End(Guid? savedAs) => new() { Type = "end", Saved = savedAs is not null, LookupId = savedAs };
+
+    /// <summary>The end of an answer that is not saved; a name's is remembered by an id.</summary>
+    public static ExplainEvent EndNotSaved(Guid? rememberedAs) => new() { Type = "end", Saved = false, LookupId = rememberedAs };
     public static ExplainEvent Notice(string kind) => new() { Type = "notice", Kind = kind };
 }

@@ -43,6 +43,15 @@ public static class Sentences
 
     public static string TypeOf(JsonElement e) => e.GetProperty("type").GetString()!;
 
+    /// <summary>The last line event of a reply with this label.</summary>
+    public static JsonElement LineEvent(IEnumerable<JsonElement> events, string label) =>
+        events.Last(e => TypeOf(e) == "line" && e.GetProperty("label").GetString() == label);
+
+    /// <summary>What the reader's turn of one request to Claude says: the request's one message.</summary>
+    /// <param name="request">Which request, counted from 0.</param>
+    public static string ReadersTurn(TrayUnderTest tray, int request) =>
+        Assert.Single(tray.Claude.Requests[request].Json.GetProperty("messages").EnumerateArray()).GetProperty("content").GetString()!;
+
     /// <summary>
     /// The Explanation's lines as a panel would show them at the end: each label once, its
     /// pieces joined, and everything before a "restart" event forgotten.
