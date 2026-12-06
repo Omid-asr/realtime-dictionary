@@ -164,11 +164,14 @@ public class MainWindowTests
         using var smallPage = await stranger.GetAsync("/app/small");
         using var settings = await stranger.GetAsync("/app/api/settings");
         using var overview = await stranger.GetAsync("/app/api/overview");
+        using var notebook = await stranger.GetAsync("/app/api/notebook");
+        using var lookup = await stranger.GetAsync($"/app/api/notebook/{Guid.CreateVersion7()}");
         using var key = await stranger.PostAsync("/app/api/key", JsonContent.Create(new { key = AnotherKey }));
         using var open = await stranger.PostAsync("/app/api/open-main-window", JsonContent.Create(new { section = "notebook" }));
         using var exit = await stranger.PostAsync("/app/api/exit", null);
 
-        Assert.All([page, smallPage, settings, overview, key, open, exit], reply => Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode));
+        Assert.All([page, smallPage, settings, overview, notebook, lookup, key, open, exit],
+            reply => Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode));
         Assert.Equal(TrayUnderTest.TestApiKey, new ApiKeyStore(tray.DataFolder).Read());
         Assert.False(tray.ExitAsked.Task.IsCompleted, who);
         Assert.Empty(tray.MainWindowAsked);
@@ -373,7 +376,7 @@ public class MainWindowTests
 
         var setting = Assert.Single(tray.Notebook.Rows("setting"), row => (string?)row["name"] == "start-with-windows");
         Assert.Equal("false", setting["value"]);
-        Assert.Equal(4L, tray.Notebook.Version);
+        Assert.True(tray.Notebook.Version >= 4);   // the settings table came with version 4
         // Ready for syncing and accounts, like every record.
         Assert.Equal(7, Guid.Parse((string)setting["id"]!).Version);
         Assert.Equal(Assert.Single(tray.Notebook.Rows("this_device"))["id"], setting["device_id"]);

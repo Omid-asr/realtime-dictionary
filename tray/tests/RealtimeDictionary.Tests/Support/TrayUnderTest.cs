@@ -68,7 +68,19 @@ public sealed class TrayUnderTest : IAsyncDisposable
         };
         try
         {
-            tray.Server = await TrayServer.StartAsync(tray._options);
+            for (var tries = 1; ; tries++)
+            {
+                try
+                {
+                    tray.Server = await TrayServer.StartAsync(tray._options);
+                    break;
+                }
+                catch (IOException) when (ports is null && tries < 5)
+                {
+                    // A test running beside this one took the free port first: another one is found.
+                    tray._options = tray._options with { Ports = [FreePort()] };
+                }
+            }
         }
         catch
         {
@@ -136,6 +148,23 @@ public sealed class TrayUnderTest : IAsyncDisposable
     public async Task<JsonElement> OverviewAsync()
     {
         using var reply = await Window.GetAsync("/app/api/overview");
+        reply.EnsureSuccessStatusCode();
+        return await reply.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    /// <summary>A page of the Notebook's list, as the main window reads it.</summary>
+    /// <param name="query">The order, filter, search and where the page starts, as in "?order=az&amp;from=50".</param>
+    public async Task<JsonElement> NotebookAsync(string query = "")
+    {
+        using var reply = await Window.GetAsync($"/app/api/notebook{query}");
+        reply.EnsureSuccessStatusCode();
+        return await reply.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    /// <summary>One Lookup in full, as the main window reads it when its row is clicked.</summary>
+    public async Task<JsonElement> LookupInFullAsync(string lookupId)
+    {
+        using var reply = await Window.GetAsync($"/app/api/notebook/{lookupId}");
         reply.EnsureSuccessStatusCode();
         return await reply.Content.ReadFromJsonAsync<JsonElement>();
     }

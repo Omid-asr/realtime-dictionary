@@ -5,6 +5,7 @@
 <title>دیکشنری</title>
 <link rel="stylesheet" href="windows.css">
 <script src="windows.js" defer></script>
+<script src="notebook.js" defer></script>
 <script src="main-window.js" defer></script>
 </head>
 <body>
@@ -41,7 +42,24 @@
 
     <section id="notebook" hidden>
       <h2>دفترچه‌ی کلمه‌ها</h2>
-      <p class="hint">این بخش در مرحله‌های بعد ساخته می‌شود.</p>
+      <div class="nb-tools">
+        <input id="nb-search" type="search" placeholder="جست‌وجو در دفترچه…" aria-label="جست‌وجو در دفترچه" autocomplete="off" spellcheck="false">
+        <span class="seg" id="nb-orders" role="group" aria-label="ترتیب">
+          <button data-order="newest" class="on" aria-pressed="true">تازه‌ترین</button>
+          <button data-order="source" aria-pressed="false">بر اساس منبع</button>
+          <button data-order="az" aria-pressed="false">الفبا</button>
+        </span>
+      </div>
+      <div class="chips" id="nb-filters"><span>فقط:</span>
+        <button class="chipb" data-filter="flagged" aria-pressed="false">«جواب خوب نبود»</button>
+        <button class="chipb" data-filter="rejected" aria-pressed="false">معنیِ ردشده</button>
+        <button class="chipb" data-filter="general" aria-pressed="false">عمومی</button>
+        <button class="chipb" data-filter="known" aria-pressed="false">بلدم</button>
+      </div>
+      <p class="hint" id="nb-count"></p>
+      <div id="nb-list"></div>
+      <p class="hint nb-empty" id="nb-empty" hidden></p>
+      <button class="btn nb-next" id="nb-next" hidden>کلمه‌های بیشتر</button>
     </section>
 
     <section id="lookup" hidden>

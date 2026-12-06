@@ -25,6 +25,7 @@ function show(next) {
   history.replaceState(null, "", `#${next}`);
   render();
   if (next === "key") byId("key-input").focus();
+  if (next === "notebook") notebookSection.shown();
 }
 
 /** The section the address asks for, or null. */
@@ -121,7 +122,7 @@ document.addEventListener("click", async event => {
       flash("تنظیم ذخیره نشد. دوباره امتحان کنید.");
     }
   } else if (target.closest("#key-cancel")) {
-    byId("key-input").value = "";
+    /** @type {HTMLInputElement} */ (byId("key-input")).value = "";
     byId("key-error").hidden = true;
     show(backFromKey);
   } else if (target.closest("#exit")) {
@@ -159,7 +160,10 @@ byId("key-form").addEventListener("submit", async event => {
 });
 
 // Lookups made, or the key found refused, while the window was in the background.
-window.addEventListener("focus", load);
+window.addEventListener("focus", () => {
+  load();
+  if (section === "notebook") notebookSection.shown();
+});
 
 // The small window by the clock opens this window on a section.
 window.addEventListener("hashchange", () => {
@@ -167,8 +171,12 @@ window.addEventListener("hashchange", () => {
   if (asked && asked !== section) show(asked);
 });
 
-// On the first start, before a key is entered, the window opens on the page that asks for it.
+/** The section the window opens on: the one the address asks for; on the first start, before a key is entered, the page that asks for it. */
+function firstSection() {
+  return askedSection() ?? (settings && !settings.key.entered ? "key" : "overview");
+}
+
 (async () => {
   await load();
-  show(askedSection() ?? (settings && !settings.key.entered ? "key" : "overview"));
+  show(firstSection());
 })();

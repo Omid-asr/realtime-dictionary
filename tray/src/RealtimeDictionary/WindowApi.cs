@@ -31,6 +31,7 @@ internal sealed class WindowApi(
         {
             [""] = ("main-window.html", "text/html; charset=utf-8"),
             ["main-window.js"] = ("main-window.js", "text/javascript; charset=utf-8"),
+            ["notebook.js"] = ("notebook.js", "text/javascript; charset=utf-8"),
             ["small"] = ("small-window.html", "text/html; charset=utf-8"),
             ["small-window.js"] = ("small-window.js", "text/javascript; charset=utf-8"),
             // What both windows share: the look, and the month's figures with the cost bar.
@@ -39,6 +40,27 @@ internal sealed class WindowApi(
             // The panel's own font file, built into the app from the extension's folder.
             ["fonts/Vazirmatn-Variable.woff2"] = ("fonts.Vazirmatn-Variable.woff2", "font/woff2"),
         };
+
+    /// <summary>How many Lookups a page of the Notebook's list holds.</summary>
+    private const int NotebookPageSize = 50;
+
+    /// <summary>The orders of the Notebook's list, as the main window names them.</summary>
+    private static readonly IReadOnlyDictionary<string, NotebookOrder> NotebookOrders = new Dictionary<string, NotebookOrder>
+    {
+        ["newest"] = NotebookOrder.Newest,
+        ["source"] = NotebookOrder.BySource,
+        ["az"] = NotebookOrder.AToZ,
+    };
+
+    /// <summary>The filters of the Notebook's list, as the main window names them; "" is none.</summary>
+    private static readonly IReadOnlyDictionary<string, NotebookFilter> NotebookFilters = new Dictionary<string, NotebookFilter>
+    {
+        [""] = NotebookFilter.None,
+        ["flagged"] = NotebookFilter.Flagged,
+        ["rejected"] = NotebookFilter.Rejected,
+        ["general"] = NotebookFilter.General,
+        ["known"] = NotebookFilter.Known,
+    };
 
     /// <summary>The main window's sections, as its page names them.</summary>
     private static readonly HashSet<string> Sections = ["overview", "notebook", "lookup", "panel", "sites", "app", "key"];
@@ -82,6 +104,19 @@ internal sealed class WindowApi(
 
         app.MapGet("/app/api/overview", () => Results.Json(Overview(), json));
 
+        app.MapGet("/app/api/notebook", (string? order, string? filter, string? search, int? from) =>
+        {
+            if (from < 0
+                || !NotebookOrders.TryGetValue(order ?? "newest", out var inOrder)
+                || !NotebookFilters.TryGetValue(filter ?? "", out var only))
+                return Results.BadRequest();
+            var page = notebook.List(new NotebookQuery(inOrder, only, search ?? ""), from ?? 0, NotebookPageSize);
+            return Results.Json(new { total = page.Total, lookups = page.Rows.Select(RowShown) }, json);
+        });
+
+        app.MapGet("/app/api/notebook/{lookupId:guid}", (Guid lookupId) =>
+            notebook.InFull(lookupId) is { } lookup ? Results.Json(InFullShown(lookup), json) : Results.NotFound());
+
         app.MapPost("/app/api/open-main-window", async (HttpContext context) =>
         {
             if (await TrayServer.ReadAsync<MainWindowRequest>(context) is not { } request
@@ -97,6 +132,51 @@ internal sealed class WindowApi(
             return Results.NoContent();
         });
     }
+
+    /// <summary>A row of the Notebook's list as the main window gets it. No address is in it.</summary>
+    private static Dictionary<string, object?> RowShown(NotebookRow row) => new()
+    {
+        ["id"] = row.LookupId,
+        ["expression"] = row.Expression,
+        ["sentence"] = row.Sentence,
+        ["bold"] = Pairs(row.Bold),
+        ["short"] = row.Short,
+        ["source"] = new { name = row.Source.Name, website = row.Source.Website, general = row.Source.General },
+        ["createdAt"] = row.CreatedAt,
+        ["seen"] = row.Seen,
+        ["group"] = row.Group,
+    };
+
+    /// <summary>
+    /// A Lookup in full as its row opens: the row, and the answer the panel showed as its
+    /// labelled lines (the kind also in the Explanation Language), with any More.
+    /// </summary>
+    private static Dictionary<string, object?> InFullShown(LookupInFull lookup)
+    {
+        var shown = RowShown(lookup.Row);
+        shown["language"] = lookup.ExplanationLanguage;
+        shown["answer"] = LinesShown(lookup.Answer);
+        shown["kind"] = KindLabels.In(lookup.ExplanationLanguage, lookup.Answer.Line("KIND"));
+        if (lookup.More is { } more)
+        {
+            // The Example comes without the model's [[ ]] marks, and says where the marked words are.
+            var (example, marks) = MarkedText.Read(more.Line("EXAMPLE"));
+            var lines = LinesShown(more);
+            if (lines.ContainsKey("EXAMPLE")) lines["EXAMPLE"] = example;
+            shown["more"] = new { lines, exampleMarks = Pairs(marks) };
+        }
+        else
+        {
+            shown["more"] = null;
+        }
+        return shown;
+    }
+
+    private static Dictionary<string, string> LinesShown(LabelledAnswer answer) =>
+        answer.Lines.DistinctBy(line => line.Label).ToDictionary(line => line.Label, line => line.Text);
+
+    private static IEnumerable<int[]> Pairs(IEnumerable<(int Start, int Length)> spans) =>
+        spans.Select(span => new[] { span.Start, span.Length });
 
     private object Settings() => new
     {

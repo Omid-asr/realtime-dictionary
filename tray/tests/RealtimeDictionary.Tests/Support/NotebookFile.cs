@@ -52,12 +52,25 @@ public sealed class NotebookFile(string dataFolder)
         return names;
     }
 
-    /// <summary>Opens the file for reading only, beside the app that has it open.</summary>
-    private SqliteConnection Open()
+    /// <summary>
+    /// Changes the file beside the app that has it open, for what the app can't do yet or
+    /// what a test needs in bulk: a mark set from the Notebook later, thousands of Lookups.
+    /// </summary>
+    public void Change(string sql, params (string Name, object? Value)[] values)
+    {
+        using var file = Open(SqliteOpenMode.ReadWrite);
+        using var command = file.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in values) command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Opens the file, for reading only unless asked, beside the app that has it open.</summary>
+    private SqliteConnection Open(SqliteOpenMode mode = SqliteOpenMode.ReadOnly)
     {
         var file = new SqliteConnection(new SqliteConnectionStringBuilder
         {
-            DataSource = Path, Mode = SqliteOpenMode.ReadOnly, Pooling = false,
+            DataSource = Path, Mode = mode, Pooling = false,
         }.ToString());
         file.Open();
         return file;

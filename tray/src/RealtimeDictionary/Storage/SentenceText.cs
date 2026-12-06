@@ -105,6 +105,32 @@ public static class SentenceText
         return part;
     }
 
+    /// <summary>
+    /// The sentence as the Notebook shows it, and where the Expression's words are in that:
+    /// the whole sentence, or for a long one its <see cref="ShownPart"/>.
+    /// </summary>
+    /// <param name="shownPart">The part kept for a long sentence, or null.</param>
+    /// <param name="spans">Where the HIGHLIGHT words are in the whole sentence.</param>
+    public static (string Text, IReadOnlyList<(int Start, int Length)> Spans) Shown(
+        string sentence, string? shownPart, IReadOnlyList<(int Start, int Length)> spans)
+    {
+        if (shownPart is null) return (sentence, spans);
+        // The part is a piece of the sentence, with "…" where it was cut: find the piece that holds the words.
+        foreach (var lead in shownPart.StartsWith('…') ? new[] { 1, 0 } : [0])
+        foreach (var tail in shownPart.EndsWith('…') ? new[] { 1, 0 } : [0])
+        {
+            if (lead + tail > shownPart.Length) continue;
+            var piece = shownPart[lead..^tail];
+            for (var at = sentence.IndexOf(piece, StringComparison.Ordinal); at >= 0; at = sentence.IndexOf(piece, at + 1, StringComparison.Ordinal))
+            {
+                if (spans.All(span => span.Start >= at && span.Start + span.Length <= at + piece.Length))
+                    return (shownPart, [.. spans.Select(span => (span.Start - at + lead, span.Length))]);
+            }
+        }
+        // Not a piece of this sentence (it never happens): the sentence is shown whole.
+        return (sentence, spans);
+    }
+
     /// <summary>The clauses of a sentence, as [start, end) places that follow one another and cover it.</summary>
     private static List<(int Start, int End)> ClausesOf(string sentence)
     {

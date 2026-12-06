@@ -9,6 +9,7 @@
 :root {
   --fa: "Vazirmatn", Tahoma, sans-serif;
   --ui: "Segoe UI", system-ui, sans-serif;
+  --serif: Georgia, serif;
   --bg: #ffffff; --fg: #1d1d1f; --muted: #6b6860; --line: #e6e2d9; --soft: #f6f4ef;
   --accent: #2b65d9; --accent-soft: #edf2fc;
   --ok: #1e8a4c; --warn: #b26a00; --warn-bg: #fff4d6; --stop: #b3261e; --stop-bg: #fde9e7;
@@ -80,6 +81,57 @@ h3 { font-size: 13px; color: var(--muted); font-weight: 700; margin: 16px 0 2px;
 .tile { background: var(--soft); border-radius: 10px; padding: 8px 12px; }
 .tile .n { font-size: 21px; font-weight: 700; line-height: 1.4; }
 .tile .t { font-size: 12px; color: var(--muted); }
+
+/* The Notebook: its tools, its list, and a Lookup in full as the panel showed it. */
+.nb-tools { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+.nb-tools input { flex: 1; min-width: 0; font: 13.5px var(--fa); border: 1px solid #cfcabf; border-radius: 8px; padding: 4px 10px; }
+.nb-tools input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.seg { display: inline-flex; flex: none; border: 1px solid #cfcabf; border-radius: 8px; overflow: hidden; }
+.seg button { font: inherit; font-size: 13px; border: 0; background: #fff; padding: 3px 12px; cursor: pointer; color: var(--fg); }
+.seg button + button { border-inline-start: 1px solid #cfcabf; }
+.seg button.on { background: var(--accent); color: #fff; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; align-items: center; font-size: 12px; color: var(--muted); }
+.chipb { font: inherit; font-size: 12px; border: 1px solid #cfcabf; background: #fff; border-radius: 99px; padding: 0 10px; cursor: pointer; color: var(--fg); }
+.chipb:hover { background: var(--soft); }
+.chipb.on { background: var(--accent-soft); border-color: var(--accent); color: #1f4aa8; }
+#nb-count { margin-top: 6px; }
+.nb-empty { margin: 14px 0; font-size: 13.5px; }
+.nb-next { display: block; margin: 12px auto; }
+
+.nb-site { font-weight: 700; font-size: 13.5px; margin: 18px 0 0; padding-bottom: 3px; border-bottom: 2px solid var(--line); }
+.nb-page { font-size: 13px; font-weight: 500; color: var(--muted); margin: 8px 0 0; }
+.nb-word { font: 650 16px/1.4 var(--ui); margin: 16px 0 0; padding-bottom: 3px; border-bottom: 2px solid var(--line); }
+
+.nb-row { border-bottom: 1px solid var(--line); }
+.nb-head { display: block; width: 100%; font: inherit; text-align: inherit; color: inherit; background: none; border: 0; border-radius: 6px; padding: 9px 6px 7px; cursor: pointer; }
+.nb-head:hover, .nb-head[aria-expanded="true"] { background: var(--soft); }
+.nb-head > span { display: block; }
+.nb-row .en { font-family: var(--ui); font-size: 13.5px; line-height: 1.5; }
+.nb-row .en .x { font-weight: 650; margin-right: 10px; }
+.nb-row .en .snt { color: var(--muted); font-family: var(--serif); font-size: 14px; }
+.nb-row .en .snt b { color: var(--fg); font-weight: 600; }
+.nb-row .meta { font-size: 12px; color: var(--muted); }
+
+.nb-full { margin: 2px 6px 12px; padding: 10px 16px 8px; border: 1px solid var(--line); border-radius: 10px; }
+.nb-full :empty { display: none; }
+.nb-full [dir="ltr"] { font-family: var(--ui); }
+.nb-full [dir="rtl"] { font-family: var(--fa); }
+.nb-full .pronunciation { color: var(--muted); font-size: 13.5px; }
+.nb-full .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.nb-full .expression { font-size: 21px; font-weight: 650; line-height: 1.3; }
+.nb-full .kind { padding: 1px 8px; border-radius: 99px; background: var(--accent-soft); color: #2c4d8f; font-size: 12px; white-space: nowrap; }
+.nb-full .meaning, .nb-full .equivalents { margin: 0 0 6px; font-size: 15.5px; line-height: 1.9; }
+.nb-full .equivalents { font-weight: 600; }
+.nb-full .more { margin: 3px 0 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.nb-full .example { font-size: 15px; line-height: 1.6; }
+.nb-full .example mark { background: #ffe68f; color: var(--fg); border-radius: 2px; }
+.nb-full .example-in-persian { margin-top: 2px; color: var(--muted); font-size: 14.5px; line-height: 1.9; }
+.nb-full .difference, .nb-full .detail, .nb-full .watch-out { margin-top: 6px; font-size: 14.5px; line-height: 1.9; }
+.nb-full .detail { line-height: 1.6; }
+.nb-full .difference::before, .nb-full .watch-out::before { color: var(--muted); font-size: 12.5px; }
+.nb-full .difference::before { content: "تفاوت: "; }
+.nb-full .watch-out::before { content: "دقت کنید: "; }
+.nb-full .seen { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
 
 /* The small window by the clock: as tall as what it shows. */
 body.small { height: auto; }

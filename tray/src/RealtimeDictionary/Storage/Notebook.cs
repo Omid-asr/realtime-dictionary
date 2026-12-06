@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Microsoft.Data.Sqlite;
 using RealtimeDictionary.MeaningEngine;
 
@@ -63,10 +64,85 @@ public sealed record MonthFigures(int Lookups, int Rejected, int Flagged, long C
         : null;
 }
 
+/// <summary>A Reading Source as the Notebook shows it. A web page's address is never part of it.</summary>
+/// <param name="General">Whether this is General, the Reading Source of Lookups whose reading app gave no title.</param>
+public sealed record SourceShown(Guid Id, string Name, string? Website, bool General);
+
+/// <summary>How the Notebook's list is put in order.</summary>
+public enum NotebookOrder
+{
+    /// <summary>The newest Lookup first.</summary>
+    Newest,
+
+    /// <summary>
+    /// By Reading Source: the pages of one website together, the website read last first,
+    /// and in it the page read last first; within a page, the newest Lookup first.
+    /// </summary>
+    BySource,
+
+    /// <summary>By the Expression's dictionary form, A to Z; one Expression's Lookups together, the newest first.</summary>
+    AToZ,
+}
+
+/// <summary>
+/// Which Lookups the Notebook's list shows. Lookups of a Known Expression show only under
+/// <see cref="Known"/>; every other filter, and none, leaves them out.
+/// </summary>
+public enum NotebookFilter
+{
+    /// <summary>Every Lookup whose Expression isn't Known.</summary>
+    None,
+
+    /// <summary>The Lookups the reader Flagged («جواب خوب نبود»).</summary>
+    Flagged,
+
+    /// <summary>The Lookups with an answer the reader rejected with "Not this meaning?".</summary>
+    Rejected,
+
+    /// <summary>The Lookups in General, the Reading Source of reading apps that give no title.</summary>
+    General,
+
+    /// <summary>The Lookups of the Expressions the reader marked Known («بلدم»).</summary>
+    Known,
+}
+
+/// <summary>What the Notebook's list shows, and in which order.</summary>
+/// <param name="Search">
+/// What the search box holds: only Lookups whose Expression, sentence or Persian hold every
+/// word of it are shown (<see cref="NotebookSearch"/>).
+/// </param>
+public sealed record NotebookQuery(
+    NotebookOrder Order = NotebookOrder.Newest, NotebookFilter Filter = NotebookFilter.None, string Search = "");
+
+/// <summary>A row of the Notebook's list: one saved Lookup, as the reader reviews it.</summary>
+/// <param name="Expression">The Expression in its dictionary form.</param>
+/// <param name="Sentence">The sentence, or for a long one the part of it the Notebook shows.</param>
+/// <param name="Bold">Where the Expression's words are in <paramref name="Sentence"/>.</param>
+/// <param name="Short">The short meaning: the Persian equivalents, or the meaning when there are none.</param>
+/// <param name="CreatedAt">When the Lookup was made, in UTC, as the file has it.</param>
+/// <param name="Seen">How many times the reader has seen it: once, and once more for each repeat.</param>
+/// <param name="Group">
+/// The group the row is in, the same for every row of it: its Reading Source when the list
+/// is by Reading Source, its Expression when it is A–Z, none when it is newest first.
+/// </param>
+public sealed record NotebookRow(
+    Guid LookupId, string Expression, string Sentence, IReadOnlyList<(int Start, int Length)> Bold, string Short,
+    SourceShown Source, string CreatedAt, int Seen, string? Group = null);
+
+/// <summary>A saved Lookup in full, as its row opens in the Notebook.</summary>
+/// <param name="Answer">The answer the panel shows: the last one not rejected, or the last one when every one was.</param>
+/// <param name="More">The More the reader opened under that answer, if any.</param>
+public sealed record LookupInFull(NotebookRow Row, string ExplanationLanguage, Explanation Answer, LabelledAnswer? More);
+
+/// <summary>A page of the Notebook's list.</summary>
+/// <param name="Total">How many Lookups the whole list has.</param>
+public sealed record NotebookPage(int Total, IReadOnlyList<NotebookRow> Rows);
+
 /// <summary>
 /// The Notebook: one SQLite file in the app's data folder, opened only by the tray app.
 /// It holds the saved Lookups with their answers and any More, the Reading Sources, the
-/// repeats, the cost ledger and the app's settings. It is also the cache: a repeat is answered from here.
+/// repeats, the Known marks, the cost ledger and the app's settings. It is also the cache:
+/// a repeat is answered from here.
 ///
 /// Every record is made ready for syncing with the phone later: its id is made on this
 /// device and begins with the time (UUIDv7), it carries its created and changed times,
@@ -239,6 +315,31 @@ public sealed class Notebook : IDisposable
         """;
 
     /// <summary>
+    /// Added on 2026-12-06 to files of version 4: the Expressions the reader marked Known.
+    /// The mark belongs to an Expression, by its dictionary form, not to one Lookup; taking
+    /// it off sets the deleted mark.
+    /// </summary>
+    private const string KnownTable = """
+        CREATE TABLE known (
+            id               TEXT PRIMARY KEY,
+            created_at       TEXT NOT NULL,
+            changed_at       TEXT NOT NULL,
+            device_id        TEXT NOT NULL,
+            owner_id         TEXT,
+            deleted          INTEGER NOT NULL DEFAULT 0,
+            dictionary_form  TEXT NOT NULL   -- as the Notebook compares it: no spaces at its ends, lower case, one kind of quote
+        );
+        CREATE INDEX known_by_form ON known (dictionary_form);
+
+        PRAGMA user_version = 5;
+        """;
+
+    /// <summary>Whether the Expression of Lookup "l" is marked Known.</summary>
+    private const string IsKnown = """
+        EXISTS (SELECT 1 FROM known k WHERE k.dictionary_form = rtd_form_key(l.dictionary_form) AND k.deleted = 0)
+        """;
+
+    /// <summary>
     /// The id of the answer of Lookup "l" that is shown: the last one not rejected. When
     /// the reader rejected every one and no other came, the last one is still shown.
     /// </summary>
@@ -264,6 +365,7 @@ public sealed class Notebook : IDisposable
     {
         _file = file;
         _clock = clock;
+        AddFunctions();
         using (var setUp = _file.BeginTransaction())
         {
             // A file is brought up to date one version at a time; nothing already in it changes.
@@ -271,6 +373,7 @@ public sealed class Notebook : IDisposable
             if ((long)Scalar("PRAGMA user_version")! == 1) Run(MoreTable);
             if ((long)Scalar("PRAGMA user_version")! == 2) Run(ShownPartColumn);
             if ((long)Scalar("PRAGMA user_version")! == 3) Run(SettingTable);
+            if ((long)Scalar("PRAGMA user_version")! == 4) Run(KnownTable);
             _device = (string?)Scalar("SELECT id FROM this_device") ?? NewId();
             Run("INSERT OR IGNORE INTO this_device (id, created_at) VALUES ($id, $now)", ("$id", _device), ("$now", Now()));
             Run("""
@@ -544,6 +647,147 @@ public sealed class Notebook : IDisposable
         }
     }
 
+    /// <summary>A page of the Notebook's list.</summary>
+    /// <param name="from">How many Lookups of the list come before the page.</param>
+    public NotebookPage List(NotebookQuery query, int from, int pageSize)
+    {
+        // The order, and the group each row of it is shown under.
+        (string Order, Func<NotebookRow, string?> GroupOf) arranged = query.Order switch
+        {
+            NotebookOrder.BySource => ("""
+                MAX(l.created_at) OVER (PARTITION BY COALESCE(s.website, s.id)) DESC, COALESCE(s.website, s.id),
+                MAX(l.created_at) OVER (PARTITION BY s.id) DESC, s.id,
+                l.created_at DESC, l.rowid DESC
+                """, row => Text(row.Source.Id)),
+            // The same Expression's Lookups stay together even where two forms come to the same place.
+            NotebookOrder.AToZ => ("rtd_a_to_z(l.dictionary_form), rtd_form_key(l.dictionary_form), l.created_at DESC, l.rowid DESC",
+                row => FormKey(row.Expression)),
+            _ => ("l.created_at DESC, l.rowid DESC", _ => null),
+        };
+        var (order, groupOf) = arranged;
+        // A Known Expression's Lookups leave the main list only: each filter shows all it names,
+        // so a poor answer stays easy to find, Known or not.
+        var listed = Listed + " AND " + query.Filter switch
+        {
+            NotebookFilter.Flagged => "l.flagged = 1",
+            NotebookFilter.Rejected => "EXISTS (SELECT 1 FROM answer r WHERE r.lookup_id = l.id AND r.rejected = 1 AND r.deleted = 0)",
+            NotebookFilter.General => "l.reading_source_id = $general",
+            NotebookFilter.Known => IsKnown,
+            _ => $"NOT {IsKnown}",
+        };
+        if (!NotebookSearch.IsEmpty(query.Search))
+            listed += " AND rtd_finds($search, l.expression, l.dictionary_form, l.sentence, a.lines)";
+        (string, object?)[] values = [("$search", query.Search), ("$general", Text(GeneralId))];
+        lock (_oneAtATime)
+        {
+            var rows = new List<NotebookRow>();
+            using (var command = Command($"""
+                SELECT {RowColumns}
+                  FROM {listed}
+                 ORDER BY {order}
+                 LIMIT $size OFFSET $from
+                """, [.. values, ("$size", pageSize), ("$from", from)]))
+            {
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    var row = RowFrom(reader);
+                    rows.Add(row with { Group = groupOf(row) });
+                }
+            }
+            return new((int)(long)Scalar($"SELECT COUNT(*) FROM {listed}", values)!, rows);
+        }
+    }
+
+    /// <summary>
+    /// The functions the Notebook's queries use beside SQLite's own. They live in the app,
+    /// not in the file: nothing stored in the file needs them. Each is called once for every
+    /// Lookup a list looks at, so each does little.
+    /// </summary>
+    private void AddFunctions()
+    {
+        _file.CreateFunction<string, string>("rtd_form_key", FormKey, isDeterministic: true);
+        _file.CreateFunction<string, string>("rtd_a_to_z", AToZ, isDeterministic: true);
+        _file.CreateFunction<string, string, string, string, string, bool>("rtd_finds", NotebookSearch.Finds, isDeterministic: true);
+        _file.CreateFunction<string, bool>("rtd_is_name", lines => ExplanationFrom(lines).IsName, isDeterministic: true);
+    }
+
+    /// <summary>
+    /// An Expression's dictionary form as the Notebook compares it: without spaces at its
+    /// ends, in lower case, with one kind of quote and apostrophe.
+    /// </summary>
+    private static string FormKey(string dictionaryForm) => SentenceText.UniformQuotes(dictionaryForm.Trim()).ToLowerInvariant();
+
+    /// <summary>
+    /// An Expression's place from A to Z: its dictionary form in lower case and without
+    /// accents, so "déjà vu" comes among the d's.
+    /// </summary>
+    private static string AToZ(string dictionaryForm)
+    {
+        var letters = new StringBuilder(dictionaryForm.Length);
+        foreach (var c in FormKey(dictionaryForm).Normalize(NormalizationForm.FormD))
+            if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark) letters.Append(c);
+        return letters.ToString();
+    }
+
+    /// <summary>One Lookup of the Notebook's list in full. Null when the list doesn't have it.</summary>
+    public LookupInFull? InFull(Guid lookupId)
+    {
+        lock (_oneAtATime)
+        {
+            using var command = Command($"""
+                SELECT {RowColumns}, l.explanation_language, {SavedMore}
+                  FROM {Listed} AND l.id = $id
+                """, ("$id", Text(lookupId)));
+            using var row = command.ExecuteReader();
+            return row.Read()
+                ? new(RowFrom(row), row.GetString(RowColumnCount), ExplanationFrom(row.GetString(5)), MoreFrom(row, RowColumnCount + 1))
+                : null;
+        }
+    }
+
+    /// <summary>
+    /// The saved Lookups the Notebook lists, each with the answer it shows ("a") and its
+    /// Reading Source ("s"). A Lookup whose answer on show is a name (Another meaning brought
+    /// one) is left out: the Notebook holds only Expressions to learn.
+    /// </summary>
+    private const string Listed = $"""
+        lookup l JOIN answer a ON a.id = {AnswerOnShow}
+                 JOIN reading_source s ON s.id = l.reading_source_id
+         WHERE l.deleted = 0 AND NOT {AnswerIsName}
+        """;
+
+    /// <summary>
+    /// Whether answer "a" is a name, as <see cref="Explanation.IsName"/> decides. A stored
+    /// KIND has no space at its start, so only an answer whose KIND begins "name" (in any
+    /// case: LIKE ignores it) is read by the app; the list doesn't read every answer.
+    /// </summary>
+    private const string AnswerIsName = """
+        CASE WHEN char(10) || a.lines LIKE '%' || char(10) || 'KIND: name%' THEN rtd_is_name(a.lines) ELSE 0 END
+        """;
+
+    /// <summary>What <see cref="RowFrom"/> reads, in its order.</summary>
+    private const string RowColumns = """
+        l.id, l.dictionary_form, l.sentence, l.shown_part, l.highlight_spans, a.lines,
+        s.id, s.name, s.website, l.created_at,
+        (SELECT COUNT(*) FROM repeat r WHERE r.lookup_id = l.id AND r.deleted = 0)
+        """;
+
+    private const int RowColumnCount = 11;
+
+    private static NotebookRow RowFrom(SqliteDataReader row)
+    {
+        var answer = ExplanationFrom(row.GetString(5));
+        var (sentence, bold) = SentenceText.Shown(
+            row.GetString(2), row.IsDBNull(3) ? null : row.GetString(3), SentenceText.SpansFromText(row.GetString(4)));
+        var source = Guid.Parse(row.GetString(6));
+        return new(
+            Guid.Parse(row.GetString(0)), row.GetString(1), sentence, bold,
+            answer.Line("EQUIVALENTS") is { Length: > 0 } equivalents ? equivalents : answer.Line("MEANING"),
+            new(source, row.GetString(7), row.IsDBNull(8) ? null : row.GetString(8), source == GeneralId),
+            row.GetString(9), 1 + row.GetInt32(10));
+    }
+
     /// <summary>This device's value of a setting, or null when it was never set.</summary>
     public string? Setting(string name)
     {
@@ -590,8 +834,6 @@ public sealed class Notebook : IDisposable
                 return Guid.Parse(rows.GetString(0));
         }
         return null;
-
-        static string FormKey(string dictionaryForm) => SentenceText.UniformQuotes(dictionaryForm.Trim()).ToLowerInvariant();
     }
 
     private Guid AddLookup(NewLookup lookup, IReadOnlyList<(int Start, int Length)> spans, ModelCall call)
