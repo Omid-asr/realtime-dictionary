@@ -39,9 +39,11 @@ The agent looked at the panel in Chromium with the extension loaded, against the
 - [x] **Too long, and failed:** each one line in place of the Translation; only the failed one can be clicked.
 - [x] **Across the whole window, at the large text size:** a card below all of the selected text, its text at the large size.
 
-Left for the reader, since it costs money:
+The reader checked this one, since it costs money (2026-12-07, in Chrome, with the installed copy):
 
-- [ ] **A real Translation through the real model:** select a paragraph on a real page, hold Ctrl and click on it, and read the Persian as it arrives: natural, the whole text, nothing added.
+- [x] **A real Translation through the real model:** a paragraph selected on a real page, Ctrl+click on it, and the Persian came as it should.
+
+The first try was a Lookup: Chrome had kept running in the background with the old extension after its windows were closed. Reloading the extension on the browser's extensions page, then the page, brought the new code.
 
 ## Comments
 
