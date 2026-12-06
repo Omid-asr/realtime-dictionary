@@ -14,11 +14,26 @@ public sealed class TrayUnderTest : IAsyncDisposable
     public const string ExtensionOrigin = "chrome-extension://kloojoojffigcbojihlednpkajhpodkk";
     public const string TestApiKey = "not-a-real-key-for-the-fake-claude-9Zx1";
 
+    /// <summary>What the app under test asks Windows to run at sign-in.</summary>
+    public const string TestStartCommand = "\"C:\\Programs\\Realtime Dictionary\\RealtimeDictionary.exe\" --background";
+
     public FakeClaude Claude { get; } = new();
     public TrayServer Server { get; private set; } = null!;
     private TrayServerOptions _options = null!;
 
     public string DataFolder { get; } = Directory.CreateTempSubdirectory("rtd-test-").FullName;
+
+    /// <summary>
+    /// Where the app under test lists itself to start with Windows: a registry key of its
+    /// own under the current user, in place of Windows' real list.
+    /// </summary>
+    public string StartWithWindowsKey { get; } = $@"Software\RealtimeDictionary.Tests\{Guid.NewGuid():N}\Run";
+
+    /// <summary>Completed when the reader asks the app to exit from the main window.</summary>
+    public TaskCompletionSource ExitAsked { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>A client that calls the way the app's own main window does.</summary>
+    public HttpClient Window { get; private set; } = null!;
 
     /// <summary>The time the app sees. A test moves it by setting <see cref="TestClock.Now"/>.</summary>
     public TestClock Clock { get; } = new();
@@ -29,8 +44,10 @@ public sealed class TrayUnderTest : IAsyncDisposable
     /// <summary>A client that calls the way the extension's background script does.</summary>
     public HttpClient Extension { get; private set; } = null!;
 
+    /// <param name="startCommand">What the app asks Windows to run at sign-in; null for a copy that can't start on its own.</param>
     public static async Task<TrayUnderTest> StartAsync(
-        string? apiKey = TestApiKey, IReadOnlyList<int>? ports = null, bool realClaude = false)
+        string? apiKey = TestApiKey, IReadOnlyList<int>? ports = null, bool realClaude = false,
+        string? startCommand = TestStartCommand)
     {
         var tray = new TrayUnderTest();
         if (apiKey is not null) new ApiKeyStore(tray.DataFolder).Save(apiKey);
@@ -40,10 +57,82 @@ public sealed class TrayUnderTest : IAsyncDisposable
             Ports = ports ?? [FreePort()],
             ClaudeHttp = realClaude ? null : tray.Claude,
             Clock = tray.Clock,
+            StartWithWindowsKey = tray.StartWithWindowsKey,
+            StartCommand = startCommand,
+            OnExitAsked = () => tray.ExitAsked.TrySetResult(),
         };
-        tray.Server = await TrayServer.StartAsync(tray._options);
+        try
+        {
+            tray.Server = await TrayServer.StartAsync(tray._options);
+        }
+        catch
+        {
+            // An app that didn't start leaves nothing behind either.
+            tray.RemoveTraces();
+            throw;
+        }
         tray.Extension = tray.CallerFrom(ExtensionOrigin);
+        tray.Window = tray.WindowCaller();
         return tray;
+    }
+
+    /// <summary>
+    /// A client that calls the way the main window does: with the secret of this start, and
+    /// as a page of the app's own address.
+    /// </summary>
+    public HttpClient WindowCaller(string? secret = null)
+    {
+        var client = CallerFrom($"http://127.0.0.1:{Server.Port}");
+        client.DefaultRequestHeaders.Add(TrayServer.WindowSecretHeader, secret ?? Server.WindowSecret);
+        return client;
+    }
+
+    /// <summary>The command listed for the app in <see cref="StartWithWindowsKey"/>, or null when there is none.</summary>
+    public string? StartWithWindowsEntry
+    {
+        get
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(StartWithWindowsKey);
+            return key?.GetValue(TrayServer.AppName) as string;
+        }
+    }
+
+    /// <summary>
+    /// Makes <see cref="StartWithWindowsKey"/> one this user can read but not change, as a
+    /// policy or another program may. Disposing unlocks it.
+    /// </summary>
+    public IDisposable LockStartWithWindowsList()
+    {
+        var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        var deny = new System.Security.AccessControl.RegistryAccessRule(user,
+            System.Security.AccessControl.RegistryRights.SetValue | System.Security.AccessControl.RegistryRights.CreateSubKey,
+            System.Security.AccessControl.AccessControlType.Deny);
+        ChangeAccess(security => security.AddAccessRule(deny));
+        return new Unlock(() => ChangeAccess(security => security.RemoveAccessRule(deny)));
+    }
+
+    /// <summary>Changes who may do what with <see cref="StartWithWindowsKey"/>, which the app made at its start.</summary>
+    private void ChangeAccess(Action<System.Security.AccessControl.RegistrySecurity> change)
+    {
+        using var forAccess = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(StartWithWindowsKey,
+            Microsoft.Win32.RegistryKeyPermissionCheck.ReadWriteSubTree,
+            System.Security.AccessControl.RegistryRights.ReadPermissions | System.Security.AccessControl.RegistryRights.ChangePermissions)!;
+        var security = forAccess.GetAccessControl();
+        change(security);
+        forAccess.SetAccessControl(security);
+    }
+
+    private sealed class Unlock(Action unlock) : IDisposable
+    {
+        public void Dispose() => unlock();
+    }
+
+    /// <summary>The settings as the main window reads them.</summary>
+    public async Task<JsonElement> WindowSettingsAsync()
+    {
+        using var reply = await Window.GetAsync("/app/api/settings");
+        reply.EnsureSuccessStatusCode();
+        return await reply.Content.ReadFromJsonAsync<JsonElement>();
     }
 
     /// <summary>Exits the app and starts it again on the same data folder.</summary>
@@ -57,6 +146,7 @@ public sealed class TrayUnderTest : IAsyncDisposable
     public async Task StopAsync()
     {
         Extension.Dispose();
+        Window.Dispose();
         await Server.DisposeAsync();
     }
 
@@ -65,6 +155,7 @@ public sealed class TrayUnderTest : IAsyncDisposable
     {
         Server = await TrayServer.StartAsync(_options);
         Extension = CallerFrom(ExtensionOrigin);
+        Window = WindowCaller();
     }
 
     public HttpClient CallerFrom(string? origin)
@@ -118,7 +209,25 @@ public sealed class TrayUnderTest : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Extension?.Dispose();
+        Window?.Dispose();
         if (Server is not null) await Server.DisposeAsync();
+        RemoveTraces();
+    }
+
+    /// <summary>Deletes the data folder and the test's own registry key.</summary>
+    private void RemoveTraces()
+    {
         try { Directory.Delete(DataFolder, recursive: true); } catch (IOException) { }
+        // The test's own key goes, and the key that holds every test's key once it is empty.
+        var ownKey = StartWithWindowsKey[..StartWithWindowsKey.LastIndexOf('\\')];
+        Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(ownKey, throwOnMissingSubKey: false);
+        try
+        {
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(ownKey[..ownKey.LastIndexOf('\\')], throwOnMissingSubKey: false);
+        }
+        catch (InvalidOperationException)
+        {
+            // Another test's key is still in it.
+        }
     }
 }

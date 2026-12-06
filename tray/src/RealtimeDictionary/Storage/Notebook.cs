@@ -53,7 +53,7 @@ public sealed record LookupForAnotherMeaning(Guid LookupId, LookupKey Key, strin
 /// <summary>
 /// The Notebook: one SQLite file in the app's data folder, opened only by the tray app.
 /// It holds the saved Lookups with their answers and any More, the Reading Sources, the
-/// repeats and the cost ledger. It is also the cache: a repeat is answered from here.
+/// repeats, the cost ledger and the app's settings. It is also the cache: a repeat is answered from here.
 ///
 /// Every record is made ready for syncing with the phone later: its id is made on this
 /// device and begins with the time (UUIDv7), it carries its created and changed times,
@@ -205,6 +205,27 @@ public sealed class Notebook : IDisposable
         """;
 
     /// <summary>
+    /// Added on 2026-12-06 to files of version 3: the app's settings, one row per setting.
+    /// A setting belongs to the device it was made on, so another device's choice never
+    /// changes how this PC starts or where its windows open.
+    /// </summary>
+    private const string SettingTable = """
+        CREATE TABLE setting (
+            id          TEXT PRIMARY KEY,
+            created_at  TEXT NOT NULL,
+            changed_at  TEXT NOT NULL,
+            device_id   TEXT NOT NULL,
+            owner_id    TEXT,
+            deleted     INTEGER NOT NULL DEFAULT 0,
+            name        TEXT NOT NULL,
+            value       TEXT NOT NULL,
+            UNIQUE (device_id, name)
+        );
+
+        PRAGMA user_version = 4;
+        """;
+
+    /// <summary>
     /// The id of the answer of Lookup "l" that is shown: the last one not rejected. When
     /// the reader rejected every one and no other came, the last one is still shown.
     /// </summary>
@@ -236,6 +257,7 @@ public sealed class Notebook : IDisposable
             if ((long)Scalar("PRAGMA user_version")! == 0) Run(Schema);
             if ((long)Scalar("PRAGMA user_version")! == 1) Run(MoreTable);
             if ((long)Scalar("PRAGMA user_version")! == 2) Run(ShownPartColumn);
+            if ((long)Scalar("PRAGMA user_version")! == 3) Run(SettingTable);
             _device = (string?)Scalar("SELECT id FROM this_device") ?? NewId();
             Run("INSERT OR IGNORE INTO this_device (id, created_at) VALUES ($id, $now)", ("$id", _device), ("$now", Now()));
             Run("""
@@ -479,6 +501,30 @@ public sealed class Notebook : IDisposable
                  WHERE id = $id AND deleted = 0 AND first_words_ms IS NULL
                 """, ("$id", Text(lookupId)), ("$firstWords", firstWordsMs), ("$firstView", firstViewMs), ("$now", Now()));
             return Scalar("SELECT 1 FROM lookup WHERE id = $id AND deleted = 0", ("$id", Text(lookupId))) is not null;
+        }
+    }
+
+    /// <summary>This device's value of a setting, or null when it was never set.</summary>
+    public string? Setting(string name)
+    {
+        lock (_oneAtATime)
+        {
+            return (string?)Scalar(
+                "SELECT value FROM setting WHERE device_id = $device AND name = $name AND deleted = 0",
+                ("$device", _device), ("$name", name));
+        }
+    }
+
+    /// <summary>Sets a setting of this device, in place of its value before.</summary>
+    public void SaveSetting(string name, string value)
+    {
+        lock (_oneAtATime)
+        {
+            Run("""
+                INSERT INTO setting (id, created_at, changed_at, device_id, name, value)
+                VALUES ($id, $now, $now, $device, $name, $value)
+                ON CONFLICT (device_id, name) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at, deleted = 0
+                """, ("$id", NewId()), ("$now", Now()), ("$device", _device), ("$name", name), ("$value", value));
         }
     }
 

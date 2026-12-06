@@ -115,6 +115,7 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
             }
             catch (AnthropicUnauthorizedException)
             {
+                keys.MarkRejected(apiKey);
                 (problem, outcome) = (ExplainEvent.KeyRejected, ModelCall.Error);
             }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested)

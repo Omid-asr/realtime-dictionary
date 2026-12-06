@@ -8,15 +8,28 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Version>0.1.0</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Anthropic" Version="13.17.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
   </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="MeaningEngine\Prompts\*.txt" />
+    <EmbeddedResource Include="Pages\*.html;Pages\*.css;Pages\*.js" />
+    <EmbeddedResource Include="app.ico" LogicalName="RealtimeDictionary.app.ico" />
+    <!-- The main window uses the panel's own font file, so the two never drift apart. -->
+    <EmbeddedResource Include="..\..\..\extension\src\fonts\Vazirmatn-Variable.woff2" LogicalName="RealtimeDictionary.Pages.fonts.Vazirmatn-Variable.woff2" />
   </ItemGroup>
+
+  <!-- The web view package also brings its library for WPF windows, which this app doesn't use and which clashes with Windows Forms. -->
+  <Target Name="LeaveOutWebView2ForWpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
 
 </Project>

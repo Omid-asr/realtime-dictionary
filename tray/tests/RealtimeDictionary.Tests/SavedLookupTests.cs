@@ -126,7 +126,8 @@ public class SavedLookupTests
 
         var device = Assert.Single(tray.Notebook.Rows("this_device"))["id"];
         var tables = new[] { "reading_source", "lookup", "answer", "more", "repeat", "model_call" };
-        Assert.Equal([.. tables.Append("this_device").Order()], tray.Notebook.Tables());
+        // The settings table is checked in MainWindowTests.
+        Assert.Equal([.. tables.Append("this_device").Append("setting").Order()], tray.Notebook.Tables());
         foreach (var table in tables)
         {
             var rows = tray.Notebook.Rows(table).Where(row => (string)row["id"]! != "00000000-0000-7000-8000-000000000001").ToList();

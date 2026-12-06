@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+**From 07:** a copy that carries its own .NET adds itself to Windows' start list on its own (`Program.CanStartOnItsOwn`); a development copy never does. So the hand check of starting with Windows, in ticket 07's checklist, is done here, on the installed copy.
+
 - [ ] One step builds the tray app as a single self-contained program, puts it in the user's programs folder and makes the Start menu and desktop shortcuts.
 - [ ] After installing, the app starts with Windows, and the shortcuts open the main window.
 - [ ] Installing a newer build over an older one keeps the Notebook, the settings and the API key.

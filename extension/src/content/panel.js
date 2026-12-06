@@ -61,8 +61,8 @@ const NO_OTHER_MEANING_CAME_LINE = 'نشد معنی دیگری پیدا کنم. 
 /** The one line shown when no Explanation came, by the kind of notice. */
 const NOTICE_LINES = /** @type {Record<string, string>} */ ({
   'app-not-running': 'برنامه‌ی دیکشنری در حال اجرا نیست. آن را از منوی استارت باز کنید.',
-  'key-missing': 'کلید Anthropic در برنامه‌ی دیکشنری وارد نشده است.',
-  'key-rejected': 'Anthropic کلید وارد‌شده را قبول نکرد.',
+  'key-missing': 'کلید Anthropic وارد نشده است. آن را در پنجره‌ی اصلی برنامه‌ی دیکشنری وارد کنید.',
+  'key-rejected': 'Anthropic کلید واردشده را قبول نکرد. کلید درست را در پنجره‌ی اصلی برنامه‌ی دیکشنری وارد کنید.',
   failed: 'نشد این را توضیح بدهم. برای امتحان دوباره کلیک کنید.',
 });
 

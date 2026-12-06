@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+**From 07:** until the small window exists, a click on the tray icon opens the main window (`TrayApp`, the icon's `MouseClick`). This ticket replaces that.
+
 - [ ] Overview shows, for the current month (a calendar month in UTC): the number of Lookups, the rejected and Flagged answers, the cost on a bar marked at $10 and $20, the share of bad answers ("about 1 in 41"), and the average time to the first view.
 - [ ] A click on the tray icon opens a small window by the clock that shows whether the app is ready, a button that opens the main window on the Notebook section, the month's cost on the same bar with the month's Lookups, rejected and Flagged answers, and a last row that opens the main window. (Its three switches arrive with ticket 12.)
 - [ ] The small window closes with a click anywhere else, its own ✕, or another click on the icon, and can't be moved. A double-click on the icon is not special.

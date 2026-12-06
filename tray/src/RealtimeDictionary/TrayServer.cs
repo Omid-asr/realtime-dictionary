@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http.Features;
 using RealtimeDictionary.MeaningEngine;
@@ -22,15 +24,40 @@ public sealed record TrayServerOptions
 
     /// <summary>What time it is. The tests put a clock here that they set themselves.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    /// <summary>
+    /// The registry key, under the current Windows user, that lists the programs Windows
+    /// starts at sign-in. The tests put a key of their own here.
+    /// </summary>
+    public string StartWithWindowsKey { get; init; } = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    /// <summary>
+    /// What Windows runs at sign-in to start the app with no window. Null when this copy of
+    /// the app can't start on its own (a build that runs only under the .NET tools): then
+    /// nothing is added to Windows' list.
+    /// </summary>
+    public string? StartCommand { get; init; }
+
+    /// <summary>Called when the reader exits the app from the main window.</summary>
+    public Action? OnExitAsked { get; init; }
 }
 
 /// <summary>
-/// The tray app's local API: what the browser extension talks to. It listens on this
-/// PC only, and answers only the extension.
+/// The tray app's local API: what the browser extension and the app's own windows talk to.
+/// It listens on this PC only, and answers only the extension and those windows.
 /// </summary>
 public sealed class TrayServer : IAsyncDisposable
 {
     public const string AppName = "RealtimeDictionary";
+
+    /// <summary>The header in which the app's own windows send <see cref="WindowSecret"/>.</summary>
+    public const string WindowSecretHeader = "X-Window-Secret";
+
+    /// <summary>
+    /// The secret the app's own windows send with every request, made fresh at each start.
+    /// It lets them in; nothing else knows it.
+    /// </summary>
+    public string WindowSecret { get; }
 
     /// <summary>
     /// A short list of unusual ports. The extension carries the same list and finds the
@@ -50,21 +77,30 @@ public sealed class TrayServer : IAsyncDisposable
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    private const string MainWindowPlacementSetting = "main-window-placement";
+
     private readonly WebApplication _app;
     private readonly HttpClient _claudeHttp;
     private readonly Notebook _notebook;
     private readonly LookupRunner _lookups;
 
-    private TrayServer(WebApplication app, HttpClient claudeHttp, Notebook notebook, LookupRunner lookups, int port)
+    private TrayServer(WebApplication app, HttpClient claudeHttp, Notebook notebook, LookupRunner lookups,
+        int port, string windowSecret)
     {
         _app = app;
         _claudeHttp = claudeHttp;
         _notebook = notebook;
         _lookups = lookups;
         Port = port;
+        WindowSecret = windowSecret;
     }
 
     public int Port { get; }
+
+    /// <summary>Where the main window was and how big, as the window wrote it; null before it was ever closed.</summary>
+    public string? MainWindowPlacement => _notebook.Setting(MainWindowPlacementSetting);
+
+    public void SaveMainWindowPlacement(string placement) => _notebook.SaveSetting(MainWindowPlacementSetting, placement);
 
     /// <summary>Starts listening on the first free port. Throws when every port is taken.</summary>
     public static async Task<TrayServer> StartAsync(TrayServerOptions options)
@@ -75,14 +111,19 @@ public sealed class TrayServer : IAsyncDisposable
         try
         {
             notebook = Notebook.Open(options.DataFolder, options.Clock);
-            lookups = new LookupRunner(new Engine(new ApiKeyStore(options.DataFolder), claudeHttp, options.Clock), notebook);
+            var keys = new ApiKeyStore(options.DataFolder);
+            lookups = new LookupRunner(new Engine(keys, claudeHttp, options.Clock), notebook);
+            var startWithWindows = new StartWithWindows(notebook, options.StartWithWindowsKey, options.StartCommand);
+            startWithWindows.Apply();
+            var windowApi = new MainWindowApi(keys, startWithWindows, options.OnExitAsked);
+            var windowSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             foreach (var port in options.Ports)
             {
-                var app = Build(port, notebook, lookups);
+                var app = Build(port, notebook, lookups, windowApi, windowSecret);
                 try
                 {
                     await app.StartAsync();
-                    return new TrayServer(app, claudeHttp, notebook, lookups, port);
+                    return new TrayServer(app, claudeHttp, notebook, lookups, port, windowSecret);
                 }
                 catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException)
                 {
@@ -102,7 +143,7 @@ public sealed class TrayServer : IAsyncDisposable
         }
     }
 
-    private static WebApplication Build(int port, Notebook notebook, LookupRunner lookups)
+    private static WebApplication Build(int port, Notebook notebook, LookupRunner lookups, MainWindowApi windowApi, string windowSecret)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -110,20 +151,30 @@ public sealed class TrayServer : IAsyncDisposable
         var app = builder.Build();
 
         var host = $"127.0.0.1:{port}";
+        var ownOrigin = $"http://{host}";
 
-        // Who may call: only the extension's background script, and only by this address.
-        // The Host check stops a web name that was pointed at 127.0.0.1; the Origin check
-        // stops web pages. No "allow other sites" header is ever sent.
+        // Who may call, and only by this address: the extension's background script, and the
+        // app's own windows. The Host check stops a web name that was pointed at 127.0.0.1;
+        // the Origin check stops web pages. The windows' pages have this app's own origin (or
+        // none, when the window opens its page) and send the secret of this start, which no
+        // web page can know; only they reach /app/. No "allow other sites" header is ever sent.
         app.Use(async (context, next) =>
         {
             var request = context.Request;
-            if (request.Host.Value != host || !AllowedOrigins.Contains(request.Headers.Origin.ToString()))
+            var origin = request.Headers.Origin.ToString();
+            var fromWindow = (origin.Length == 0 || origin == ownOrigin)
+                && IsSecret(request.Headers[WindowSecretHeader].ToString(), windowSecret);
+            var allowed = request.Host.Value == host
+                && (request.Path.StartsWithSegments("/app") ? fromWindow : fromWindow || AllowedOrigins.Contains(origin));
+            if (!allowed)
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
             }
             await next(context);
         });
+
+        windowApi.Map(app, Json);
 
         // A POST, because the browser sends no Origin with a background script's GET.
         app.MapPost("/health", () => Results.Json(new { app = AppName }, Json));
@@ -193,8 +244,12 @@ public sealed class TrayServer : IAsyncDisposable
         }
     }
 
+    /// <summary>Whether a request's secret is this start's, compared in a time that doesn't tell how much of it was right.</summary>
+    private static bool IsSecret(string sent, string windowSecret) =>
+        CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(sent), Encoding.ASCII.GetBytes(windowSecret));
+
     /// <summary>The request's JSON body, or null when it isn't JSON that fits.</summary>
-    private static async Task<T?> ReadAsync<T>(HttpContext context) where T : class
+    internal static async Task<T?> ReadAsync<T>(HttpContext context) where T : class
     {
         try
         {

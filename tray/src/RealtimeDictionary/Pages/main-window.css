@@ -1,0 +1,61 @@
+/* The main window. Look and wording from .scratch/v1/prototypes/main-window.prototype.html (variant AB, window B). */
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("fonts/Vazirmatn-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+}
+
+:root {
+  --fa: "Vazirmatn", Tahoma, sans-serif;
+  --ui: "Segoe UI", system-ui, sans-serif;
+  --bg: #ffffff; --fg: #1d1d1f; --muted: #6b6860; --line: #e6e2d9; --soft: #f6f4ef;
+  --accent: #2b65d9; --accent-soft: #edf2fc;
+  --ok: #1e8a4c; --warn: #b26a00; --warn-bg: #fff4d6; --stop: #b3261e; --stop-bg: #fde9e7;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { display: flex; flex-direction: column; font-family: var(--fa); font-size: 14.5px; line-height: 1.75; color: var(--fg); background: var(--bg); }
+bdi, input { font-family: var(--ui); }
+[hidden] { display: none !important; }
+
+.cols { flex: 1; min-height: 0; display: flex; }
+nav { width: 190px; flex: none; background: var(--soft); border-inline-end: 1px solid var(--line); padding: 12px 10px; display: flex; flex-direction: column; gap: 3px; }
+nav .item { font: inherit; text-align: right; border: 0; background: none; border-radius: 8px; padding: 6px 12px; cursor: pointer; color: var(--fg); }
+nav .item:hover { background: #ebe7de; }
+nav .item.on { background: var(--accent-soft); color: #1f4aa8; font-weight: 700; }
+.scroll { overflow-y: auto; min-height: 0; flex: 1; }
+.page { padding: 14px 22px; max-width: 760px; }
+.page h2 { font-size: 17px; margin: 0 0 8px; }
+
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.row:last-child { border-bottom: 0; }
+.row .lbl { min-width: 0; }
+.row .lbl b { font-weight: 500; display: block; }
+.row .ctl { flex: none; display: flex; align-items: center; gap: 8px; }
+.hint { color: var(--muted); font-size: 12.5px; line-height: 1.7; margin: 0; }
+.locked { font-size: 12.5px; color: var(--muted); }
+.locked.bad { color: var(--stop); }
+
+.sw { display: inline-flex; width: 40px; height: 22px; border-radius: 11px; background: #c9c5bb; padding: 2px; border: 0; cursor: pointer; justify-content: flex-start; }
+.sw i { width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.sw.on { background: var(--accent); justify-content: flex-end; }
+.sw:disabled { opacity: .45; cursor: default; }
+
+.btn { font: inherit; font-size: 13px; border: 1px solid #cfcabf; background: #fff; border-radius: 8px; padding: 3px 12px; cursor: pointer; white-space: nowrap; color: var(--fg); }
+.btn:hover { background: var(--soft); }
+.primary { font: inherit; font-weight: 700; font-size: 15px; border: 0; background: var(--accent); color: #fff; border-radius: 10px; padding: 8px 22px; cursor: pointer; }
+.primary:hover { filter: brightness(1.08); }
+.primary:disabled { opacity: .6; cursor: default; }
+
+.box { border-radius: 9px; padding: 9px 12px; margin-bottom: 12px; font-size: 13.5px; line-height: 1.8; }
+.box b { display: block; }
+.box.stop { background: var(--stop-bg); color: #7a1a14; }
+.box .btn { margin-top: 5px; }
+
+.keyform { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.keyform input { font-size: 14px; border: 1px solid #cfcabf; border-radius: 8px; padding: 7px 10px; width: 100%; }
+.keyform input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.keyform .buttons { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
+.error { color: var(--stop); font-size: 13px; margin: 0; }
+
+.flash { flex: none; background: #20242b; color: #fff; font-size: 13px; padding: 6px 14px; }

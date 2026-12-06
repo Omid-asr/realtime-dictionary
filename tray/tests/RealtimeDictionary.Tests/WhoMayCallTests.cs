@@ -88,7 +88,7 @@ public class WhoMayCallTests
     [Fact]
     public async Task The_extension_as_it_is_in_this_repo_is_the_caller_the_app_expects()
     {
-        var extension = Path.Combine(RepoRoot(), "extension", "src");
+        var extension = Path.Combine(RepoFolder.Root, "extension", "src");
 
         // Chrome and Edge make an unpacked extension's id from the key in its manifest:
         // the first 16 bytes of the key's SHA-256, written with the letters a to p.
@@ -105,13 +105,6 @@ public class WhoMayCallTests
         var client = File.ReadAllText(Path.Combine(extension, "tray-client.js"));
         var list = System.Text.RegularExpressions.Regex.Match(client, @"TRAY_PORTS = \[([\d,\s]+)\]").Groups[1].Value;
         Assert.Equal(TrayServer.DefaultPorts, list.Split(',').Select(int.Parse));
-    }
-
-    private static string RepoRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "extension", "src", "manifest.json"))) return folder.FullName;
-        throw new InvalidOperationException("The extension folder was not found above the tests.");
     }
 
     [Fact]

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>دیکشنری</title>
+<link rel="stylesheet" href="main-window.css">
+<script src="main-window.js" defer></script>
+</head>
+<body>
+<div class="cols">
+  <nav>
+    <button class="item" data-go="overview">نمای کلی</button>
+    <button class="item" data-go="notebook">دفترچه‌ی کلمه‌ها</button>
+    <button class="item" data-go="lookup">جست‌وجو</button>
+    <button class="item" data-go="panel">پنل</button>
+    <button class="item" data-go="sites">سایت‌های خاموش</button>
+    <button class="item" data-go="app">برنامه</button>
+  </nav>
+
+  <main class="scroll"><div class="page">
+    <div id="key-problem" class="box stop" hidden>
+      <b id="key-problem-title"></b>
+      <span id="key-problem-text"></span>
+      <br><button class="btn" data-go="key">وارد کردن کلید</button>
+    </div>
+
+    <section id="overview" hidden>
+      <h2>نمای کلی</h2>
+      <p class="hint">این بخش در مرحله‌های بعد ساخته می‌شود.</p>
+    </section>
+
+    <section id="notebook" hidden>
+      <h2>دفترچه‌ی کلمه‌ها</h2>
+      <p class="hint">این بخش در مرحله‌های بعد ساخته می‌شود.</p>
+    </section>
+
+    <section id="lookup" hidden>
+      <h2>جست‌وجو</h2>
+      <p class="hint">این بخش در مرحله‌های بعد ساخته می‌شود.</p>
+    </section>
+
+    <section id="panel" hidden>
+      <h2>پنل</h2>
+      <p class="hint">این بخش در مرحله‌های بعد ساخته می‌شود.</p>
+    </section>
+
+    <section id="sites" hidden>
+      <h2>سایت‌های خاموش</h2>
+      <p class="hint">این بخش در مرحله‌های بعد ساخته می‌شود.</p>
+    </section>
+
+    <section id="app" hidden>
+      <h2>برنامه</h2>
+      <div class="row">
+        <div class="lbl"><b>اجرا با روشن شدن ویندوز</b><p class="hint" id="startup-hint">برنامه بی‌صدا کنار ساعت می‌نشیند.</p></div>
+        <div class="ctl"><button class="sw" id="startup" role="switch" aria-checked="false" aria-label="اجرا با روشن شدن ویندوز"><i></i></button></div>
+      </div>
+      <div class="row">
+        <div class="lbl"><b>کلید حساب <bdi>Anthropic</bdi></b><p class="hint">رمزشده، فقط روی همین کامپیوتر نگه داشته می‌شود.</p></div>
+        <div class="ctl"><span class="locked" id="key-state"></span><button class="btn" data-go="key" id="key-change">تغییر</button></div>
+      </div>
+      <div class="row">
+        <div class="lbl"><b>بستن کامل برنامه</b><p class="hint">تا دوباره بازش نکنید، دیکشنری کار نمی‌کند.</p></div>
+        <div class="ctl"><button class="btn" id="exit">بستن برنامه</button></div>
+      </div>
+    </section>
+
+    <section id="key" hidden>
+      <h2 id="key-title">کلید حساب <bdi>Anthropic</bdi></h2>
+      <p id="key-welcome">دیکشنری معنی کلمه‌ها را از <bdi>Claude</bdi> می‌گیرد و برای این کار کلید حساب <bdi>Anthropic</bdi> شما را لازم دارد. کلید را از کنسول <bdi>Anthropic</bdi> بردارید و اینجا بچسبانید.</p>
+      <form id="key-form" class="keyform">
+        <input id="key-input" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" aria-label="کلید حساب Anthropic">
+        <p class="hint">کلید رمزشده و فقط روی همین کامپیوتر نگه داشته می‌شود. بعد از ذخیره، فقط چهار حرف آخرش نشان داده می‌شود.</p>
+        <p class="error" id="key-error" hidden></p>
+        <div class="buttons">
+          <button class="primary" type="submit">ذخیره‌ی کلید</button>
+          <button class="btn" type="button" id="key-cancel" hidden>انصراف</button>
+        </div>
+      </form>
+    </section>
+  </div></main>
+</div>
+<div class="flash" id="flash" hidden></div>
+</body>
+</html>

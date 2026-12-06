@@ -28,6 +28,18 @@ public sealed class NotebookFile(string dataFolder)
         return rows;
     }
 
+    /// <summary>The version of the file's format.</summary>
+    public long Version
+    {
+        get
+        {
+            using var file = Open();
+            using var command = file.CreateCommand();
+            command.CommandText = "PRAGMA user_version";
+            return (long)command.ExecuteScalar()!;
+        }
+    }
+
     /// <summary>The names of the Notebook's tables.</summary>
     public IReadOnlyList<string> Tables()
     {

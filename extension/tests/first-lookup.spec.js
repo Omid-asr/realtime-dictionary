@@ -154,7 +154,16 @@ test('the panel says so when the tray app has no API key', async ({ page, tray, 
 
   await ctrlClick(page, '#offer', 'down');
 
-  await expect(panelOn(page).notice).toHaveText('کلید Anthropic در برنامه‌ی دیکشنری وارد نشده است.');
+  await expect(panelOn(page).notice).toHaveText('کلید Anthropic وارد نشده است. آن را در پنجره‌ی اصلی برنامه‌ی دیکشنری وارد کنید.');
+});
+
+test('the panel says so when Anthropic refused the API key', async ({ page, tray, site }) => {
+  await page.goto(site.url('article.html'));
+  tray.reply([{ type: 'notice', kind: 'key-rejected' }]);
+
+  await ctrlClick(page, '#offer', 'down');
+
+  await expect(panelOn(page).notice).toHaveText('Anthropic کلید واردشده را قبول نکرد. کلید درست را در پنجره‌ی اصلی برنامه‌ی دیکشنری وارد کنید.');
 });
 
 test('a notice stays in the panel after the background script has gone to sleep', async ({ page, tray, site, context }) => {
@@ -162,11 +171,11 @@ test('a notice stays in the panel after the background script has gone to sleep'
   tray.reply([{ type: 'notice', kind: 'key-missing' }]);
   await ctrlClick(page, '#offer', 'down');
   const notice = panelOn(page).notice;
-  await expect(notice).toHaveText('کلید Anthropic در برنامه‌ی دیکشنری وارد نشده است.');
+  await expect(notice).toHaveText('کلید Anthropic وارد نشده است. آن را در پنجره‌ی اصلی برنامه‌ی دیکشنری وارد کنید.');
 
   await backgroundScriptGoesAway(context);
 
-  await expect(notice).toHaveText('کلید Anthropic در برنامه‌ی دیکشنری وارد نشده است.');
+  await expect(notice).toHaveText('کلید Anthropic وارد نشده است. آن را در پنجره‌ی اصلی برنامه‌ی دیکشنری وارد کنید.');
 });
 
 test('an Explanation that arrived whole stays when the connection to the tray app breaks right after it', async ({ page, tray, site }) => {
