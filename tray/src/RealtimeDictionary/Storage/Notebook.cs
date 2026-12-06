@@ -31,8 +31,8 @@ public sealed record NewLookup
     public IReadOnlyList<RejectedAnswer> RejectedBefore { get; init; } = [];
 }
 
-/// <summary>An answer the reader rejected, with the model that wrote it.</summary>
-public sealed record RejectedAnswer(Explanation Explanation, string Model, string Effort);
+/// <summary>An answer the reader rejected, with the company and the model that wrote it.</summary>
+public sealed record RejectedAnswer(Explanation Explanation, string Company, string Model, string Effort);
 
 /// <summary>A saved Lookup as a repeat shows it.</summary>
 /// <param name="Spans">Where the HIGHLIGHT words are in the sentence.</param>
@@ -367,6 +367,18 @@ public sealed partial class Notebook : IDisposable
         PRAGMA user_version = 6;
         """;
 
+    /// <summary>
+    /// Added on 2026-12-06 to files of version 6: the company whose model wrote an answer or
+    /// a More, or was called, by the name the app shows for it. Everything before was Anthropic's.
+    /// </summary>
+    private const string CompanyColumns = """
+        ALTER TABLE answer ADD COLUMN company TEXT NOT NULL DEFAULT 'Anthropic';
+        ALTER TABLE more ADD COLUMN company TEXT NOT NULL DEFAULT 'Anthropic';
+        ALTER TABLE model_call ADD COLUMN company TEXT NOT NULL DEFAULT 'Anthropic';
+
+        PRAGMA user_version = 7;
+        """;
+
     /// <summary>Whether the Expression of Lookup "l" is marked Known.</summary>
     private const string IsKnown = """
         EXISTS (SELECT 1 FROM known k WHERE k.dictionary_form = rtd_form_key(l.dictionary_form) AND k.deleted = 0)
@@ -408,6 +420,7 @@ public sealed partial class Notebook : IDisposable
             if ((long)Scalar("PRAGMA user_version")! == 3) Run(SettingTable);
             if ((long)Scalar("PRAGMA user_version")! == 4) Run(KnownTable);
             if ((long)Scalar("PRAGMA user_version")! == 5) Run(SiteOffTable);
+            if ((long)Scalar("PRAGMA user_version")! == 6) Run(CompanyColumns);
             _device = (string?)Scalar("SELECT id FROM this_device") ?? NewId();
             Run("INSERT OR IGNORE INTO this_device (id, created_at) VALUES ($id, $now)", ("$id", _device), ("$now", Now()));
             Run("""
@@ -610,7 +623,7 @@ public sealed partial class Notebook : IDisposable
                 ("$expression", explanation.Expression), ("$form", explanation.DictionaryForm),
                 ("$highlight", explanation.Highlight), ("$spans", SentenceText.SpansAsText(spans)),
                 ("$shown", SentenceText.ShownPart(sentence, spans, key.WordStart, key.WordLength)));
-            AddAnswerRow(lookupId, explanation, call.Model, call.Effort);
+            AddAnswerRow(lookupId, explanation, call.Company, call.Model, call.Effort);
             AddModelCall(call, lookupId);
             // The reader has just looked this Expression up: it isn't Known any more.
             TakeKnownOff(explanation.DictionaryForm);
@@ -628,12 +641,14 @@ public sealed partial class Notebook : IDisposable
         {
             using var all = _file.BeginTransaction();
             Run("""
-                INSERT INTO more (id, created_at, changed_at, device_id, lookup_id, answer_id, lines, prompt_version, model, effort)
-                VALUES ($id, $now, $now, $device, $lookup, $answer, $lines, $prompt, $model, $effort)
+                INSERT INTO more (id, created_at, changed_at, device_id, lookup_id, answer_id, lines, prompt_version,
+                                  company, model, effort)
+                VALUES ($id, $now, $now, $device, $lookup, $answer, $lines, $prompt, $company, $model, $effort)
                 """,
                 ("$id", NewId()), ("$now", Now()), ("$device", _device),
                 ("$lookup", Text(lookupId)), ("$answer", Text(answerId)), ("$lines", more.AsText()),
-                ("$prompt", MeaningEngineSetup.PromptVersion), ("$model", call.Model), ("$effort", call.Effort));
+                ("$prompt", MeaningEngineSetup.PromptVersion), ("$company", call.Company), ("$model", call.Model),
+                ("$effort", call.Effort));
             AddModelCall(call, lookupId);
             all.Commit();
         }
@@ -1169,23 +1184,25 @@ public sealed partial class Notebook : IDisposable
             ("$sentence", lookup.Sentence), ("$sentenceKey", lookup.Key.SentenceKey), ("$sentText", lookup.SentText),
             ("$shown", SentenceText.ShownPart(lookup.Sentence, spans, lookup.Key.WordStart, lookup.Key.WordLength)));
         foreach (var rejected in lookup.RejectedBefore)
-            AddAnswerRow(id, rejected.Explanation, rejected.Model, rejected.Effort, isRejected: true);
-        AddAnswerRow(id, explanation, call.Model, call.Effort);
+            AddAnswerRow(id, rejected.Explanation, rejected.Company, rejected.Model, rejected.Effort, isRejected: true);
+        AddAnswerRow(id, explanation, call.Company, call.Model, call.Effort);
         // A new Lookup of a Known Expression: the reader has forgotten it, and it comes back.
         TakeKnownOff(explanation.DictionaryForm);
         return id;
     }
 
     /// <summary>Adds an answer after those the Lookup already has.</summary>
-    private void AddAnswerRow(Guid lookupId, Explanation explanation, string model, string effort, bool isRejected = false) => Run("""
-        INSERT INTO answer (id, created_at, changed_at, device_id, lookup_id, position, lines, prompt_version, model, effort, rejected)
+    private void AddAnswerRow(
+        Guid lookupId, Explanation explanation, string company, string model, string effort, bool isRejected = false) => Run("""
+        INSERT INTO answer (id, created_at, changed_at, device_id, lookup_id, position, lines, prompt_version,
+                            company, model, effort, rejected)
         VALUES ($id, $now, $now, $device, $lookup,
                 (SELECT COALESCE(MAX(position), 0) + 1 FROM answer WHERE lookup_id = $lookup),
-                $lines, $prompt, $model, $effort, $rejected)
+                $lines, $prompt, $company, $model, $effort, $rejected)
         """,
         ("$id", NewId()), ("$now", Now()), ("$device", _device), ("$lookup", Text(lookupId)),
         ("$lines", explanation.AsText()), ("$prompt", MeaningEngineSetup.PromptVersion),
-        ("$model", model), ("$effort", effort), ("$rejected", isRejected ? 1 : 0));
+        ("$company", company), ("$model", model), ("$effort", effort), ("$rejected", isRejected ? 1 : 0));
 
     /// <summary>
     /// The id of the page's Reading Source, made now when this is the first Lookup on the
@@ -1230,15 +1247,15 @@ public sealed partial class Notebook : IDisposable
         """, ("$form", FormKey(dictionaryForm)), ("$now", Now()));
 
     private void AddModelCall(ModelCall call, Guid? lookupId) => Run("""
-        INSERT INTO model_call (id, created_at, changed_at, device_id, operation, model, effort,
+        INSERT INTO model_call (id, created_at, changed_at, device_id, operation, company, model, effort,
                                 input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, cache_read_tokens, output_tokens,
                                 cost_nano_usd, first_words_ms, total_ms, outcome, lookup_id)
-        VALUES ($id, $now, $now, $device, $operation, $model, $effort,
+        VALUES ($id, $now, $now, $device, $operation, $company, $model, $effort,
                 $input, $write5m, $write1h, $read, $output,
                 $cost, $firstWords, $total, $outcome, $lookup)
         """,
         ("$id", NewId()), ("$now", Now()), ("$device", _device),
-        ("$operation", call.Operation), ("$model", call.Model), ("$effort", call.Effort),
+        ("$operation", call.Operation), ("$company", call.Company), ("$model", call.Model), ("$effort", call.Effort),
         ("$input", call.Tokens.Input), ("$write5m", call.Tokens.CacheWrite5m), ("$write1h", call.Tokens.CacheWrite1h),
         ("$read", call.Tokens.CacheRead), ("$output", call.Tokens.Output),
         ("$cost", call.CostNanoUsd), ("$firstWords", call.FirstWordsMs), ("$total", call.TotalMs),

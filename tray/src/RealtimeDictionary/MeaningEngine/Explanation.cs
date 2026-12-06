@@ -59,4 +59,9 @@ public sealed record AnswerStartsOver : EngineOutput;
 /// (null when no call was made); <paramref name="Answer"/> is the complete answer,
 /// or null with <paramref name="Problem"/> saying why there is none.
 /// </summary>
-public sealed record AnswerEnded(ModelCall? Call, LabelledAnswer? Answer, string? Problem) : EngineOutput;
+/// <param name="Problem">The notice the panel gets, as <see cref="ExplainEvent"/> names it.</param>
+/// <param name="Why">
+/// For another company's model, what went wrong in the reader's words, as the trial of a model
+/// says it (<see cref="OtherCompanyProblem"/>); null for Claude's, and when nothing did.
+/// </param>
+public sealed record AnswerEnded(ModelCall? Call, LabelledAnswer? Answer, string? Problem, string? Why = null) : EngineOutput;

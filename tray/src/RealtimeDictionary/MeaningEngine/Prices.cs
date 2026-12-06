@@ -42,6 +42,17 @@ public static class Prices
             + tokens.Output * price.Output));
     }
 
+    /// <summary>
+    /// The cost of these tokens on a model the reader added, at its own price, in billionths of
+    /// a US dollar. Such a model writes nothing to a cache; what it read from one is priced as
+    /// the company prices it, or as any input when it gives no price for it.
+    /// </summary>
+    public static long CostNanoUsd(ModelPrice price, TokenCounts tokens) =>
+        (long)Math.Round(1000m * (
+            (tokens.Input + tokens.CacheWrite5m + tokens.CacheWrite1h) * price.Input
+            + tokens.CacheRead * (price.CachedInput ?? price.Input)
+            + tokens.Output * price.Output));
+
     private static Price PriceOf(string model)
     {
         if (ByModel.TryGetValue(model, out var exact)) return exact;

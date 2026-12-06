@@ -11,6 +11,17 @@ public sealed class NotebookFile(string dataFolder)
 {
     public string Path { get; } = System.IO.Path.Combine(dataFolder, "notebook.db");
 
+    /// <summary>
+    /// SQL that takes a file of version 7 back to version 6, as the app of ticket 17 left it:
+    /// without the company columns. A test that goes further back starts with it.
+    /// </summary>
+    public const string BackToVersion6 = """
+        ALTER TABLE answer DROP COLUMN company;
+        ALTER TABLE more DROP COLUMN company;
+        ALTER TABLE model_call DROP COLUMN company;
+        PRAGMA user_version = 6;
+        """;
+
     /// <summary>Every row of a table, in the order the rows were added.</summary>
     public IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows(string table)
     {

@@ -39,14 +39,17 @@ public sealed record MoveRequest(IReadOnlyList<Guid>? LookupIds, Guid? SourceId,
 /// <summary>
 /// The pages and operations of the app's own windows (the main window and the small window
 /// by the clock), under <c>/app/</c>. Only those windows reach them (see <see cref="TrayServer"/>).
-/// The API key goes in and never comes out: the windows get only its <see cref="KeyStatus"/>.
+/// Every API key goes in and never comes out: the windows get only its <see cref="KeyStatus"/>.
+/// The Models section's own operations are in <see cref="ModelsApi"/>.
 /// </summary>
+/// <param name="keys">Anthropic's key.</param>
 /// <param name="onExitAsked">Called when the reader exits the app from the main window.</param>
 /// <param name="onOpenMainWindow">Called when the small window asks for the main window, on a section or null.</param>
 /// <param name="chooseFileToSave">Asks the reader where to save a file; null for cancelled.</param>
 internal sealed class WindowApi(
-    ApiKeyStore keys, StartWithWindows startWithWindows, ReaderSettings settings, ClaudeAccess access, Notebook notebook,
-    TimeProvider clock, Action? onExitAsked, Action<string?>? onOpenMainWindow, Func<FileToSave, Task<string?>>? chooseFileToSave)
+    ApiKeyStore keys, ModelsApi models, StartWithWindows startWithWindows, ReaderSettings settings, ModelAccess access,
+    Notebook notebook, TimeProvider clock, Action? onExitAsked, Action<string?>? onOpenMainWindow,
+    Func<FileToSave, Task<string?>>? chooseFileToSave)
 {
     /// <summary>How the two windows' pages begin, in Persian as they are written.</summary>
     private const string PersianPageStart = """<html lang="fa" dir="rtl">""";
@@ -59,6 +62,7 @@ internal sealed class WindowApi(
             [""] = ("main-window.html", "text/html; charset=utf-8"),
             ["main-window.js"] = ("main-window.js", "text/javascript; charset=utf-8"),
             ["notebook.js"] = ("notebook.js", "text/javascript; charset=utf-8"),
+            ["models.js"] = ("models.js", "text/javascript; charset=utf-8"),
             ["small"] = ("small-window.html", "text/html; charset=utf-8"),
             ["small-window.js"] = ("small-window.js", "text/javascript; charset=utf-8"),
             // What both windows share: their words in English, the look, and the month's figures with the cost bar.
@@ -94,7 +98,7 @@ internal sealed class WindowApi(
     };
 
     /// <summary>The main window's sections, as its page names them.</summary>
-    private static readonly HashSet<string> Sections = ["overview", "notebook", "lookup", "panel", "sites", "app", "key"];
+    private static readonly HashSet<string> Sections = ["overview", "notebook", "lookup", "models", "panel", "sites", "app", "key"];
 
     /// <summary>
     /// The pages run only their own files and talk only to this app; nothing from the web is
@@ -121,7 +125,7 @@ internal sealed class WindowApi(
         app.MapPost("/app/api/settings", async (HttpContext context) =>
         {
             if (await TrayServer.ReadAsync<SettingsChange>(context) is not { } change
-                || !AppChoices.AreChoices(change.ExplanationLanguage, change.Model, change.TextSize))
+                || !settings.Choices.AreChoices(change.ExplanationLanguage, change.Model, change.TextSize))
                 return Results.BadRequest();
             // Windows' list may be locked by a policy or another program: then the choice stays
             // as it was, and so does everything else asked for with it.
@@ -138,6 +142,8 @@ internal sealed class WindowApi(
                 return Results.BadRequest();
             return Results.Json(WindowSettings(), json);
         });
+
+        models.Map(app, json, WindowSettings);
 
         // The "Sites turned off" section: a site typed in the box is turned off, one whose ✕
         // is clicked is turned back on. 400 when the text names no site.
@@ -407,7 +413,9 @@ internal sealed class WindowApi(
             dictionaryMode = now.DictionaryMode,
             explanationLanguage = chosen.ExplanationLanguage,
             model = chosen.Model,
-            models = MeaningEngineSetup.Models.Select(model => new { id = model.Id, name = model.Name }),
+            models = settings.Choices.Models.Select(model => new { id = model.ChoiceId, name = model.Name, company = model.Company }),
+            companies = models.Shown(),
+            companyKinds = ModelsApi.Kinds(),
             textSize = chosen.TextSize,
             sitesOff = settings.SitesOff.Now,
             panelMoved = settings.PanelPlace.Now is not null,
@@ -429,16 +437,18 @@ internal sealed class WindowApi(
     /// <summary>
     /// This month's figures (a calendar month in UTC, named "yyyy-MM"), what stops new
     /// Lookups now, by the name the panel also gets for it, or "none", and whether the cost
-    /// passed the reminder. A key that is missing or refused comes first: it is a problem to
-    /// solve. Then a stop, which lifts by itself with the new month; then Pause, the reader's
-    /// own choice; and last no internet, which nothing tries while the app is paused. The tray
-    /// icon's tooltip (<c>TrayApp.ShowState</c>) keeps the same order, without the key problems.
+    /// passed the reminder. While one of Claude's models is chosen, an Anthropic key that is
+    /// missing or refused comes first: it is a problem to solve. (Another company's refused key
+    /// is shown by that company, in the Models section.) Then a stop, which lifts by itself with
+    /// the new month; then Pause, the reader's own choice; and last no internet, which nothing
+    /// tries while the app is paused. The tray icon's tooltip (<c>TrayApp.ShowState</c>) keeps
+    /// the same order, without the key problems.
     /// </summary>
     private object Overview()
     {
         var today = clock.GetUtcNow().UtcDateTime;
         var figures = notebook.FiguresOfMonth(new DateOnly(today.Year, today.Month, 1));
-        var key = keys.Status();
+        var key = settings.Choices.Model.IsClaudes ? keys.Status() : new KeyStatus(Entered: true, EndsWith: null, Rejected: false);
         var now = access.Now;
         return new
         {

@@ -4,14 +4,34 @@ using Anthropic.Models.Beta.Messages;
 namespace RealtimeDictionary.MeaningEngine;
 
 /// <summary>
-/// One model the reader can choose for the Meaning Engine, with the setup it was tested with.
+/// The model a call goes to: one of Claude's (<see cref="ModelSetup"/>), or one of another
+/// company that the reader added (<see cref="OtherModel"/>).
 /// </summary>
-/// <param name="Id">The model's name in the API, also as the Notebook and the cost ledger write it.</param>
+/// <param name="Company">The company, by the name the app shows for it; also as the Notebook and the cost ledger write it.</param>
+/// <param name="Id">The model's name in its company's API, also as the Notebook and the cost ledger write it.</param>
 /// <param name="Name">The model's name as the settings show it.</param>
+/// <param name="ChoiceId">What the reader's choice of model holds for it.</param>
+public abstract record AnsweringModel(string Company, string Id, string Name, string ChoiceId)
+{
+    /// <summary>
+    /// Whether it is one of Claude's models, whose calls Anthropic's spend limit and the
+    /// Anthropic key matter for. Told by the company: no other company may take Anthropic's name.
+    /// </summary>
+    public bool IsClaudes => IsAnthropic(Company);
+
+    /// <summary>Whether a call by this company, as the ledger names it, was one to Claude.</summary>
+    public static bool IsAnthropic(string company) => company == MeaningEngineSetup.Anthropic;
+}
+
+/// <summary>
+/// One of Claude's models the reader can choose for the Meaning Engine, with the setup it was tested with.
+/// Its choice is its id.
+/// </summary>
 /// <param name="EffortName">The effort as it is written in the Notebook and the cost ledger.</param>
 /// <param name="Thinking">Adaptive thinking when true; thinking off when false.</param>
 /// <param name="RefusalFallback">Whether Anthropic's servers may re-serve a refused request with another model.</param>
-public sealed record ModelSetup(string Id, string Name, Effort Effort, string EffortName, bool Thinking, bool RefusalFallback);
+public sealed record ModelSetup(string Id, string Name, Effort Effort, string EffortName, bool Thinking, bool RefusalFallback)
+    : AnsweringModel(MeaningEngineSetup.Anthropic, Id, Name, ChoiceId: Id);
 
 /// <summary>
 /// The one place that says which models can answer Lookups and how each is asked. Each
@@ -22,6 +42,9 @@ public sealed record ModelSetup(string Id, string Name, Effort Effort, string Ef
 /// </summary>
 public static class MeaningEngineSetup
 {
+    /// <summary>Claude's company, as the Notebook and the cost ledger name it.</summary>
+    public const string Anthropic = "Anthropic";
+
     public static readonly ModelSetup Haiku =
         new("claude-haiku-5-5", "Haiku 5.5", Effort.Medium, "medium", Thinking: false, RefusalFallback: false);
 
@@ -31,16 +54,27 @@ public static class MeaningEngineSetup
     public static readonly ModelSetup Opus =
         new("claude-opus-5-5", "Opus 5.5", Effort.Low, "low", Thinking: true, RefusalFallback: true);
 
-    /// <summary>The models the settings offer, cheapest first.</summary>
+    /// <summary>Claude's models the settings offer, cheapest first. The reader may add others' (<see cref="OtherModel"/>).</summary>
     public static readonly IReadOnlyList<ModelSetup> Models = [Haiku, Sonnet, Opus];
 
     /// <summary>The model until the reader chooses another.</summary>
     public static readonly ModelSetup DefaultModel = Sonnet;
 
-    /// <summary>The setup of a model by its id; one that is no longer offered is the default's.</summary>
-    public static ModelSetup ModelOf(string? id) => Models.FirstOrDefault(model => model.Id == id) ?? DefaultModel;
+    /// <summary>The setup of one of Claude's models by its id; null for any other id.</summary>
+    public static ModelSetup? ClaudeModel(string? id) => Models.FirstOrDefault(model => model.Id == id);
 
     public const long MaxTokens = 3000;
+
+    /// <summary>
+    /// The one sentence the trial of a model being added explains: an everyday phrasal verb,
+    /// which every model the app can use should know.
+    /// </summary>
+    public static readonly ExplainRequest TrialRequest = new()
+    {
+        Sentence = "The match was called off because of the heavy rain.",
+        Word = "off",
+        WordStart = "The match was called ".Length,
+    };
 
     /// <summary>Lets Anthropic's servers re-serve a refused request with another model.</summary>
     public const string FallbackBeta = "server-side-fallback-2026-07-01";

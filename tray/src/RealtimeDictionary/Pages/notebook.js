@@ -457,7 +457,10 @@ const notebookSection = (() => {
     return shown;
   }
 
-  /** Puts a line of an answer in: an English one left-to-right, a Persian one marked Persian, which matters in the English window. */
+  /**
+   * Puts a line of an answer in: an English one left-to-right, a Persian one marked Persian,
+   * which matters in the English window. The Models section shows a trial's answer with it too.
+   */
   function showLine(/** @type {HTMLElement} */ shown, /** @type {string} */ text) {
     if (!PERSIAN_LETTER.test(text)) {
       shown.dir = "ltr";
@@ -492,13 +495,6 @@ const notebookSection = (() => {
       from = start + length;
     }
     shown.replaceChildren(...pieces, text.slice(from));
-  }
-
-  function element(/** @type {string} */ tag, /** @type {string} */ className, text = "") {
-    const made = document.createElement(tag);
-    if (className) made.className = className;
-    if (text) made.textContent = text;
-    return made;
   }
 
   /** Text that may be in either direction, such as a page's name, kept as one piece. */
@@ -737,75 +733,17 @@ const notebookSection = (() => {
   }
 
   /**
-   * A small window over the Notebook that asks one thing, with its buttons and «انصراف».
-   * A button's work says whether the window may close; Esc and «انصراف» close it. While it
-   * is open nothing behind it can be reached, with the mouse or with Tab, and a click beside
-   * it does nothing: the second click of a double-click must not close it as it opens. When
-   * it closes, the focus goes back where it was, or to what stands there now.
+   * A small window over the Notebook that asks one thing (see openDialog). When it closes,
+   * the focus goes back where it was, or to what stands there now.
    * @param {string} title
    * @param {HTMLElement[]} content
-   * @param {{ text: string, kind: string, work: () => Promise<boolean> }[]} buttons
-   * @param {HTMLElement | "cancel" | null} focusOn Where the focus goes first: by default the first text box, or the first button.
+   * @param {DialogButton[]} buttons
+   * @param {HTMLElement | "cancel" | null} focusOn
    */
   function dialog(title, content, buttons, focusOn = null) {
     const before = /** @type {HTMLElement | null} */ (document.activeElement);
     const place = placeOf(before);
-    const behind = /** @type {HTMLElement} */ (document.querySelector(".cols"));
-    const shade = element("div", "nb-shade");
-    const box = element("div", "nb-dialog");
-    box.setAttribute("role", "dialog");
-    box.setAttribute("aria-modal", "true");
-    const titled = element("h3", "", title);
-    titled.id = "nb-dialog-title";
-    box.setAttribute("aria-labelledby", titled.id);
-    const row = element("div", "buttons");
-    const all = () => /** @type {HTMLButtonElement[]} */ ([...row.querySelectorAll("button")]);
-    const close = () => {
-      shade.remove();
-      behind.inert = false;
-      document.removeEventListener("keydown", onKey, true);
-      focusBack(before, place);
-    };
-    for (const { text, kind, work } of buttons) {
-      const button = /** @type {HTMLButtonElement} */ (element("button", kind, text));
-      button.type = "button";
-      button.addEventListener("click", async () => {
-        for (const each of all()) each.disabled = true;
-        const done = await work();
-        if (done) close();
-        else for (const each of all()) each.disabled = false;
-      });
-      row.append(button);
-    }
-    const cancel = /** @type {HTMLButtonElement} */ (element("button", "btn", t("انصراف")));
-    cancel.type = "button";
-    cancel.addEventListener("click", close);
-    row.append(cancel);
-    box.append(titled, ...content, row);
-    shade.append(box);
-    /** @param {KeyboardEvent} event */
-    function onKey(event) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-      } else if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.type === "text") {
-        event.preventDefault();
-        all()[0]?.click();
-      } else if (event.key === "Tab") {
-        // Round and round inside the window; a group of choices is one stop, at the one chosen.
-        const stops = /** @type {(HTMLInputElement | HTMLButtonElement)[]} */ ([...box.querySelectorAll("input, button")])
-          .filter(stop => !stop.disabled && (stop.type !== "radio" || /** @type {HTMLInputElement} */ (stop).checked));
-        const at = stops.indexOf(/** @type {HTMLInputElement} */ (document.activeElement));
-        const to = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length;
-        event.preventDefault();
-        stops[to]?.focus();
-      }
-    }
-    document.addEventListener("keydown", onKey, true);
-    behind.inert = true;
-    document.body.append(shade);
-    (focusOn === "cancel" ? cancel : focusOn ?? /** @type {HTMLElement | null} */ (box.querySelector("input[type=text]")) ?? all()[0]).focus();
+    openDialog(title, content, buttons, focusOn, () => focusBack(before, place));
   }
 
   /**
@@ -990,5 +928,6 @@ const notebookSection = (() => {
   return {
     /** Called each time the Notebook comes on show, and when the window comes back with it on show. */
     shown: refresh,
+    showLine,
   };
 })();

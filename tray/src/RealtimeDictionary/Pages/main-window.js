@@ -3,15 +3,14 @@
 // section on show is in the address after "#", so the app can open the window on one.
 "use strict";
 
-const SECTIONS = ["overview", "notebook", "lookup", "panel", "sites", "app", "key"];
+const SECTIONS = ["overview", "notebook", "lookup", "models", "panel", "sites", "app", "key"];
 
 /**
- * @type {{ key: { entered: boolean, endsWith: string | null, rejected: boolean },
- *   startWithWindows: { on: boolean, available: boolean },
+ * @typedef {ModelSettings & { startWithWindows: { on: boolean, available: boolean },
  *   paused: boolean, doubleClick: boolean, dictionaryMode: boolean,
- *   explanationLanguage: string, model: string, models: { id: string, name: string }[], textSize: string,
- *   sitesOff: string[], panelMoved: boolean } | null}
+ *   explanationLanguage: string, textSize: string, sitesOff: string[], panelMoved: boolean }} Settings
  */
+/** @type {Settings | null} */
 let settings = null;
 /** @type {Overview | null} */
 let overview = null;
@@ -19,8 +18,9 @@ let section = "overview";
 /** The section the key page goes back to after the key is saved, or when it is left with Cancel. */
 let backFromKey = "overview";
 
+/** What is wrong with the Anthropic key, while one of Claude's models answers. */
 function keyProblem() {
-  if (!settings) return null;
+  if (!settings || !claudeIsChosen(settings)) return null;
   if (!settings.key.entered) return NOTICES["key-missing"];
   return settings.key.rejected ? NOTICES["key-rejected"] : null;
 }
@@ -65,18 +65,29 @@ function renderOverview() {
   byId("quality").textContent = bad + wait;
 }
 
-/** The model's buttons, one for each model the app offers, made the first time. */
+/** The models the Model row shows now, to draw it again only when they changed. @type {string | null} */
+let modelsShown = null;
+
+/**
+ * The Model row's buttons: Claude's three, then each model added from another company, with
+ * its company's name. With added models the row puts its buttons under its words, on as many
+ * lines as they need.
+ */
 function showModels() {
-  const models = byId("models");
-  if (!settings || models.firstChild) return;
-  for (const model of settings.models) {
-    const button = document.createElement("button");
+  if (!settings || JSON.stringify(settings.models) === modelsShown) return;
+  modelsShown = JSON.stringify(settings.models);
+  const added = settings.models.some(model => model.company !== CLAUDE_COMPANY);
+  byId("model-row").classList.toggle("stacked", added);
+  const choices = byId("model-choices");
+  choices.className = added ? "picks" : "seg";
+  choices.replaceChildren(...settings.models.map(model => {
+    const button = element("button", "", model.name);
     button.dataset.choice = "model";
     button.dataset.value = model.id;
-    button.textContent = model.name;
     button.lang = "en";
-    models.append(button);
-  }
+    if (model.company !== CLAUDE_COMPANY) button.append(" ", element("small", "", model.company));
+    return button;
+  }));
 }
 
 /** The list of sites the page shows now, to draw it again only when it changed: the keyboard stays on its ✕. @type {string | null} */
@@ -120,6 +131,7 @@ function render() {
   showSwitches(settings);
   showModels();
   showChoices(settings);
+  modelsSection.render(settings);
   showSitesOff();
   // Only a panel that was dragged can be put back.
   /** @type {HTMLButtonElement} */ (byId("panel-back")).disabled = !settings.panelMoved;
@@ -134,19 +146,14 @@ function render() {
     ? t("برنامه بی‌صدا کنار ساعت می‌نشیند.")
     : t("این نسخه‌ی آزمایشی نمی‌تواند خودش همراه ویندوز روشن شود. نسخه‌ی نصب‌شده می‌تواند.");
 
-  const keyState = byId("key-state");
-  const { entered, endsWith, rejected } = settings.key;
-  keyState.textContent = !entered ? t("وارد نشده") : rejected ? t("✕ پذیرفته نشد") : t("✓ وارد شده، پایانش ");
-  keyState.classList.toggle("bad", !entered || rejected);
-  if (entered) {
-    const end = document.createElement("bdi");
-    end.textContent = `…${endsWith}`;
-    keyState.append(rejected ? " " : "", end);
-  }
-  byId("key-change").textContent = entered ? t("تغییر") : t("وارد کردن");
+  byId("key-welcome").hidden = settings.key.entered;
+  byId("key-cancel").hidden = !settings.key.entered;
+}
 
-  byId("key-welcome").hidden = entered;
-  byId("key-cancel").hidden = !entered;
+/** Settings the app sent back after a change, shown at once. */
+function showSettings(/** @type {Settings} */ next) {
+  settings = next;
+  render();
 }
 
 let flashTimer = 0;
@@ -302,9 +309,12 @@ window.addEventListener("hashchange", () => {
   if (asked && asked !== section) show(asked);
 });
 
-/** The section the window opens on: the one the address asks for; on the first start, before a key is entered, the page that asks for it. */
+/**
+ * The section the window opens on: the one the address asks for; on the first start, before
+ * a key is entered for Claude's model, the page that asks for it.
+ */
 function firstSection() {
-  return askedSection() ?? (settings && !settings.key.entered ? "key" : "overview");
+  return askedSection() ?? (settings && claudeIsChosen(settings) && !settings.key.entered ? "key" : "overview");
 }
 
 (async () => {

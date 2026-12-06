@@ -20,7 +20,7 @@ public sealed record UnsavedAnswer(
 {
     /// <summary>Every answer of this word so far, as the Notebook keeps a rejected one: those rejected, then this one.</summary>
     public IReadOnlyList<RejectedAnswer> AllRejected =>
-        [.. Rejected, new RejectedAnswer(new Explanation(Answer.Lines), Call.Model, Call.Effort)];
+        [.. Rejected, new RejectedAnswer(new Explanation(Answer.Lines), Call.Company, Call.Model, Call.Effort)];
 }
 
 /// <summary>

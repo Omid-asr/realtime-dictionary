@@ -7,6 +7,7 @@
 <script src="language.js" defer></script>
 <script src="windows.js" defer></script>
 <script src="notebook.js" defer></script>
+<script src="models.js" defer></script>
 <script src="main-window.js" defer></script>
 </head>
 <body>
@@ -15,6 +16,7 @@
     <button class="item" data-go="overview">نمای کلی</button>
     <button class="item" data-go="notebook">دفترچه‌ی کلمه‌ها</button>
     <button class="item" data-go="lookup">جست‌وجو</button>
+    <button class="item" data-go="models">مدل‌ها</button>
     <button class="item" data-go="panel">پنل</button>
     <button class="item" data-go="sites">سایت‌های خاموش</button>
     <button class="item" data-go="app">برنامه</button>
@@ -113,10 +115,28 @@
           <button data-choice="explanationLanguage" data-value="English" aria-pressed="false" lang="en">English</button>
         </span></div>
       </div>
-      <div class="row">
-        <div class="lbl"><b>مدل</b><p class="hint" data-whole><bdi>Sonnet</bdi> پیش‌فرض است. <bdi>Haiku</bdi> خیلی ارزان‌تر است، ولی در آزمایش فقط حدود نیمی از جواب‌های فارسی‌اش طبیعی بود. <bdi>Opus</bdi> تقریباً هم‌کیفیت <bdi>Sonnet</bdi> است، با حدود دو برابر هزینه.</p></div>
-        <div class="ctl"><span class="seg" id="models" role="group" aria-label="مدل"></span></div>
+      <div class="row" id="model-row">
+        <div class="lbl"><b>مدل</b><p class="hint" data-whole><bdi>Sonnet</bdi> پیش‌فرض است. <bdi>Haiku</bdi> خیلی ارزان‌تر است، ولی در آزمایش فقط حدود نیمی از جواب‌های فارسی‌اش طبیعی بود. <bdi>Opus</bdi> تقریباً هم‌کیفیت <bdi>Sonnet</bdi> است، با حدود دو برابر هزینه.</p><p class="hint">مدل‌های شرکت‌های دیگر را در بخش «مدل‌ها» اضافه کنید.</p></div>
+        <div class="ctl"><span class="seg" id="model-choices" role="group" aria-label="مدل"></span></div>
       </div>
+    </section>
+
+    <section id="models" hidden>
+      <h2>مدل‌ها</h2>
+      <div class="row">
+        <div class="lbl"><b data-whole>کلید حساب <bdi>Anthropic</bdi></b><p class="hint" data-whole>برای مدل‌های <bdi>Claude</bdi>. رمزشده، فقط روی همین کامپیوتر نگه داشته می‌شود.</p></div>
+        <div class="ctl"><span class="locked" id="key-state"></span><button class="btn" data-go="key" id="key-change">تغییر</button></div>
+      </div>
+      <div id="companies"></div>
+      <div class="add-model">
+        <button class="btn" id="add-model" type="button">+ افزودن مدل</button>
+      </div>
+      <div class="adding" id="adding" tabindex="-1" hidden></div>
+      <ul class="notes">
+        <li data-whole>دستورهای دیکشنری فقط روی <bdi>Sonnet</bdi> آزموده شده‌اند. کیفیت جواب‌های مدل‌های دیگر معلوم نیست.</li>
+        <li>جمله‌هایی که جست‌وجو می‌کنید برای شرکتی فرستاده می‌شوند که مدلش انتخاب شده است.</li>
+        <li data-whole>این برنامه هزینه‌ی همه‌ی شرکت‌ها را با هم حساب می‌کند، ولی سقف خرج حساب <bdi>Anthropic</bdi> فقط مدل‌های <bdi>Claude</bdi> را نگه می‌دارد. در حساب هر شرکت دیگر هم سقف خرج بگذارید.</li>
+      </ul>
     </section>
 
     <section id="panel" hidden>
@@ -153,10 +173,6 @@
       <div class="row">
         <div class="lbl"><b>اجرا با روشن شدن ویندوز</b><p class="hint" id="startup-hint">برنامه بی‌صدا کنار ساعت می‌نشیند.</p></div>
         <div class="ctl"><button class="sw" id="startup" role="switch" aria-checked="false" aria-label="اجرا با روشن شدن ویندوز"><i></i></button></div>
-      </div>
-      <div class="row">
-        <div class="lbl"><b data-whole>کلید حساب <bdi>Anthropic</bdi></b><p class="hint">رمزشده، فقط روی همین کامپیوتر نگه داشته می‌شود.</p></div>
-        <div class="ctl"><span class="locked" id="key-state"></span><button class="btn" data-go="key" id="key-change">تغییر</button></div>
       </div>
       <div class="row">
         <div class="lbl"><b>بستن کامل برنامه</b><p class="hint">تا دوباره بازش نکنید، دیکشنری کار نمی‌کند.</p></div>

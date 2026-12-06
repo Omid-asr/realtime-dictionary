@@ -42,6 +42,16 @@ public static class Sentences
         EQUIVALENTS: «پیشنهاد دادن»
         """;
 
+    /// <summary>An answer to the Trial a model gets before it is added: "off" in "The match was called off because of the heavy rain."</summary>
+    public const string CalledOffAnswer = """
+        EXPRESSION: called off — call off
+        HIGHLIGHT: called off
+        PRONUNCIATION: /kɔːl ɒf/
+        KIND: phrasal verb
+        MEANING: لغو کردن کاری که قرار بود انجام شود، مثل مسابقه یا جلسه.
+        EQUIVALENTS: «لغو کردن»، «کنسل کردن»
+        """;
+
     public static string TypeOf(JsonElement e) => e.GetProperty("type").GetString()!;
 
     /// <summary>The last line event of a reply with this label.</summary>

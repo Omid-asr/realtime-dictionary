@@ -5,11 +5,25 @@ using Anthropic.Models.Beta.Messages;
 
 namespace RealtimeDictionary.MeaningEngine;
 
+/// <summary>What the trial of a model being added came to.</summary>
+/// <param name="Added">The model, ready to be added, with the reasoning setting its company took; null when the trial failed.</param>
+/// <param name="Answer">The trial's answer; null when there is none.</param>
+/// <param name="Call">The call for the cost ledger; null when none was made.</param>
+/// <param name="Why">What went wrong, as <see cref="OtherCompanyProblem"/> names it; null when nothing did.</param>
+public sealed record Trial(AddedModel? Added, LabelledAnswer? Answer, ModelCall? Call, string? Why);
+
 /// <summary>
-/// Asks Claude what an Expression means in its sentence and gives the answer back
-/// line by line, as it is written. Every answer ends with what the call cost.
+/// Asks the model the reader chose what an Expression means in its sentence, and gives the
+/// answer back line by line, as it is written. Every answer ends with what the call cost.
+/// Claude's models are asked through Anthropic's own API, with the setup they were tested
+/// with; another company's through the OpenAI-style API (<see cref="OpenAiStyle"/>), with the
+/// same instructions and the same reader's turn, and without what only Anthropic has (the
+/// cache marks, the refusal fallback).
 /// </summary>
-public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider clock)
+/// <param name="keys">Anthropic's key.</param>
+/// <param name="others">The other companies' keys.</param>
+/// <param name="othersHttp">How the other companies are reached.</param>
+public sealed class Engine(ApiKeyStore keys, OtherModels others, HttpClient claudeHttp, HttpClient othersHttp, TimeProvider clock)
 {
     /// <summary>An answer takes about three seconds; one that takes this long is not coming.</summary>
     private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(60);
@@ -49,7 +63,7 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
     /// </summary>
     /// <param name="model">The model the reader has chosen, asked with its own setup.</param>
     public IAsyncEnumerable<EngineOutput> ExplainAsync(
-        ExplainRequest request, string explanationLanguage, ModelSetup model, CancellationToken cancel) =>
+        ExplainRequest request, string explanationLanguage, AnsweringModel model, CancellationToken cancel) =>
         AskAsync("explain", model, SentTextFor(request, explanationLanguage), explanationLanguage,
             AnswerShape.Explain(explanationLanguage), cancel);
 
@@ -60,7 +74,7 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
     /// <param name="explainSentText">The text Explain was sent for this Lookup.</param>
     /// <param name="model">The model the reader has chosen now, whichever wrote the Explanation.</param>
     public IAsyncEnumerable<EngineOutput> MoreAsync(
-        string explainSentText, string explanationLanguage, LabelledAnswer explanation, ModelSetup model, CancellationToken cancel) =>
+        string explainSentText, string explanationLanguage, LabelledAnswer explanation, AnsweringModel model, CancellationToken cancel) =>
         AskAsync("more", model, MoreTextFor(explainSentText, explanationLanguage, explanation), explanationLanguage,
             AnswerShape.More(explanationLanguage), cancel);
 
@@ -73,12 +87,50 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
     /// <param name="rejected">The rejected answers, the first one first.</param>
     /// <param name="model">The model the reader has chosen now, whichever wrote the rejected answers.</param>
     public IAsyncEnumerable<EngineOutput> AnotherMeaningAsync(
-        string explainSentText, string explanationLanguage, IEnumerable<LabelledAnswer> rejected, ModelSetup model,
+        string explainSentText, string explanationLanguage, IEnumerable<LabelledAnswer> rejected, AnsweringModel model,
         CancellationToken cancel) =>
         AskAsync("another-meaning", model, AnotherMeaningTextFor(explainSentText, rejected), explanationLanguage,
             AnswerShape.AnotherMeaning(explanationLanguage), cancel);
 
-    private async IAsyncEnumerable<EngineOutput> AskAsync(
+    /// <summary>
+    /// The trial of another company's model before it is added: an Explain of one sentence
+    /// (<see cref="MeaningEngineSetup.TrialRequest"/>). Its company is asked with the lowest
+    /// reasoning setting it takes for the model, tried from the lowest up; the setting it took
+    /// is the model's from now on. Only the last try is the trial's call: the company refused
+    /// the others before doing anything, and charged nothing.
+    /// </summary>
+    public async Task<Trial> TrialAsync(
+        OtherCompany company, string modelId, string name, ModelPrice price, string explanationLanguage, CancellationToken cancel)
+    {
+        var readersTurn = SentTextFor(MeaningEngineSetup.TrialRequest, explanationLanguage);
+        AnswerEnded? ended = null;
+        AddedModel? added = null;
+        foreach (var reasoning in OpenAiStyle.ReasoningToTry)
+        {
+            added = new AddedModel(company.Id, modelId, name, price, reasoning);
+            await foreach (var output in AskOtherAsync(
+                "trial", new OtherModel(company, added), readersTurn, explanationLanguage, AnswerShape.Explain(explanationLanguage), cancel))
+            {
+                if (output is AnswerEnded last) ended = last;
+            }
+            if (ended?.Why != OtherCompanyProblem.RequestRefused) break;
+        }
+        var why = ended?.Why == OtherCompanyProblem.RequestRefused ? OtherCompanyProblem.Failed : ended?.Why;
+        // The sentence is plain English: an answer that says it can't explain it is no answer either.
+        if (ended?.Answer is { } answer && answer.Line("MEANING").Length == 0) return new Trial(null, answer, ended.Call, OtherCompanyProblem.NoAnswer);
+        return new Trial(ended?.Answer is null ? null : added, ended?.Answer, ended?.Call, why);
+    }
+
+    private IAsyncEnumerable<EngineOutput> AskAsync(
+        string operation, AnsweringModel model, string readersTurn, string explanationLanguage, AnswerShape shape,
+        CancellationToken cancel) => model switch
+    {
+        ModelSetup claude => AskClaudeAsync(operation, claude, readersTurn, explanationLanguage, shape, cancel),
+        OtherModel other => AskOtherAsync(operation, other, readersTurn, explanationLanguage, shape, cancel),
+        _ => throw new ArgumentException("No such kind of model.", nameof(model)),
+    };
+
+    private async IAsyncEnumerable<EngineOutput> AskClaudeAsync(
         string operation, ModelSetup model, string readersTurn, string explanationLanguage, AnswerShape shape,
         [EnumeratorCancellation] CancellationToken cancel)
     {
@@ -157,6 +209,7 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
         var call = new ModelCall
         {
             Operation = operation,
+            Company = model.Company,
             Model = answeredBy,
             Effort = model.EffortName,
             Tokens = tokens,
@@ -166,6 +219,112 @@ public sealed class Engine(ApiKeyStore keys, HttpClient claudeHttp, TimeProvider
             Outcome = outcome,
         };
         yield return new AnswerEnded(call, complete, problem);
+    }
+
+    /// <summary>
+    /// Asks another company's model, with the reasoning setting its trial found. A refused key
+    /// is marked on that company's key; the panel says only that this couldn't be explained,
+    /// and the main window says why. The cost is the one the company reported, when it did;
+    /// otherwise the model's price times its tokens.
+    /// </summary>
+    private async IAsyncEnumerable<EngineOutput> AskOtherAsync(
+        string operation, OtherModel model, string readersTurn, string explanationLanguage, AnswerShape shape,
+        [EnumeratorCancellation] CancellationToken cancel)
+    {
+        var companyKeys = others.KeyOf(model.Connection.Id);
+        if (companyKeys.Read() is not { Length: > 0 } apiKey)
+        {
+            yield return new AnswerEnded(Call: null, Answer: null, ExplainEvent.Failed, OtherCompanyProblem.KeyMissing);
+            yield break;
+        }
+
+        var reader = new AnswerReader(shape);
+        var sentAt = clock.GetTimestamp();
+        long? firstWordsMs = null;
+        var ended = false;
+        string? problem = null, why = null;
+        var outcome = ModelCall.Done;
+        OpenAiStyleAnswer? answer = null;
+        // One time limit for the whole answer: a company may hold a request a long time before it begins.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        timeout.CancelAfter(AnswerTimeout);
+        try
+        {
+            while (!ended && problem is null)
+            {
+                IEnumerable<EngineOutput> ready = [];
+                try
+                {
+                    if (answer is null)
+                    {
+                        using var request = OpenAiStyle.AnswerRequest(model.Connection, apiKey, model.Id, model.Added.Reasoning,
+                            $"{MeaningEngineSetup.Instructions}\n\n{LanguageLine(explanationLanguage)}", readersTurn);
+                        answer = await OpenAiStyleAnswer.AskAsync(othersHttp, request, timeout.Token);
+                    }
+                    else if (await answer.NextAsync(timeout.Token) is { } piece)
+                    {
+                        ready = reader.Read(piece);
+                    }
+                    else
+                    {
+                        ready = reader.Finish();
+                        ended = true;
+                    }
+                }
+                catch (OtherCompanyException e)
+                {
+                    if (e.Problem == OtherCompanyProblem.KeyRejected) companyKeys.MarkRejected(apiKey);
+                    (problem, why, outcome) = (ExplainEvent.Failed, e.Problem, ModelCall.Error);
+                }
+                catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+                {
+                    (problem, why, outcome) = (ExplainEvent.Failed, OtherCompanyProblem.Failed, ModelCall.Cancelled);
+                }
+                catch (Exception e) when (answer is null && OpenAiStyle.IsUnreachable(e))
+                {
+                    (problem, why, outcome) = (ExplainEvent.Offline, OtherCompanyProblem.Unreachable, ModelCall.Error);
+                }
+                catch (Exception)
+                {
+                    // The time limit, a stream that isn't JSON, a connection cut: the call was made and may be billed.
+                    (problem, why, outcome) = (ExplainEvent.Failed, OtherCompanyProblem.Failed, ModelCall.Error);
+                }
+
+                foreach (var output in ready)
+                {
+                    firstWordsMs ??= ElapsedMs(sentAt);
+                    yield return output;
+                }
+            }
+        }
+        finally
+        {
+            answer?.Dispose();
+        }
+
+        if (answer?.FinishReason == "content_filter") outcome = ModelCall.Refused;
+        var complete = problem is null ? reader.Result : null;
+        // An answer without every line its shape requires is no answer.
+        if (complete is null && problem is null) (problem, why) = (ExplainEvent.Failed, OtherCompanyProblem.NoAnswer);
+
+        var cached = Math.Min(answer?.CachedTokens ?? 0, answer?.InputTokens ?? 0);
+        var tokens = new TokenCounts(
+            Input: (answer?.InputTokens ?? 0) - cached, CacheWrite5m: 0, CacheWrite1h: 0, CacheRead: cached, Output: answer?.OutputTokens ?? 0);
+        var call = new ModelCall
+        {
+            Operation = operation,
+            Company = model.Company,
+            Model = answer?.Model is { Length: > 0 } answeredBy ? answeredBy : model.Id,
+            Effort = OpenAiStyle.EffortName(model.Added.Reasoning),
+            Tokens = tokens,
+            CostNanoUsd = answer?.ReportedCostUsd is { } usd
+                ? (long)Math.Round(usd * 1_000_000_000m)
+                : Prices.CostNanoUsd(model.Added.Price, tokens),
+            FirstWordsMs = firstWordsMs,
+            TotalMs = ElapsedMs(sentAt),
+            Outcome = outcome,
+        };
+        yield return new AnswerEnded(call, complete, problem, why);
     }
 
     private long ElapsedMs(long since) => (long)clock.GetElapsedTime(since).TotalMilliseconds;

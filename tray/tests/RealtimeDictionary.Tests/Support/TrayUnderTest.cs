@@ -6,8 +6,9 @@ using System.Text.Json;
 namespace RealtimeDictionary.Tests.Support;
 
 /// <summary>
-/// The tray app's server, started in this process exactly as the app starts it,
-/// with only the call to Claude replaced by <see cref="FakeClaude"/>.
+/// The tray app's server, started in this process exactly as the app starts it, with only
+/// the call to Claude replaced by <see cref="FakeClaude"/>, and the calls to other companies
+/// by <see cref="FakeOtherCompanies"/>.
 /// </summary>
 public sealed class TrayUnderTest : IAsyncDisposable
 {
@@ -19,6 +20,7 @@ public sealed class TrayUnderTest : IAsyncDisposable
     public const string TestStartCommand = "\"C:\\Programs\\Realtime Dictionary\\RealtimeDictionary.exe\" --background";
 
     public FakeClaude Claude { get; } = new();
+    public FakeOtherCompanies Others { get; } = new();
     public TrayServer Server { get; private set; } = null!;
     private TrayServerOptions _options = null!;
 
@@ -77,6 +79,7 @@ public sealed class TrayUnderTest : IAsyncDisposable
             DataFolder = tray.DataFolder,
             Ports = ports ?? [FreePort()],
             ClaudeHttp = realClaude ? null : tray.Claude,
+            OtherCompaniesHttp = tray.Others,
             Clock = tray.Clock,
             StartWithWindowsKey = tray.StartWithWindowsKey,
             StartCommand = startCommand,

@@ -30,7 +30,7 @@ public sealed record BackupLookup(
 /// <param name="Lines">The labelled lines as the model wrote them, one "LABEL: text" per line.</param>
 public sealed record BackupAnswer(
     Guid LookupId, int Position, string CreatedAt, bool OnShow, bool Rejected, string Lines, string? More,
-    string Model, string Effort, string PromptVersion);
+    string Company, string Model, string Effort, string PromptVersion);
 
 /// <summary>A Reading Source in the backup, with how many saved Lookups it holds.</summary>
 /// <param name="Address">A web page's address, without the part after "#" and tracking parameters; none for General or a source the reader named.</param>
@@ -98,13 +98,14 @@ public sealed partial class Notebook
                     NumberOrNull(row, 20), NumberOrNull(row, 21), row.GetInt64(22), row.GetString(23))),
                 Read($"""
                     SELECT a.lookup_id, a.position, a.created_at, a.id = {AnswerOnShow}, a.rejected, a.lines, {SavedMore},
-                           a.model, a.effort, a.prompt_version
+                           a.company, a.model, a.effort, a.prompt_version
                       FROM answer a JOIN lookup l ON l.id = a.lookup_id
                      WHERE a.deleted = 0 AND l.deleted = 0
                      ORDER BY l.created_at, l.rowid, a.position
                     """, row => new BackupAnswer(
                     Guid.Parse(row.GetString(0)), row.GetInt32(1), row.GetString(2), row.GetBoolean(3), row.GetBoolean(4),
-                    row.GetString(5), TextOrNull(row, 6), row.GetString(7), row.GetString(8), row.GetString(9))),
+                    row.GetString(5), TextOrNull(row, 6), row.GetString(7), row.GetString(8), row.GetString(9),
+                    row.GetString(10))),
                 Read("""
                     SELECT s.id, s.name, s.website, s.address, s.created_at,
                            (SELECT COUNT(*) FROM lookup l WHERE l.reading_source_id = s.id AND l.deleted = 0)

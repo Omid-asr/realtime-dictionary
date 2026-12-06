@@ -25,7 +25,7 @@ namespace RealtimeDictionary;
 /// call, the month's cost is checked against the stop; what is answered from the Notebook
 /// is never stopped.
 /// </remarks>
-public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices choices, ClaudeAccess access) : IAsyncDisposable
+public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices choices, ModelAccess access) : IAsyncDisposable
 {
     /// <summary>The names and the one-line answers that are not saved, remembered until the tray app closes.</summary>
     private readonly UnsavedAnswers _unsaved = new();
@@ -164,7 +164,7 @@ public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices ch
         }
 
         await RelayAsync(
-            engine.ExplainAsync(request, key.ExplanationLanguage, choices.Now.ModelSetup, _closing.Token), reply,
+            engine.ExplainAsync(request, key.ExplanationLanguage, choices.Model, _closing.Token), reply,
             key.ExplanationLanguage, (label, text) => ExplanationLine(key, lead, label, text),
             keep: (answer, call) =>
             {
@@ -198,7 +198,7 @@ public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices ch
         }
 
         await RelayAsync(
-            engine.MoreAsync(lookup.SentText, lookup.ExplanationLanguage, lookup.Explanation, choices.Now.ModelSetup, _closing.Token),
+            engine.MoreAsync(lookup.SentText, lookup.ExplanationLanguage, lookup.Explanation, choices.Model, _closing.Token),
             reply, lookup.ExplanationLanguage, MoreLine,
             keep: (more, call) =>
             {
@@ -219,7 +219,7 @@ public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices ch
     {
         await RelayAsync(
             engine.AnotherMeaningAsync(
-                lookup.SentText, lookup.Key.ExplanationLanguage, lookup.Answers, choices.Now.ModelSetup, _closing.Token), reply,
+                lookup.SentText, lookup.Key.ExplanationLanguage, lookup.Answers, choices.Model, _closing.Token), reply,
             lookup.Key.ExplanationLanguage,
             // The saved sentence has no spaces before its first word.
             (label, text) => ExplanationLine(lookup.Key, lead: 0, label, text),
@@ -255,7 +255,7 @@ public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices ch
         await RelayAsync(
             engine.AnotherMeaningAsync(
                 Engine.SentTextFor(request, name.Key.ExplanationLanguage), name.Key.ExplanationLanguage,
-                rejected.Select(answer => answer.Explanation), choices.Now.ModelSetup, _closing.Token),
+                rejected.Select(answer => answer.Explanation), choices.Model, _closing.Token),
             reply, name.Key.ExplanationLanguage, (label, text) => ExplanationLine(name.Key, name.Lead, label, text),
             keep: (answer, call) =>
             {
@@ -314,12 +314,12 @@ public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices ch
                     var problem = ended.Problem ?? ExplainEvent.Failed;
                     if (ended.Call is not null) notebook.RecordModelCall(ended.Call, madeFor);
                     reply.Add(ExplainEvent.Notice(problem));
-                    // No call was made without a key: then nothing was learned of Anthropic.
-                    if (ended.Call is not null) access.CallEnded(problem);
+                    // No call was made without a key: then nothing was learned of the company.
+                    if (ended.Call is not null) access.CallEnded(ended.Call.Company, problem);
                     break;
                 case AnswerEnded { Answer: { } complete, Call: { } call }:
                     reply.Add(keep(complete, call));
-                    access.CallEnded(problem: null);
+                    access.CallEnded(call.Company, problem: null);
                     break;
             }
         }

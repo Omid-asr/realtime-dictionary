@@ -22,6 +22,12 @@ public sealed record TrayServerOptions
     /// </summary>
     public HttpMessageHandler? ClaudeHttp { get; init; }
 
+    /// <summary>
+    /// How the other companies whose models the reader adds are reached. Left empty, the app
+    /// calls their servers; the tests put a stand-in here.
+    /// </summary>
+    public HttpMessageHandler? OtherCompaniesHttp { get; init; }
+
     /// <summary>What time it is. The tests put a clock here that they set themselves.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 
@@ -100,14 +106,16 @@ public sealed class TrayServer : IAsyncDisposable
 
     private readonly WebApplication _app;
     private readonly HttpClient _claudeHttp;
+    private readonly HttpClient _othersHttp;
     private readonly Notebook _notebook;
     private readonly LookupRunner _lookups;
 
-    private TrayServer(WebApplication app, HttpClient claudeHttp, Notebook notebook, LookupRunner lookups,
-        ReaderSettings settings, ClaudeAccess access, int port, string windowSecret)
+    private TrayServer(WebApplication app, HttpClient claudeHttp, HttpClient othersHttp, Notebook notebook, LookupRunner lookups,
+        ReaderSettings settings, ModelAccess access, int port, string windowSecret)
     {
         _app = app;
         _claudeHttp = claudeHttp;
+        _othersHttp = othersHttp;
         _notebook = notebook;
         _lookups = lookups;
         Settings = settings;
@@ -125,7 +133,7 @@ public sealed class TrayServer : IAsyncDisposable
     public ReaderSettings Settings { get; }
 
     /// <summary>What keeps new Lookups from Claude (the month's cost, Anthropic's spend limit, no internet), and the cost reminder.</summary>
-    public ClaudeAccess Access { get; }
+    public ModelAccess Access { get; }
 
     /// <summary>Where the main window was and how big, as the window wrote it; null before it was ever closed.</summary>
     public string? MainWindowPlacement => _notebook.Setting(MainWindowPlacementSetting);
@@ -136,19 +144,23 @@ public sealed class TrayServer : IAsyncDisposable
     public static async Task<TrayServer> StartAsync(TrayServerOptions options)
     {
         var claudeHttp = options.ClaudeHttp is null ? new HttpClient() : new HttpClient(options.ClaudeHttp, disposeHandler: false);
+        var othersHttp = options.OtherCompaniesHttp is null ? new HttpClient() : new HttpClient(options.OtherCompaniesHttp, disposeHandler: false);
         Notebook? notebook = null;
-        ClaudeAccess? access = null;
+        ModelAccess? access = null;
         LookupRunner? lookups = null;
         try
         {
             notebook = Notebook.Open(options.DataFolder, options.Clock);
             var keys = new ApiKeyStore(options.DataFolder);
-            var settings = ReaderSettings.Read(notebook);
-            access = new ClaudeAccess(notebook, claudeHttp, options.Clock);
-            lookups = new LookupRunner(new Engine(keys, claudeHttp, options.Clock), notebook, settings.Choices, access);
+            var others = new OtherModels(notebook, options.DataFolder);
+            var settings = ReaderSettings.Read(notebook, others);
+            access = new ModelAccess(notebook, claudeHttp, settings.Choices, options.Clock);
+            var engine = new Engine(keys, others, claudeHttp, othersHttp, options.Clock);
+            lookups = new LookupRunner(engine, notebook, settings.Choices, access);
             var startWithWindows = new StartWithWindows(notebook, options.StartWithWindowsKey, options.StartCommand);
             startWithWindows.Apply();
-            var windowApi = new WindowApi(keys, startWithWindows, settings, access, notebook, options.Clock,
+            var models = new ModelsApi(others, engine, othersHttp, settings.Choices, access, notebook);
+            var windowApi = new WindowApi(keys, models, startWithWindows, settings, access, notebook, options.Clock,
                 options.OnExitAsked, options.OnOpenMainWindow, options.ChooseFileToSave);
             var windowSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             foreach (var port in options.Ports)
@@ -157,7 +169,7 @@ public sealed class TrayServer : IAsyncDisposable
                 try
                 {
                     await app.StartAsync();
-                    return new TrayServer(app, claudeHttp, notebook, lookups, settings, access, port, windowSecret);
+                    return new TrayServer(app, claudeHttp, othersHttp, notebook, lookups, settings, access, port, windowSecret);
                 }
                 catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException)
                 {
@@ -174,6 +186,7 @@ public sealed class TrayServer : IAsyncDisposable
             if (access is not null) await access.DisposeAsync();
             notebook?.Dispose();
             claudeHttp.Dispose();
+            othersHttp.Dispose();
             throw;
         }
     }
@@ -343,5 +356,6 @@ public sealed class TrayServer : IAsyncDisposable
         await Access.DisposeAsync();
         _notebook.Dispose();
         _claudeHttp.Dispose();
+        _othersHttp.Dispose();
     }
 }

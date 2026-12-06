@@ -127,14 +127,14 @@ public class CostLimitsTests
         var windows = File.ReadAllText(Path.Combine(RepoFolder.Root, "tray", "src", "RealtimeDictionary", "Pages", "windows.js"));
         var panel = File.ReadAllText(Path.Combine(RepoFolder.Root, "extension", "src", "content", "panel.js"));
 
-        Assert.Contains($"const REMINDER_AT = {ClaudeAccess.ReminderAtUsd};", windows);
-        Assert.Contains($"const STOP_AT = {ClaudeAccess.StopAtUsd};", windows);
+        Assert.Contains($"const REMINDER_AT = {ModelAccess.ReminderAtUsd};", windows);
+        Assert.Contains($"const STOP_AT = {ModelAccess.StopAtUsd};", windows);
         // The panel's line for the stop says it, in Persian digits and in English.
         var stopLines = Regex.Matches(panel, @"'month-limit': '([^']*)'").Select(line => line.Groups[1].Value).ToList();
-        var inPersianDigits = string.Concat($"{ClaudeAccess.StopAtUsd}".Select(digit => (char)('۰' + (digit - '0'))));
+        var inPersianDigits = string.Concat($"{ModelAccess.StopAtUsd}".Select(digit => (char)('۰' + (digit - '0'))));
         Assert.Equal(2, stopLines.Count);
         Assert.Contains($"{inPersianDigits} دلار", stopLines[0]);
-        Assert.Contains($"${ClaudeAccess.StopAtUsd} ", stopLines[1]);
+        Assert.Contains($"${ModelAccess.StopAtUsd} ", stopLines[1]);
     }
 
     [Fact]

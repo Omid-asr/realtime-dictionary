@@ -84,7 +84,7 @@ const PANEL_WORDS = {
       'key-rejected': 'Anthropic کلید واردشده را قبول نکرد. کلید درست را در پنجره‌ی اصلی برنامه‌ی دیکشنری وارد کنید.',
       failed: 'نشد این را توضیح بدهم. برای امتحان دوباره کلیک کنید.',
       paused: 'دیکشنری موقتاً خاموش است. آن را در برنامه‌ی دیکشنری دوباره روشن کنید.',
-      // The amount is the app's own (ClaudeAccess.StopAtUsd); a tray test checks it, here and in English.
+      // The amount is the app's own (ModelAccess.StopAtUsd); a tray test checks it, here and in English.
       'month-limit': 'جست‌وجو تا اول ماه بعد متوقف است (سقف ۲۰ دلار در ماه).',
       'spend-limit': 'جست‌وجو تا اول ماه بعد متوقف است.',
       // Like "Couldn't explain this", a click on it tries again.

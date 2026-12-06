@@ -14,8 +14,9 @@ namespace RealtimeDictionary;
 /// </summary>
 public sealed record ReaderSettings(LookupSwitches Switches, AppChoices Choices, SitesOff SitesOff, PanelPlace PanelPlace)
 {
-    public static ReaderSettings Read(Notebook notebook) =>
-        new(new LookupSwitches(notebook), new AppChoices(notebook), new SitesOff(notebook), new PanelPlace(notebook));
+    /// <param name="others">The models the reader added, which the choice of model may name.</param>
+    public static ReaderSettings Read(Notebook notebook, OtherModels others) =>
+        new(new LookupSwitches(notebook), new AppChoices(notebook, others), new SitesOff(notebook), new PanelPlace(notebook));
 
     /// <summary>Raised after any of them changed, on the thread that changed it.</summary>
     public event Action? Changed

@@ -103,6 +103,7 @@ public static partial class BackupWorkbook
             new("معادل‌ها", 30, a => Answer(a.Lines).Line("EQUIVALENTS")),
             new("همه‌ی خط‌ها", 50, a => a.Lines),
             new("مثال و توضیح بیشتر", 50, a => a.More),
+            new("شرکت", 14, a => a.Company),
             new("مدل", 18, a => a.Model),
             new("سطح تلاش مدل", 10, a => a.Effort),
             new("نسخه‌ی دستور", 10, a => a.PromptVersion),

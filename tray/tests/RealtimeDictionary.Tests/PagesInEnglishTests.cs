@@ -13,7 +13,7 @@ namespace RealtimeDictionary.Tests;
 public partial class PagesInEnglishTests
 {
     /// <summary>The scripts that show text; language.js holds the table itself.</summary>
-    private static readonly string[] Scripts = ["windows.js", "main-window.js", "small-window.js", "notebook.js"];
+    private static readonly string[] Scripts = ["windows.js", "main-window.js", "small-window.js", "notebook.js", "models.js"];
 
     [Fact]
     public async Task Every_Persian_text_of_the_windows_has_its_English()

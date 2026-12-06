@@ -84,6 +84,45 @@ kbd { font-family: var(--ui); border: 1px solid #c9c5bb; border-bottom-width: 2p
 .addsite input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
 #site-error { margin-bottom: 6px; }
 
+/* The Model row once models of other companies were added: its buttons under its words, each
+   with its company's name, on as many lines as they need. */
+.row.stacked { flex-direction: column; align-items: stretch; gap: 6px; }
+.row.stacked .ctl { flex: auto; }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.picks button { font: inherit; font-size: 13px; border: 1px solid #cfcabf; background: #fff; border-radius: 8px; padding: 2px 12px; cursor: pointer; color: var(--fg); }
+.picks button:hover { background: var(--soft); }
+.picks button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.picks small { font-size: 11px; color: var(--muted); }
+.picks button.on small { color: #dce6fb; }
+
+/* The Models section: each company with its key and its models, "Add a model", and the three notes. */
+.company { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.company .row { border-bottom: 0; }
+.model-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 3px 0 3px; margin-inline-start: 14px; border-top: 1px dashed var(--line); }
+.model-name { min-width: 0; overflow-wrap: anywhere; }
+.model-name .hint { display: block; font-size: 12px; }
+.model-row button { flex: none; border: 0; background: none; cursor: pointer; color: #777; font-size: 13px; border-radius: 4px; padding: 0 6px; }
+.model-row button:hover { background: var(--soft); color: var(--stop); }
+.more-models { margin: 4px 14px 0; }
+.add-model { margin: 12px 0; }
+.adding { border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px 12px; margin: 12px 0; }
+.adding h3 { margin: 0 0 6px; font-size: 15px; color: var(--fg); }
+.adding > p { margin: 0 0 8px; }
+.adding .buttons { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+.adding .ok { color: var(--ok); font-weight: 500; }
+.kinds { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.kinds .btn { font-size: 14px; padding: 5px 16px; }
+.field { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); }
+.price-fields { display: flex; gap: 10px; }
+.price-fields .field { flex: 1; }
+.adding input[type="text"], .adding input[type="password"], .adding input[type="search"] { font-size: 14px; border: 1px solid #cfcabf; border-radius: 8px; padding: 6px 10px; width: 100%; color: var(--fg); }
+.adding input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.model-search { margin-bottom: 6px; }
+.model-choices { max-height: 260px; margin-bottom: 8px; }
+.prices > p { margin: 4px 0; font-size: 13.5px; }
+.nb-full.trial { margin: 6px 0 8px; }
+.notes { margin: 14px 0 0; padding-inline-start: 18px; color: var(--muted); font-size: 12.5px; line-height: 1.8; }
+
 .flash { flex: none; background: #20242b; color: #fff; font-size: 13px; padding: 6px 14px; }
 
 .pill { font-size: 12px; font-weight: 500; border-radius: 99px; padding: 1px 11px; white-space: nowrap; }

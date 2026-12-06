@@ -5,14 +5,14 @@ using RealtimeDictionary.Storage;
 
 namespace RealtimeDictionary;
 
-/// <summary>What keeps new Lookups from Claude now, and the month's cost reminder, as the windows, the panel and the tray icon show them.</summary>
+/// <summary>What keeps new Lookups from the model now, and the month's cost reminder, as the windows, the panel and the tray icon show them.</summary>
 /// <param name="Stop">
 /// The stop, by the notice the panel gets: <see cref="ExplainEvent.MonthLimit"/> or
 /// <see cref="ExplainEvent.SpendLimit"/>; null when there is none.
 /// </param>
-/// <param name="Offline">Whether the last try to reach Anthropic failed.</param>
+/// <param name="Offline">Whether the last try to reach a model's company, or Anthropic's servers in "try again", failed.</param>
 /// <param name="CostReminder">Whether the month's cost passed the reminder ($10) and hasn't reached the stop.</param>
-public sealed record ClaudeAccessNow(string? Stop, bool Offline, bool CostReminder);
+public sealed record ModelAccessNow(string? Stop, bool Offline, bool CostReminder);
 
 /// <summary>A Windows notification the app makes: each at most once a month.</summary>
 public enum Announcement
@@ -28,28 +28,30 @@ public enum Announcement
 }
 
 /// <summary>
-/// Keeps the reader inside the budget, and knows when Claude can't be reached. The month is a
-/// calendar month in UTC; its cost is every call it ended. From $10 the reader is reminded;
-/// at $20 nothing more is asked of Claude until the next month. When Anthropic refuses a call
-/// because its own spend limit is reached, the app shows the same stop for the rest of the
-/// month, but asks again at each Lookup: a refused call costs nothing, and the stop lifts as
-/// soon as the limit is raised. A call that couldn't reach Anthropic at all means this PC is
-/// most likely not on the internet, until a call or the "try again" check gets through.
-/// Answers from the Notebook never ask Claude, so none of this stops them.
+/// Keeps the reader inside the budget, and knows when the models can't be reached. The month is a
+/// calendar month in UTC; its cost is every call it ended, whatever company's model made it.
+/// From $10 the reader is reminded; at $20 no model is asked anything until the next month.
+/// When Anthropic refuses a call because its own spend limit is reached, the app shows the
+/// same stop for the rest of the month while one of Claude's models is chosen, but asks again
+/// at each Lookup: a refused call costs nothing, and the stop lifts as soon as the limit is
+/// raised. Only Anthropic's own answer lifts it: another company's says nothing of Anthropic's
+/// limit. A call that couldn't reach its company at all means this PC is most likely not on
+/// the internet, until a call or the "try again" check gets through. Answers from the Notebook
+/// never ask a model, so none of this stops them.
 /// </summary>
 /// <remarks>
 /// The reminder and the stop are each announced once a month (a Windows notification), also
 /// across restarts of the app: the month each was last announced in is a setting of this PC.
-/// Whether Claude could be reached is known only from the last try: after a restart, the
+/// Whether the models could be reached is known only from the last try: after a restart, the
 /// app counts on the internet until a call fails.
 /// </remarks>
-public sealed class ClaudeAccess : IAsyncDisposable
+public sealed class ModelAccess : IAsyncDisposable
 {
     /// <summary>The month's cost, in US dollars, from which the reader is reminded.</summary>
     /// <remarks>The windows (<c>REMINDER_AT</c> in <c>Pages/windows.js</c>) write it too; a test checks that they agree.</remarks>
     public const int ReminderAtUsd = 10;
 
-    /// <summary>The month's cost, in US dollars, at which nothing more is asked of Claude.</summary>
+    /// <summary>The month's cost, in US dollars, at which no model is asked anything more.</summary>
     /// <remarks>
     /// The windows (<c>STOP_AT</c> in <c>Pages/windows.js</c>) and the panel's line for the stop
     /// (<c>content/panel.js</c>) write it too; a test checks that they agree.
@@ -76,26 +78,30 @@ public sealed class ClaudeAccess : IAsyncDisposable
 
     private readonly Notebook _notebook;
     private readonly HttpClient _anthropic;
+    private readonly AppChoices _choices;
     private readonly TimeProvider _clock;
     private readonly ITimer _newMonthWatch;
     private readonly Lock _lock = new();
     private bool _offline;
 
     /// <summary>What the listeners of <see cref="Changed"/> were last told.</summary>
-    private ClaudeAccessNow _told;
+    private ModelAccessNow _told;
 
     /// <param name="anthropic">How Anthropic's servers are reached: the same way the calls to Claude are.</param>
-    public ClaudeAccess(Notebook notebook, HttpClient anthropic, TimeProvider clock)
+    /// <param name="choices">The reader's choices: whether the model chosen is Claude's says whether Anthropic's limit matters.</param>
+    public ModelAccess(Notebook notebook, HttpClient anthropic, AppChoices choices, TimeProvider clock)
     {
         _notebook = notebook;
         _anthropic = anthropic;
+        _choices = choices;
         _clock = clock;
         _told = Read();
         _newMonthWatch = clock.CreateTimer(_ => LookAgainQuietly(), null, LookAgainEvery, LookAgainEvery);
+        choices.Changed += LookAgain;
     }
 
     /// <summary>
-    /// Raised, on whatever thread, when what keeps Lookups from Claude changed, or the reminder
+    /// Raised, on whatever thread, when what keeps Lookups from the model changed, or the reminder
     /// came or went: after a call, after "try again", and when a new month begins.
     /// </summary>
     public event Action? Changed;
@@ -106,25 +112,26 @@ public sealed class ClaudeAccess : IAsyncDisposable
     /// </summary>
     public event Action<Announcement>? Announced;
 
-    /// <summary>What keeps Lookups from Claude at this moment, read again from the ledger each time it is asked.</summary>
-    public ClaudeAccessNow Now
+    /// <summary>What keeps Lookups from the model at this moment, read again from the ledger each time it is asked.</summary>
+    public ModelAccessNow Now
     {
         get { lock (_lock) return Read(); }
     }
 
     /// <summary>
-    /// Why no call may be made to Claude now, by the notice the panel gets; null when one may.
-    /// Asked before every call.
+    /// Why no call may be made to any company's model now, by the notice the panel gets; null
+    /// when one may. Asked before every call, a model's trial included.
     /// </summary>
     public string? WhyNoCall() => MonthCost() >= StopAtUsd * NanoUsdPerUsd ? ExplainEvent.MonthLimit : null;
 
     /// <summary>
-    /// After a call to Claude, once its cost is written down: what came of it says whether
-    /// Anthropic could be reached, and whether its spend limit is reached. Announces the
-    /// reminder or the stop when either is due.
+    /// After a call to a model, once its cost is written down: what came of it says whether
+    /// the company could be reached, and, for Anthropic, whether its spend limit is reached.
+    /// Announces the reminder or the stop when either is due.
     /// </summary>
+    /// <param name="company">The company whose model was called, as <see cref="ModelCall.Company"/> names it.</param>
     /// <param name="problem">The notice the call ended with; null when it was answered.</param>
-    public void CallEnded(string? problem)
+    public void CallEnded(string company, string? problem)
     {
         Announcement? due;
         lock (_lock)
@@ -132,7 +139,8 @@ public sealed class ClaudeAccess : IAsyncDisposable
             _offline = problem == ExplainEvent.Offline;
             if (problem == ExplainEvent.SpendLimit) _notebook.SaveSetting(SpendLimitSetting, ThisMonth());
             // Anthropic answered: its limit is not reached, or no longer.
-            else if (problem is null && SpendLimitReached()) _notebook.ForgetSetting(SpendLimitSetting);
+            else if (problem is null && AnsweringModel.IsAnthropic(company) && SpendLimitReached())
+                _notebook.ForgetSetting(SpendLimitSetting);
             due = TakeDueAnnouncement();
         }
         if (due is { } announcement) Announced?.Invoke(announcement);
@@ -207,17 +215,20 @@ public sealed class ClaudeAccess : IAsyncDisposable
         }
     }
 
-    private ClaudeAccessNow Read()
+    private ModelAccessNow Read()
     {
         var cost = MonthCost();
         return new(StopAt(cost), _offline,
             CostReminder: cost >= ReminderAtUsd * NanoUsdPerUsd && cost < StopAtUsd * NanoUsdPerUsd);
     }
 
-    /// <summary>The stop at this month's cost, by its notice: the app's own first, then Anthropic's; null when there is none.</summary>
+    /// <summary>
+    /// The stop at this month's cost, by its notice: the app's own first, then Anthropic's,
+    /// which stops only Claude's models; null when there is none.
+    /// </summary>
     private string? StopAt(long cost) =>
         cost >= StopAtUsd * NanoUsdPerUsd ? ExplainEvent.MonthLimit
-        : SpendLimitReached() ? ExplainEvent.SpendLimit
+        : SpendLimitReached() && _choices.Model.IsClaudes ? ExplainEvent.SpendLimit
         : null;
 
     private bool SpendLimitReached() => _notebook.Setting(SpendLimitSetting) == ThisMonth();
@@ -230,6 +241,10 @@ public sealed class ClaudeAccess : IAsyncDisposable
 
     private string ThisMonth() => _clock.GetUtcNow().UtcDateTime.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
-    /// <summary>Stops looking for a new month, once a look under way has ended.</summary>
-    public ValueTask DisposeAsync() => _newMonthWatch.DisposeAsync();
+    /// <summary>Stops looking for a new month, once a look under way has ended, and for a change of model.</summary>
+    public ValueTask DisposeAsync()
+    {
+        _choices.Changed -= LookAgain;
+        return _newMonthWatch.DisposeAsync();
+    }
 }

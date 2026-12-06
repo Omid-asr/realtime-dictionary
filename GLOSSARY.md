@@ -68,6 +68,10 @@ _Avoid_: learned, mastered, status
 The reader's mark on a saved Lookup saying its Explanation was poor even though the Sense was right (for example, Persian that isn't natural), with an optional short note. It is different from rejecting an answer with "Not this meaning?", which asks for another Sense.
 _Avoid_: report, thumbs down
 
+**Trial**:
+The one Explanation the app asks of another company's model before adding it: of "off" in "The match was called off because of the heavy rain.". The model is added only when its answer has every line an Explanation needs. A Trial is not a Lookup: the reader pointed at nothing, and nothing goes in the Notebook; its cost counts like any other.
+_Avoid_: trial Lookup, test (for the Trial itself)
+
 **Test Set**:
 The sentences, each with an Explanation the reader has approved, that the Meaning Engine is checked against when something changes. It grows from Flagged and rejected Lookups.
 _Avoid_: benchmark, eval, test sentences (for the whole set)

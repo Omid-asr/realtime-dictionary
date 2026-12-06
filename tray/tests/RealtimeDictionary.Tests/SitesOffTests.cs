@@ -93,7 +93,7 @@ public class SitesOffTests
         await TurnOffInWindowAsync(tray, "example.com");
         await TurnOffInWindowAsync(tray, "www.example.com");   // the same site again
 
-        Assert.Equal(6L, tray.Notebook.Version);
+        Assert.True(tray.Notebook.Version >= 6);   // the site_off table came with version 6
         var row = Assert.Single(tray.Notebook.Rows("site_off"));
         Assert.Equal(["id", "created_at", "changed_at", "device_id", "owner_id", "deleted", "site"], row.Keys);
         Assert.Equal(7, Guid.Parse((string)row["id"]!).Version);

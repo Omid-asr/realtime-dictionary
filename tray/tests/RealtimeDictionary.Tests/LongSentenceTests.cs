@@ -112,7 +112,7 @@ public class LongSentenceTests
         {
             file.Open();
             using var back = file.CreateCommand();
-            back.CommandText = "DROP TABLE site_off; DROP TABLE known; DROP TABLE setting; ALTER TABLE lookup DROP COLUMN shown_part; PRAGMA user_version = 2;";
+            back.CommandText = $"{NotebookFile.BackToVersion6} DROP TABLE site_off; DROP TABLE known; DROP TABLE setting; ALTER TABLE lookup DROP COLUMN shown_part; PRAGMA user_version = 2;";
             back.ExecuteNonQuery();
         }
         await tray.StartAgainAsync();

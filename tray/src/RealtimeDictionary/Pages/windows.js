@@ -1,6 +1,7 @@
-// What the app's two windows share: talking to the tray app, what stops new Lookups, the
-// switches and the choices, and this month's cost on the bar marked at $10 and $20. Loaded
-// after language.js and before each window's own script.
+// What the app's two windows share: talking to the tray app, the small window over the page
+// that asks one thing, what stops new Lookups, the switches and the choices, and this month's
+// cost on the bar marked at $10 and $20. Loaded after language.js and before each window's
+// own script.
 "use strict";
 
 const byId = id => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -14,12 +15,94 @@ async function ask(path, body) {
   return reply.status === 204 ? null : reply.json();
 }
 
+/** A new element, with its class and its text. */
+function element(/** @type {string} */ tag, className = "", text = "") {
+  const made = document.createElement(tag);
+  if (className) made.className = className;
+  if (text) made.textContent = text;
+  return made;
+}
+
+/** @typedef {{ text: string, kind: string, work: () => Promise<boolean> }} DialogButton */
+
+/**
+ * A small window over the main window that asks one thing, with its buttons and «انصراف».
+ * A button's work says whether the window may close; Esc and «انصراف» close it. While it
+ * is open nothing behind it can be reached, with the mouse or with Tab, and a click beside
+ * it does nothing: the second click of a double-click must not close it as it opens.
+ * @param {string} title
+ * @param {HTMLElement[]} content
+ * @param {DialogButton[]} buttons
+ * @param {HTMLElement | "cancel" | null} focusOn Where the focus goes first: by default the first text box, or the first button.
+ * @param {(() => void) | null} focusBack Where the focus goes when it closes: by default back where it was.
+ */
+function openDialog(title, content, buttons, focusOn = null, focusBack = null) {
+  const before = /** @type {HTMLElement | null} */ (document.activeElement);
+  const behind = /** @type {HTMLElement} */ (document.querySelector(".cols"));
+  const shade = element("div", "nb-shade");
+  const box = element("div", "nb-dialog");
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  const titled = element("h3", "", title);
+  titled.id = "nb-dialog-title";
+  box.setAttribute("aria-labelledby", titled.id);
+  const row = element("div", "buttons");
+  const all = () => /** @type {HTMLButtonElement[]} */ ([...row.querySelectorAll("button")]);
+  const close = () => {
+    shade.remove();
+    behind.inert = false;
+    document.removeEventListener("keydown", onKey, true);
+    if (focusBack) focusBack();
+    else before?.focus();
+  };
+  for (const { text, kind, work } of buttons) {
+    const button = /** @type {HTMLButtonElement} */ (element("button", kind, text));
+    button.type = "button";
+    button.addEventListener("click", async () => {
+      for (const each of all()) each.disabled = true;
+      const done = await work();
+      if (done) close();
+      else for (const each of all()) each.disabled = false;
+    });
+    row.append(button);
+  }
+  const cancel = /** @type {HTMLButtonElement} */ (element("button", "btn", t("انصراف")));
+  cancel.type = "button";
+  cancel.addEventListener("click", close);
+  row.append(cancel);
+  box.append(titled, ...content, row);
+  shade.append(box);
+  /** @param {KeyboardEvent} event */
+  function onKey(event) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.type === "text") {
+      event.preventDefault();
+      all()[0]?.click();
+    } else if (event.key === "Tab") {
+      // Round and round inside the window; a group of choices is one stop, at the one chosen.
+      const stops = /** @type {(HTMLInputElement | HTMLButtonElement)[]} */ ([...box.querySelectorAll("input, button")])
+        .filter(stop => !stop.disabled && (stop.type !== "radio" || /** @type {HTMLInputElement} */ (stop).checked));
+      const at = stops.indexOf(/** @type {HTMLInputElement} */ (document.activeElement));
+      const to = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length;
+      event.preventDefault();
+      stops[to]?.focus();
+    }
+  }
+  document.addEventListener("keydown", onKey, true);
+  behind.inert = true;
+  document.body.append(shade);
+  (focusOn === "cancel" ? cancel : focusOn ?? /** @type {HTMLElement | null} */ (box.querySelector("input[type=text]")) ?? all()[0]).focus();
+}
+
 /** Dollars, with two decimals, as the windows write a number. */
 const dollars = costNanoUsd => figure((costNanoUsd / 1e9).toFixed(2));
 
 /**
  * The month's cost, in dollars, at which the app reminds the reader, and at which Lookups stop.
- * The app's own are `ClaudeAccess.ReminderAtUsd` and `StopAtUsd`; a tray test checks that these agree.
+ * The app's own are `ModelAccess.ReminderAtUsd` and `StopAtUsd`; a tray test checks that these agree.
  */
 const REMINDER_AT = 10;
 const STOP_AT = 20;
