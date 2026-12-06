@@ -3,14 +3,21 @@
 // app sends the list a page at a time; the next page comes when the end of the list scrolls
 // into view. A click on a row opens its Explanation as the panel showed it. Nothing here
 // links back to the page that was read: a website's name is plain text.
+//
+// The reader also acts on what is saved: «بلدم» on a row takes its Expression off the main
+// list, «جواب خوب نبود» Flags its answer with a short note, and Lookups can be moved to
+// another Reading Source or deleted, one, several chosen, or a whole Reading Source, after
+// one confirmation. A Reading Source is renamed from its heading in «بر اساس منبع».
 "use strict";
 
 /**
+ * @typedef {{ id: string, name: string, website: string | null, general: boolean }} SourceShown
  * @typedef {{ id: string, expression: string, sentence: string, bold: [number, number][], short: string,
- *   source: { name: string, website: string | null, general: boolean }, createdAt: string, seen: number,
- *   group: string | null }} NotebookRow
+ *   source: SourceShown, createdAt: string, seen: number, form: string, known: boolean, flagged: boolean,
+ *   flagNote: string | null, group: string | null }} NotebookRow
  * @typedef {NotebookRow & { language: string, answer: Record<string, string>, kind: string,
  *   more: { lines: Record<string, string>, exampleMarks: [number, number][] } | null }} LookupInFull
+ * @typedef {SourceShown & { lookups: number }} SourceOffered
  */
 
 const notebookSection = (() => {
@@ -25,10 +32,17 @@ const notebookSection = (() => {
 
   const EMPTY_NOTEBOOK = "هنوز کلمه‌ای در دفترچه نیست. معنی هر کلمه‌ای که در مرورگر ببینید، اینجا ذخیره می‌شود.";
   const NOTHING_FOUND = "چیزی پیدا نشد.";
+  const NOT_DONE = "انجام نشد. دوباره امتحان کنید.";
+  const GENERAL = "عمومی";
+
+  /** The longest note a Flag takes, and the longest name of a Reading Source, as the tray app allows. */
+  const FLAG_NOTE_LENGTH = 500;
+  const SOURCE_NAME_LENGTH = 300;
 
   const search = /** @type {HTMLInputElement} */ (byId("nb-search"));
   const list = byId("nb-list");
   const next = /** @type {HTMLButtonElement} */ (byId("nb-next"));
+  const bar = byId("nb-bar");
 
   let order = "newest";
   let filter = "";
@@ -39,13 +53,17 @@ const notebookSection = (() => {
   let nextFrom = 0;
   /** The list's first page as it came, to tell whether anything in it changed while the window was away. */
   let firstPage = "";
-  /** The Lookups on show: a page asked for after a new Lookup was saved repeats one. */
-  let onShow = new Set();
+  /** The rows on show, in their order, by Lookup id: a page asked for after a new Lookup was saved repeats one. */
+  let rows = /** @type {Map<string, NotebookRow>} */ (new Map());
   /** The website and the group of the last row on show, for the headings of the next page. */
   let lastSite = /** @type {string | null} */ (null);
   let lastGroup = /** @type {string | null} */ (null);
-  let loadingNext = false;
+  /** The next page while it is on its way. */
+  let nextPage = /** @type {Promise<void> | null} */ (null);
   let searchTimer = 0;
+  /** Whether a click on a row chooses it, for moving or deleting several at once; and the rows chosen. */
+  let choosing = false;
+  const chosen = /** @type {Set<string>} */ (new Set());
 
   /** The address of a page of the list as it is now ordered, filtered and searched. */
   function pageAddress(/** @type {number} */ from) {
@@ -68,26 +86,31 @@ const notebookSection = (() => {
   /** Shows the list's first page in place of what was on show. */
   async function reload() {
     const mine = ++generation;
-    loadingNext = false;
+    nextPage = null;
     const page = await askPage(0);
     if (!page || mine !== generation) return;
     nextFrom = 0;
     firstPage = JSON.stringify(page);
-    onShow = new Set();
+    rows = new Map();
+    chosen.clear();
+    updateBar();
     lastSite = lastGroup = null;
     list.replaceChildren();
     showPage(page);
   }
 
-  /** Adds the next page to the list. */
-  async function loadNextPage() {
-    if (loadingNext || nextFrom >= total) return;
-    loadingNext = true;
+  /** Adds the next page to the list; asked again while it is on its way, it waits for the same one. */
+  function loadNextPage() {
+    if (nextPage) return nextPage;
+    if (nextFrom >= total) return Promise.resolve();
     const mine = generation;
-    const page = await askPage(nextFrom);
-    if (mine !== generation) return;
-    loadingNext = false;
-    if (page) showPage(page);
+    nextPage = (async () => {
+      const page = await askPage(nextFrom);
+      if (mine !== generation) return;
+      nextPage = null;
+      if (page) showPage(page);
+    })();
+    return nextPage;
   }
 
   /**
@@ -107,61 +130,120 @@ const notebookSection = (() => {
     if (mine === generation && JSON.stringify(page) !== firstPage) reload();
   }
 
+  /**
+   * After a change made here, which the list on show already shows: takes the list's count
+   * and first page as the tray app now has them, so that coming back to the window doesn't
+   * redraw it. When the change emptied what was on show, the next Lookups come.
+   */
+  async function settle() {
+    const mine = generation;
+    let page;
+    try {
+      page = await ask(pageAddress(0));
+    } catch {
+      return;
+    }
+    if (mine !== generation) return;
+    firstPage = JSON.stringify(page);
+    total = page.total;
+    if (rows.size === 0 && total > 0) return reload();
+    showCount();
+  }
+
   function showPage(/** @type {{ total: number, lookups: NotebookRow[] }} */ page) {
     total = page.total;
     nextFrom += page.lookups.length;
     for (const row of page.lookups) {
-      if (onShow.has(row.id)) continue;
-      onShow.add(row.id);
+      if (rows.has(row.id)) continue;
+      rows.set(row.id, row);
       list.append(...headingsBefore(row), rowElement(row));
     }
-    byId("nb-count").textContent = total <= 0 ? ""
-      : onShow.size < total ? `${fa(onShow.size)} تا از ${fa(total)} کلمه` : `${fa(total)} کلمه`;
-    const empty = byId("nb-empty");
-    empty.hidden = total > 0;
-    empty.textContent = search.value.trim() || filter ? NOTHING_FOUND : EMPTY_NOTEBOOK;
-    next.hidden = nextFrom >= total;
+    showCount();
     // The end of the list may still be in view after this page: the observer looks again.
     endInView.unobserve(next);
     endInView.observe(next);
   }
 
+  function showCount() {
+    byId("nb-count").textContent = total <= 0 ? ""
+      : rows.size < total ? `${fa(rows.size)} تا از ${fa(total)} کلمه` : `${fa(total)} کلمه`;
+    const empty = byId("nb-empty");
+    empty.hidden = total > 0;
+    empty.textContent = search.value.trim() || filter ? NOTHING_FOUND : EMPTY_NOTEBOOK;
+    next.hidden = nextFrom >= total;
+  }
+
   /**
-   * The headings a row starts under. By Reading Source: the website, then the page (General
-   * has no pages). A–Z: the Expression, which the rows under it then leave out.
+   * Which website heading a row stands under, by Reading Source: its website's, General's,
+   * or, for a Reading Source with no website (a book the reader named), its own.
+   */
+  function siteOf(/** @type {NotebookRow | undefined} */ row) {
+    if (!row) return null;
+    return row.source.general ? "general" : row.source.website ? `site:${row.source.website}` : `own:${row.source.id}`;
+  }
+
+  /**
+   * The headings a row starts under. By Reading Source: the website, then the page; General
+   * and a Reading Source with no website have one heading of their own. A–Z: the Expression,
+   * which the rows under it then leave out. A Reading Source's heading has its actions.
    */
   function headingsBefore(/** @type {NotebookRow} */ row) {
     const headings = [];
+    const { source } = row;
     if (order === "source") {
-      const site = row.source.general ? "" : row.source.website ?? "";
+      const site = siteOf(row);
       if (site !== lastSite) {
-        const heading = element("div", "nb-site");
-        heading.append(row.source.general ? "عمومی" : bidi(site));
-        if (row.source.general || site) headings.push(heading);
+        if (source.general) headings.push(heading("nb-site", GENERAL, source, false));
+        else if (source.website) headings.push(heading("nb-site", bidi(source.website)));
+        else headings.push(heading("nb-site", bidi(source.name), source, true));
       }
-      if (row.group !== lastGroup && !row.source.general) {
-        const heading = element("div", "nb-page");
-        heading.append(bidi(row.source.name));
-        headings.push(heading);
-      }
+      if (row.group !== lastGroup && source.website && !source.general)
+        headings.push(heading("nb-page", bidi(source.name), source, true));
       lastSite = site;
     } else if (order === "az" && row.group !== lastGroup) {
-      const heading = element("div", "nb-word", row.expression);
-      heading.dir = "ltr";
-      heading.lang = "en";
-      headings.push(heading);
+      const word = element("div", "nb-word", row.expression);
+      word.dir = "ltr";
+      word.lang = "en";
+      headings.push(word);
     }
     lastGroup = row.group;
     return headings;
   }
 
-  /** A row of the list: the Expression, its sentence with the Expression in bold, the short meaning, and where and when. */
+  /** A heading of the list; a Reading Source's has a way to rename it and to delete it whole. */
+  function heading(/** @type {string} */ className, /** @type {Node | string} */ name,
+    /** @type {SourceShown | null} */ source = null, canRename = false) {
+    const made = element("div", className);
+    const shown = element("span", "nb-hname");
+    shown.append(name);
+    made.append(shown);
+    if (source) {
+      made.dataset.source = source.id;
+      const acts = element("span", "nb-hacts");
+      if (canRename) acts.append(actButton("nb-link", "rename-source", "تغییر نام"));
+      acts.append(actButton("nb-link", "delete-source", "پاک کردن همه"));
+      made.append(acts);
+    }
+    return made;
+  }
+
+  /**
+   * A row of the list: the Expression, its sentence with the Expression in bold, the short
+   * meaning; under them where and when, the Flag, and the buttons «بلدم» and «جواب خوب نبود».
+   */
   function rowElement(/** @type {NotebookRow} */ row) {
     const item = element("div", "nb-row");
-    const head = element("button", "nb-head");
-    head.dataset.id = row.id;
-    head.setAttribute("aria-expanded", "false");
+    item.dataset.id = row.id;
+    const top = element("div", "nb-top");
 
+    // Shown only while choosing several rows.
+    const pick = /** @type {HTMLInputElement} */ (element("input", "nb-pick"));
+    pick.type = "checkbox";
+    pick.checked = chosen.has(row.id);
+    pick.setAttribute("aria-label", `انتخاب ${row.expression}`);
+
+    const head = element("button", "nb-head");
+    head.setAttribute("aria-expanded", "false");
     const english = element("span", "en");
     english.dir = "ltr";
     english.lang = "en";
@@ -169,10 +251,11 @@ const notebookSection = (() => {
     const sentence = element("span", "snt");
     marked(sentence, row.sentence, row.bold, "b");
     english.append(sentence);
-
     const meaning = element("span", "fa");
     showLine(meaning, row.short);
+    head.append(english, meaning);
 
+    const line = element("div", "nb-line");
     const meta = element("span", "meta");
     /** @type {(Node | string)[]} */
     const parts = [];
@@ -180,15 +263,39 @@ const notebookSection = (() => {
     parts.push(when(row.createdAt));
     if (row.seen > 1) parts.push(`${fa(row.seen)} بار دیده‌شده`);
     parts.forEach((part, at) => meta.append(...(at ? [" · ", part] : [part])));
+    if (row.flagged) {
+      const flag = element("span", "nb-flagnote", "جواب خوب نبود");
+      if (row.flagNote) flag.append(": ", bidi(row.flagNote));
+      meta.append(flag);
+    }
 
-    head.append(english, meaning, meta);
-    item.append(head);
+    const acts = element("span", "nb-acts");
+    const known = actButton("nb-act", "known", row.known ? "✓ بلدم" : "بلدم");
+    known.classList.toggle("on", row.known);
+    known.setAttribute("aria-pressed", String(row.known));
+    known.title = row.known ? "برگرداندن به فهرست اصلی" : "این کلمه را بلدم: از فهرست اصلی برود";
+    const flagged = actButton("nb-act flag", "flag", "جواب خوب نبود");
+    flagged.classList.toggle("on", row.flagged);
+    flagged.setAttribute("aria-pressed", String(row.flagged));
+    flagged.title = row.flagged ? "یادداشت یا برداشتن علامت" : "علامت بزنید تا برای بررسی کیفیت جمع شود";
+    acts.append(known, flagged);
+    line.append(meta, acts);
+
+    top.append(pick, head, line);
+    item.append(top);
     return item;
   }
 
+  function actButton(/** @type {string} */ className, /** @type {string} */ act, /** @type {string} */ text) {
+    const button = /** @type {HTMLButtonElement} */ (element("button", className, text));
+    button.type = "button";
+    button.dataset.act = act;
+    return button;
+  }
+
   /** The Reading Source as the row names it: «عمومی», or the page's name and its website, as plain text. */
-  function sourceParts(/** @type {NotebookRow["source"]} */ source) {
-    if (source.general) return ["عمومی"];
+  function sourceParts(/** @type {SourceShown} */ source) {
+    if (source.general) return [GENERAL];
     const parts = [bidi(source.name)];
     if (source.website && source.website !== source.name) parts.push(bidi(source.website));
     return parts;
@@ -207,33 +314,98 @@ const notebookSection = (() => {
 
   const startOfDay = (/** @type {Date} */ date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
+  /** The row of a Lookup on show, or null. */
+  function rowItem(/** @type {string} */ id) {
+    return /** @type {HTMLElement | null} */ (list.querySelector(`.nb-row[data-id="${CSS.escape(id)}"]`));
+  }
+
+  /** Draws a row again after a change, keeping it open if it was, and the focus where it was. */
+  function redraw(/** @type {string} */ id) {
+    const item = rowItem(id);
+    const row = rows.get(id);
+    if (!item || !row) return;
+    const fresh = rowElement(row);
+    const open = item.querySelector(".nb-full");
+    if (open) {
+      fresh.append(open);
+      fresh.querySelector(".nb-head")?.setAttribute("aria-expanded", "true");
+    }
+    const focused = /** @type {HTMLElement | null} */ (item.contains(document.activeElement) ? document.activeElement : null);
+    item.replaceWith(fresh);
+    if (focused?.dataset.act) /** @type {HTMLElement | null} */ (fresh.querySelector(`[data-act="${focused.dataset.act}"]`))?.focus();
+  }
+
+  /** Takes rows off the list on show, with any heading left with nothing under it. */
+  function removeRows(/** @type {string[]} */ ids) {
+    let removed = 0;
+    for (const id of ids) {
+      if (!rows.delete(id)) continue;
+      removed++;
+      chosen.delete(id);
+      rowItem(id)?.remove();
+    }
+    nextFrom = Math.max(0, nextFrom - removed);
+    total = Math.max(0, total - removed);
+    tidyHeadings();
+    // The next page's headings follow the last row still on show.
+    const last = [...rows.values()].at(-1);
+    lastSite = order === "source" ? siteOf(last) : null;
+    lastGroup = last?.group ?? null;
+    showCount();
+    updateBar();
+  }
+
+  /** Takes away the headings that have no row under them any more. */
+  function tidyHeadings() {
+    let rowUnder = { site: false, page: false, word: false };
+    for (const child of [...list.children].reverse()) {
+      if (child.classList.contains("nb-row")) {
+        rowUnder = { site: true, page: true, word: true };
+      } else if (child.classList.contains("nb-page")) {
+        if (!rowUnder.page) child.remove();
+        rowUnder.page = false;
+      } else if (child.classList.contains("nb-site")) {
+        if (!rowUnder.site) child.remove();
+        rowUnder = { ...rowUnder, site: false, page: false };
+      } else if (child.classList.contains("nb-word")) {
+        if (!rowUnder.word) child.remove();
+        rowUnder.word = false;
+      }
+    }
+  }
+
   /** Opens a row's Explanation in full under it, or closes it. */
-  async function toggle(/** @type {HTMLElement} */ head) {
-    const item = /** @type {HTMLElement} */ (head.parentElement);
+  async function toggle(/** @type {HTMLElement} */ item) {
+    const head = /** @type {HTMLElement} */ (item.querySelector(".nb-head"));
     const open = item.querySelector(".nb-full");
     if (open) {
       open.remove();
       head.setAttribute("aria-expanded", "false");
       return;
     }
-    if (head.dataset.opening) return;
-    head.dataset.opening = "yes";
+    if (item.dataset.opening) return;
+    item.dataset.opening = "yes";
     /** @type {LookupInFull} */
     let lookup;
     try {
-      lookup = await ask(`api/notebook/${head.dataset.id}`);
+      lookup = await ask(`api/notebook/${item.dataset.id}`);
     } catch {
       flash("این کلمه باز نشد. دوباره امتحان کنید.");
       return;
     } finally {
-      delete head.dataset.opening;
+      delete item.dataset.opening;
     }
-    if (!head.isConnected || item.querySelector(".nb-full")) return;
-    item.append(fullExplanation(lookup));
-    head.setAttribute("aria-expanded", "true");
+    // The row may have been drawn again meanwhile: the card goes under the row now on show.
+    const now = rowItem(lookup.id);
+    if (!now || now.querySelector(".nb-full")) return;
+    now.append(fullExplanation(lookup));
+    now.querySelector(".nb-head")?.setAttribute("aria-expanded", "true");
   }
 
-  /** The Explanation as the panel showed it, with More if it was opened, and how many times it was seen. */
+  /**
+   * The Explanation as the panel showed it, with More if it was opened, how many times it
+   * was seen, and the ways to move it to another Reading Source or delete it.
+   */
   function fullExplanation(/** @type {LookupInFull} */ lookup) {
     const { answer } = lookup;
     const card = element("div", "nb-full");
@@ -265,7 +437,11 @@ const notebookSection = (() => {
       card.append(part);
     }
 
-    card.append(element("div", "seen", lookup.seen === 1 ? "یک بار دیده‌شده" : `${fa(lookup.seen)} بار دیده‌شده`));
+    const foot = element("div", "seen");
+    const acts = element("span", "nb-full-acts");
+    acts.append(actButton("nb-link", "move-one", "انتقال به منبع دیگر…"), actButton("nb-link danger-text", "delete-one", "پاک کردن"));
+    foot.append(element("span", "", lookup.seen === 1 ? "یک بار دیده‌شده" : `${fa(lookup.seen)} بار دیده‌شده`), acts);
+    card.append(foot);
     return card;
   }
 
@@ -330,6 +506,378 @@ const notebookSection = (() => {
     }
   }
 
+  // What the reader does with saved Lookups
+
+  /**
+   * «بلدم»: marks the row's Expression Known, or takes the mark off. Every row of the same
+   * Expression goes with it: off the main list, or out of the Known filter.
+   */
+  async function setKnown(/** @type {NotebookRow} */ row) {
+    const known = !row.known;
+    try {
+      await ask("api/notebook/known", { lookupId: row.id, known });
+    } catch {
+      return flash(NOT_DONE);
+    }
+    const same = [...rows.values()].filter(other => other.form === row.form);
+    if (known ? filter === "" : filter === "known") {
+      removeRows(same.map(other => other.id));
+    } else {
+      for (const other of same) {
+        other.known = known;
+        redraw(other.id);
+      }
+    }
+    flash(known ? "به «بلدم» رفت. با «بلدم» در بالای دفترچه پیدا می‌شود." : "از «بلدم» درآمد و به فهرست برگشت.");
+    settle();
+  }
+
+  /** «جواب خوب نبود»: Flags the row's answer, with an optional short note, or takes the Flag off. */
+  function askFlag(/** @type {NotebookRow} */ row) {
+    const note = /** @type {HTMLInputElement} */ (element("input", ""));
+    note.type = "text";
+    note.maxLength = FLAG_NOTE_LENGTH;
+    note.value = row.flagNote ?? "";
+    note.placeholder = "مثلاً: معادل‌ها طبیعی نیستند";
+    note.setAttribute("aria-label", "یادداشت کوتاه");
+    const label = element("p", "hint", "چه چیزی خوب نبود؟ یک یادداشت کوتاه، اگر بخواهید. جواب‌های علامت‌خورده برای بررسی کیفیت جمع می‌شوند.");
+
+    /** @param {boolean} flagged */
+    const save = flagged => async () => {
+      try {
+        await ask("api/notebook/flag", { lookupId: row.id, flagged, note: flagged ? note.value : null });
+      } catch {
+        flash(NOT_DONE);
+        return false;
+      }
+      // The list may have come again while the window was open: the row on show now takes the change.
+      const now = rows.get(row.id);
+      if (now) {
+        now.flagged = flagged;
+        now.flagNote = flagged && note.value.trim() ? note.value.trim() : null;
+        if (!flagged && filter === "flagged") removeRows([row.id]);
+        else redraw(row.id);
+      }
+      flash(flagged ? "علامت «جواب خوب نبود» خورد." : "علامت «جواب خوب نبود» برداشته شد.");
+      settle();
+      return true;
+    };
+    const buttons = [{ text: "ثبت", kind: "primary small", work: save(true) }];
+    if (row.flagged) buttons.push({ text: "برداشتن علامت", kind: "btn", work: save(false) });
+    dialog("جواب خوب نبود", [label, note], buttons);
+  }
+
+  /** Asks where to move these Lookups: to a Reading Source there is, or to a new one the reader names. */
+  async function askMove(/** @type {string[]} */ ids) {
+    /** @type {SourceOffered[]} */
+    let sources;
+    try {
+      ({ sources } = await ask("api/notebook/sources"));
+    } catch {
+      return flash(NOT_DONE);
+    }
+    const here = new Set(ids.map(id => rows.get(id)?.source.id));
+    const choices = element("div", "nb-choices");
+    choices.setAttribute("role", "radiogroup");
+    choices.setAttribute("aria-label", "منبع");
+    /** @type {HTMLInputElement | null} */
+    let first = null;
+    for (const source of sources) {
+      const choice = /** @type {HTMLInputElement} */ (element("input", ""));
+      choice.type = "radio";
+      choice.name = "nb-move-to";
+      choice.value = source.id;
+      // The name, and under it in small letters the website and how many words it holds.
+      const label = element("label", "nb-choice");
+      const named = element("span", "nb-choice-name");
+      named.append(source.general ? GENERAL : bidi(source.name));
+      const about = element("span", "hint");
+      if (source.website && !source.general) about.append(bidi(source.website), " · ");
+      about.append(`${fa(source.lookups)} کلمه`);
+      if (here.size === 1 && here.has(source.id)) {
+        // Where the Lookups are already.
+        choice.disabled = true;
+        about.append(" · همین‌جاست");
+      } else {
+        first ??= choice;
+      }
+      named.append(about);
+      label.append(choice, named);
+      choices.append(label);
+    }
+    const fresh = /** @type {HTMLInputElement} */ (element("input", ""));
+    fresh.type = "radio";
+    fresh.name = "nb-move-to";
+    fresh.value = "";
+    const freshName = /** @type {HTMLInputElement} */ (element("input", ""));
+    freshName.type = "text";
+    freshName.maxLength = SOURCE_NAME_LENGTH;
+    freshName.placeholder = "منبع تازه، مثلاً نام یک کتاب";
+    freshName.setAttribute("aria-label", "نام منبع تازه");
+    freshName.addEventListener("focus", () => { fresh.checked = true; });
+    const freshLabel = element("label", "nb-choice nb-fresh");
+    freshLabel.append(fresh, freshName);
+    choices.append(freshLabel);
+    const start = first ?? fresh;
+    start.checked = true;
+
+    const what = ids.length === 1 ? "این کلمه به کدام منبع برود؟" : `این ${fa(ids.length)} کلمه به کدام منبع بروند؟`;
+    dialog("انتقال به منبع دیگر", [element("p", "", what), choices], [{
+      text: "انتقال", kind: "primary small", work: async () => {
+        const picked = /** @type {HTMLInputElement | null} */ (choices.querySelector("input[type=radio]:checked"));
+        const request = picked?.value
+          ? { lookupIds: ids, sourceId: picked.value }
+          : { lookupIds: ids, newSourceName: freshName.value.trim() };
+        if (!picked?.value && !freshName.value.trim()) {
+          freshName.focus();
+          flash("نام منبع تازه را بنویسید.");
+          return false;
+        }
+        try {
+          await ask("api/notebook/move", request);
+        } catch {
+          flash(NOT_DONE);
+          return false;
+        }
+        setChoosing(false);
+        flash(ids.length === 1 ? "منتقل شد." : `${fa(ids.length)} کلمه منتقل شد.`);
+        await reload();
+        return true;
+      },
+    }], start === fresh ? freshName : start);
+  }
+
+  /** Asks once, then deletes these Lookups. */
+  function askDelete(/** @type {string[]} */ ids) {
+    const row = ids.length === 1 ? rows.get(ids[0]) : undefined;
+    const question = element("p", "");
+    if (row) question.append(bidi(row.expression), " در این جمله از دفترچه پاک شود؟");
+    else question.append(`${fa(ids.length)} کلمه از دفترچه پاک شود؟`);
+    confirmDelete(question, async () => {
+      await ask("api/notebook/delete", { lookupIds: ids });
+      removeRows(ids);
+      setChoosing(false);
+      flash(ids.length === 1 ? "پاک شد." : `${fa(ids.length)} کلمه پاک شد.`);
+      settle();
+    });
+  }
+
+  /** Asks once, then deletes a whole Reading Source with its Lookups. */
+  async function askDeleteSource(/** @type {string} */ sourceId) {
+    /** @type {SourceOffered | undefined} */
+    let source;
+    try {
+      source = (/** @type {{ sources: SourceOffered[] }} */ (await ask("api/notebook/sources"))).sources.find(s => s.id === sourceId);
+    } catch {
+      return flash(NOT_DONE);
+    }
+    if (!source) return reload();
+    const question = element("p", "");
+    question.append(`همه‌ی ${fa(source.lookups)} کلمه‌ی «`, source.general ? GENERAL : bidi(source.name), "» از دفترچه پاک شود؟");
+    confirmDelete(question, async () => {
+      await ask("api/notebook/delete", { sourceId });
+      setChoosing(false);
+      flash("پاک شد.");
+      await reload();
+    });
+  }
+
+  /** The one confirmation before anything is deleted. It opens on «انصراف», so a key held down deletes nothing. */
+  function confirmDelete(/** @type {HTMLElement} */ question, /** @type {() => Promise<void>} */ remove) {
+    const cost = element("p", "hint", "هزینه‌ی این جست‌وجوها در حساب هزینه‌ها می‌ماند.");
+    dialog("پاک کردن از دفترچه", [question, cost], [{
+      text: "پاک شود", kind: "primary small danger", work: async () => {
+        try {
+          await remove();
+          return true;
+        } catch {
+          flash(NOT_DONE);
+          return false;
+        }
+      },
+    }], "cancel");
+  }
+
+  /** Asks for a Reading Source's new name, and gives it. */
+  function askRename(/** @type {string} */ sourceId) {
+    const source = [...rows.values()].find(row => row.source.id === sourceId)?.source;
+    if (!source) return;
+    const name = /** @type {HTMLInputElement} */ (element("input", ""));
+    name.type = "text";
+    name.maxLength = SOURCE_NAME_LENGTH;
+    name.value = source.name;
+    name.dir = "auto";
+    name.setAttribute("aria-label", "نام تازه");
+    dialog("تغییر نام منبع", [name], [{
+      text: "ذخیره", kind: "primary small", work: async () => {
+        if (!name.value.trim()) {
+          name.focus();
+          return false;
+        }
+        try {
+          await ask("api/notebook/rename-source", { sourceId, name: name.value.trim() });
+        } catch {
+          flash(NOT_DONE);
+          return false;
+        }
+        flash("نام منبع عوض شد.");
+        await reload();
+        return true;
+      },
+    }]);
+    name.select();
+  }
+
+  /**
+   * A small window over the Notebook that asks one thing, with its buttons and «انصراف».
+   * A button's work says whether the window may close; Esc and «انصراف» close it. While it
+   * is open nothing behind it can be reached, with the mouse or with Tab, and a click beside
+   * it does nothing: the second click of a double-click must not close it as it opens. When
+   * it closes, the focus goes back where it was, or to what stands there now.
+   * @param {string} title
+   * @param {HTMLElement[]} content
+   * @param {{ text: string, kind: string, work: () => Promise<boolean> }[]} buttons
+   * @param {HTMLElement | "cancel" | null} focusOn Where the focus goes first: by default the first text box, or the first button.
+   */
+  function dialog(title, content, buttons, focusOn = null) {
+    const before = /** @type {HTMLElement | null} */ (document.activeElement);
+    const place = placeOf(before);
+    const behind = /** @type {HTMLElement} */ (document.querySelector(".cols"));
+    const shade = element("div", "nb-shade");
+    const box = element("div", "nb-dialog");
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    const titled = element("h3", "", title);
+    titled.id = "nb-dialog-title";
+    box.setAttribute("aria-labelledby", titled.id);
+    const row = element("div", "buttons");
+    const all = () => /** @type {HTMLButtonElement[]} */ ([...row.querySelectorAll("button")]);
+    const close = () => {
+      shade.remove();
+      behind.inert = false;
+      document.removeEventListener("keydown", onKey, true);
+      focusBack(before, place);
+    };
+    for (const { text, kind, work } of buttons) {
+      const button = /** @type {HTMLButtonElement} */ (element("button", kind, text));
+      button.type = "button";
+      button.addEventListener("click", async () => {
+        for (const each of all()) each.disabled = true;
+        const done = await work();
+        if (done) close();
+        else for (const each of all()) each.disabled = false;
+      });
+      row.append(button);
+    }
+    const cancel = /** @type {HTMLButtonElement} */ (element("button", "btn", "انصراف"));
+    cancel.type = "button";
+    cancel.addEventListener("click", close);
+    row.append(cancel);
+    box.append(titled, ...content, row);
+    shade.append(box);
+    /** @param {KeyboardEvent} event */
+    function onKey(event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      } else if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.type === "text") {
+        event.preventDefault();
+        all()[0]?.click();
+      } else if (event.key === "Tab") {
+        // Round and round inside the window; a group of choices is one stop, at the one chosen.
+        const stops = /** @type {(HTMLInputElement | HTMLButtonElement)[]} */ ([...box.querySelectorAll("input, button")])
+          .filter(stop => !stop.disabled && (stop.type !== "radio" || /** @type {HTMLInputElement} */ (stop).checked));
+        const at = stops.indexOf(/** @type {HTMLInputElement} */ (document.activeElement));
+        const to = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length;
+        event.preventDefault();
+        stops[to]?.focus();
+      }
+    }
+    document.addEventListener("keydown", onKey, true);
+    behind.inert = true;
+    document.body.append(shade);
+    (focusOn === "cancel" ? cancel : focusOn ?? /** @type {HTMLElement | null} */ (box.querySelector("input[type=text]")) ?? all()[0]).focus();
+  }
+
+  /**
+   * @typedef {{ act: string | null, id: string | null, source: string | null, around: string[], inBar: boolean }} Place
+   * Where a button stands: the row or the Reading Source heading it is on and what it does;
+   * the rows after its row, then those before it, nearest first; or the bar of chosen rows.
+   */
+
+  /** @returns {Place} */
+  function placeOf(/** @type {HTMLElement | null} */ control) {
+    const id = /** @type {HTMLElement | null} */ (control?.closest(".nb-row") ?? null)?.dataset.id ?? null;
+    const ids = [...rows.keys()];
+    const at = id ? ids.indexOf(id) : -1;
+    return {
+      act: control?.dataset.act ?? null,
+      id,
+      source: /** @type {HTMLElement | null} */ (control?.closest("[data-source]") ?? null)?.dataset.source ?? null,
+      around: at < 0 ? [] : [...ids.slice(at + 1), ...ids.slice(0, at).reverse()],
+      inBar: !!control && bar.contains(control),
+    };
+  }
+
+  /**
+   * Puts the focus back on the button a window was opened from; when that is gone (its row
+   * deleted, the list drawn again) or hidden, on the same button where it stands now, its
+   * row, the nearest row left, or what the reader started from.
+   */
+  function focusBack(/** @type {HTMLElement | null} */ before, /** @type {Place} */ place) {
+    if (before?.isConnected && before.getClientRects().length > 0) return before.focus();
+    const same = place.act ? `[data-act="${place.act}"]` : ".nb-head";
+    const item = place.id ? rowItem(place.id) : null;
+    const heading = place.source ? list.querySelector(`[data-source="${CSS.escape(place.source)}"]`) : null;
+    const standIn = /** @type {HTMLElement | null} */ (item?.querySelector(same) ?? item?.querySelector(".nb-head")
+      ?? heading?.querySelector(same) ?? place.around.map(id => rowItem(id)?.querySelector(".nb-head")).find(Boolean) ?? null);
+    (standIn ?? (place.inBar ? byId("nb-choose") : search)).focus();
+  }
+
+  // Choosing several rows
+
+  function setChoosing(/** @type {boolean} */ on) {
+    choosing = on;
+    if (!on) chosen.clear();
+    list.classList.toggle("choosing", on);
+    for (const pick of /** @type {NodeListOf<HTMLInputElement>} */ (list.querySelectorAll(".nb-pick")))
+      pick.checked = chosen.has(/** @type {HTMLElement} */ (pick.closest(".nb-row")).dataset.id ?? "");
+    const button = byId("nb-choose");
+    button.classList.toggle("on", on);
+    button.setAttribute("aria-pressed", String(on));
+    updateBar();
+  }
+
+  function choose(/** @type {string} */ id, /** @type {boolean} */ on) {
+    if (on) chosen.add(id);
+    else chosen.delete(id);
+    const pick = /** @type {HTMLInputElement | null} */ (rowItem(id)?.querySelector(".nb-pick") ?? null);
+    if (pick) pick.checked = on;
+    updateBar();
+  }
+
+  /** «انتخاب همه»: every Lookup of the list as it is filtered and searched, the ones further down too. */
+  async function chooseAll() {
+    const mine = generation;
+    while (nextFrom < total && mine === generation && choosing) {
+      const from = nextFrom;
+      await loadNextPage();
+      if (nextFrom === from) break;   // the page didn't come
+    }
+    if (mine !== generation || !choosing) return;
+    for (const id of rows.keys()) choose(id, true);
+  }
+
+  function updateBar() {
+    bar.hidden = !choosing;
+    byId("nb-chosen").textContent = chosen.size
+      ? `${fa(chosen.size)} کلمه انتخاب شده`
+      : "روی کلمه‌ها بزنید تا انتخاب شوند.";
+    for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (bar.querySelectorAll("[data-act=move-chosen], [data-act=delete-chosen]")))
+      button.disabled = chosen.size === 0;
+  }
+
   // The next page comes when the end of the list scrolls into view; the button does the same by hand.
   const endInView = new IntersectionObserver(entries => {
     if (entries.some(entry => entry.isIntersecting)) loadNextPage();
@@ -337,8 +885,48 @@ const notebookSection = (() => {
   next.addEventListener("click", loadNextPage);
 
   list.addEventListener("click", event => {
-    const head = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (event.target).closest(".nb-head"));
-    if (head) toggle(head);
+    const target = /** @type {HTMLElement} */ (event.target);
+    const act = /** @type {HTMLElement | null} */ (target.closest("[data-act]"));
+    if (act) {
+      const id = /** @type {HTMLElement | null} */ (act.closest(".nb-row"))?.dataset.id;
+      const row = id ? rows.get(id) : undefined;
+      const source = /** @type {HTMLElement | null} */ (act.closest("[data-source]"))?.dataset.source;
+      switch (act.dataset.act) {
+        case "known": if (row) setKnown(row); break;
+        case "flag": if (row) askFlag(row); break;
+        case "move-one": if (row) askMove([row.id]); break;
+        case "delete-one": if (row) askDelete([row.id]); break;
+        case "rename-source": if (source) askRename(source); break;
+        case "delete-source": if (source) askDeleteSource(source); break;
+      }
+      return;
+    }
+    const top = /** @type {HTMLElement | null} */ (target.closest(".nb-top"));
+    const item = /** @type {HTMLElement | null} */ (top?.parentElement ?? null);
+    if (!item?.dataset.id) return;
+    if (choosing) {
+      // The box itself has already changed by the click; anywhere else on the row changes it.
+      const pick = /** @type {HTMLInputElement} */ (item.querySelector(".nb-pick"));
+      choose(item.dataset.id, target === pick ? pick.checked : !chosen.has(item.dataset.id));
+    } else if (!target.closest(".nb-pick")) {
+      toggle(item);
+    }
+  });
+
+  bar.addEventListener("click", event => {
+    const act = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (event.target).closest("[data-act]"));
+    switch (act?.dataset.act) {
+      case "choose-all": chooseAll(); break;
+      case "move-chosen": if (chosen.size) askMove([...chosen]); break;
+      case "delete-chosen": if (chosen.size) askDelete([...chosen]); break;
+      case "end-choosing": setChoosing(false); break;
+    }
+  });
+
+  byId("nb-choose").addEventListener("click", () => setChoosing(!choosing));
+
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && choosing && !byId("notebook").hidden && !document.querySelector(".nb-shade")) setChoosing(false);
   });
 
   byId("nb-orders").addEventListener("click", event => {

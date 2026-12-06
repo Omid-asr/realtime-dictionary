@@ -169,9 +169,22 @@ public class MainWindowTests
         using var key = await stranger.PostAsync("/app/api/key", JsonContent.Create(new { key = AnotherKey }));
         using var open = await stranger.PostAsync("/app/api/open-main-window", JsonContent.Create(new { section = "notebook" }));
         using var exit = await stranger.PostAsync("/app/api/exit", null);
+        // The Notebook's changes: none of them works for a stranger, not even on a Lookup that is there.
+        tray.Claude.PlayBack(Sentences.TurnedDownAnswer);
+        var saved = (await tray.ExplainAsync(Sentences.TurnedDown()).ToListAsync())[^1].GetProperty("lookupId").GetString();
+        using var sources = await stranger.GetAsync("/app/api/notebook/sources");
+        using var known = await stranger.PostAsync("/app/api/notebook/known", JsonContent.Create(new { lookupId = saved, known = true }));
+        using var flag = await stranger.PostAsync("/app/api/notebook/flag", JsonContent.Create(new { lookupId = saved, flagged = true }));
+        using var delete = await stranger.PostAsync("/app/api/notebook/delete", JsonContent.Create(new { lookupIds = new[] { saved } }));
+        using var move = await stranger.PostAsync("/app/api/notebook/move", JsonContent.Create(new { lookupIds = new[] { saved }, newSourceName = "x" }));
+        using var rename = await stranger.PostAsync("/app/api/notebook/rename-source", JsonContent.Create(new { sourceId = Guid.Empty, name = "x" }));
 
-        Assert.All([page, smallPage, settings, overview, notebook, lookup, key, open, exit],
+        Assert.All([page, smallPage, settings, overview, notebook, lookup, key, open, exit, sources, known, flag, delete, move, rename],
             reply => Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode));
+        Assert.Single(NotebookTests.IdsIn(await tray.NotebookAsync()));
+        Assert.Empty(tray.Notebook.Rows("known"));
+        Assert.Equal(0L, Assert.Single(tray.Notebook.Rows("lookup"))["flagged"]);
+        Assert.DoesNotContain(tray.Notebook.Rows("reading_source"), source => (string?)source["name"] == "x");
         Assert.Equal(TrayUnderTest.TestApiKey, new ApiKeyStore(tray.DataFolder).Read());
         Assert.False(tray.ExitAsked.Task.IsCompleted, who);
         Assert.Empty(tray.MainWindowAsked);

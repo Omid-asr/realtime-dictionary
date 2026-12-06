@@ -14,6 +14,21 @@ public sealed record SettingsChange(bool? StartWithWindows);
 /// <summary>What the small window sends to open the main window; a null section is where it was.</summary>
 public sealed record MainWindowRequest(string? Section);
 
+/// <summary>What the Notebook sends to mark a Lookup's Expression Known («بلدم»), or to take the mark off.</summary>
+public sealed record KnownChange(Guid? LookupId, bool? Known);
+
+/// <summary>What the Notebook sends to Flag a Lookup's answer («جواب خوب نبود»), with an optional note, or to take the Flag off.</summary>
+public sealed record FlagChange(Guid? LookupId, bool? Flagged, string? Note);
+
+/// <summary>What the Notebook sends to delete: some Lookups, or a whole Reading Source.</summary>
+public sealed record DeleteRequest(IReadOnlyList<Guid>? LookupIds, Guid? SourceId);
+
+/// <summary>What the Notebook sends to rename a Reading Source.</summary>
+public sealed record RenameRequest(Guid? SourceId, string? Name);
+
+/// <summary>What the Notebook sends to move Lookups: to a Reading Source, or to a new one with this name.</summary>
+public sealed record MoveRequest(IReadOnlyList<Guid>? LookupIds, Guid? SourceId, string? NewSourceName);
+
 /// <summary>
 /// The pages and operations of the app's own windows (the main window and the small window
 /// by the clock), under <c>/app/</c>. Only those windows reach them (see <see cref="TrayServer"/>).
@@ -43,6 +58,9 @@ internal sealed class WindowApi(
 
     /// <summary>How many Lookups a page of the Notebook's list holds.</summary>
     private const int NotebookPageSize = 50;
+
+    /// <summary>The most Lookups one change can name: more than a reader can choose by hand.</summary>
+    private const int MostLookupsAtOnce = 10_000;
 
     /// <summary>The orders of the Notebook's list, as the main window names them.</summary>
     private static readonly IReadOnlyDictionary<string, NotebookOrder> NotebookOrders = new Dictionary<string, NotebookOrder>
@@ -117,6 +135,8 @@ internal sealed class WindowApi(
         app.MapGet("/app/api/notebook/{lookupId:guid}", (Guid lookupId) =>
             notebook.InFull(lookupId) is { } lookup ? Results.Json(InFullShown(lookup), json) : Results.NotFound());
 
+        MapNotebookChanges(app, json);
+
         app.MapPost("/app/api/open-main-window", async (HttpContext context) =>
         {
             if (await TrayServer.ReadAsync<MainWindowRequest>(context) is not { } request
@@ -133,6 +153,75 @@ internal sealed class WindowApi(
         });
     }
 
+    /// <summary>
+    /// What the reader does with saved Lookups: mark an Expression Known, Flag an answer,
+    /// delete, rename a Reading Source and move Lookups to another. Each answers 404 when what
+    /// it names isn't there (for several Lookups: when none of them is), and 400 when the
+    /// request doesn't say what to do.
+    /// </summary>
+    private void MapNotebookChanges(WebApplication app, JsonSerializerOptions json)
+    {
+        app.MapGet("/app/api/notebook/sources", () => Results.Json(new
+        {
+            sources = notebook.Sources().Select(source => new
+            {
+                id = source.Source.Id,
+                name = source.Source.Name,
+                website = source.Source.Website,
+                general = source.Source.General,
+                lookups = source.Lookups,
+            }),
+        }, json));
+
+        app.MapPost("/app/api/notebook/known", async (HttpContext context) =>
+        {
+            if (await TrayServer.ReadAsync<KnownChange>(context) is not { LookupId: { } id, Known: { } known })
+                return Results.BadRequest();
+            return notebook.SetKnown(id, known) ? Results.NoContent() : Results.NotFound();
+        });
+
+        app.MapPost("/app/api/notebook/flag", async (HttpContext context) =>
+        {
+            if (await TrayServer.ReadAsync<FlagChange>(context) is not { LookupId: { } id, Flagged: { } flagged } change
+                || change.Note?.Trim().Length > Notebook.FlagNoteLength)
+                return Results.BadRequest();
+            return notebook.SetFlag(id, flagged, change.Note) ? Results.NoContent() : Results.NotFound();
+        });
+
+        app.MapPost("/app/api/notebook/delete", async (HttpContext context) =>
+        {
+            var request = await TrayServer.ReadAsync<DeleteRequest>(context);
+            if (request is { LookupIds: { Count: > 0 and <= MostLookupsAtOnce } ids, SourceId: null })
+                return notebook.Delete(ids) is var deleted and > 0 ? Results.Json(new { deleted }, json) : Results.NotFound();
+            if (request is { LookupIds: null, SourceId: { } source })
+                return notebook.DeleteSource(source) is { } deleted ? Results.Json(new { deleted }, json) : Results.NotFound();
+            return Results.BadRequest();
+        });
+
+        app.MapPost("/app/api/notebook/rename-source", async (HttpContext context) =>
+        {
+            if (await TrayServer.ReadAsync<RenameRequest>(context) is not { SourceId: { } source, Name: { } name }
+                || !IsSourceName(name) || source == Notebook.GeneralId)
+                return Results.BadRequest();
+            return notebook.RenameSource(source, name) ? Results.NoContent() : Results.NotFound();
+        });
+
+        app.MapPost("/app/api/notebook/move", async (HttpContext context) =>
+        {
+            var request = await TrayServer.ReadAsync<MoveRequest>(context);
+            if (request is not { LookupIds: { Count: > 0 and <= MostLookupsAtOnce } ids }) return Results.BadRequest();
+            if (request is { SourceId: { } source, NewSourceName: null })
+                return notebook.Move(ids, source) is { } moved ? Results.Json(new { moved, sourceId = source }, json) : Results.NotFound();
+            if (request is { SourceId: null, NewSourceName: { } name } && IsSourceName(name))
+                return notebook.MoveToNewSource(ids, name) is { SourceId: { } made, Moved: var movedThere }
+                    ? Results.Json(new { moved = movedThere, sourceId = made }, json)
+                    : Results.NotFound();
+            return Results.BadRequest();
+        });
+    }
+
+    private static bool IsSourceName(string name) => name.Trim().Length is > 0 and <= Notebook.SourceNameLength;
+
     /// <summary>A row of the Notebook's list as the main window gets it. No address is in it.</summary>
     private static Dictionary<string, object?> RowShown(NotebookRow row) => new()
     {
@@ -141,9 +230,14 @@ internal sealed class WindowApi(
         ["sentence"] = row.Sentence,
         ["bold"] = Pairs(row.Bold),
         ["short"] = row.Short,
-        ["source"] = new { name = row.Source.Name, website = row.Source.Website, general = row.Source.General },
+        ["source"] = new { id = row.Source.Id, name = row.Source.Name, website = row.Source.Website, general = row.Source.General },
         ["createdAt"] = row.CreatedAt,
         ["seen"] = row.Seen,
+        // The Expression as the Known mark knows it: the rows with the same one leave or come back together.
+        ["form"] = Notebook.FormKey(row.Expression),
+        ["known"] = row.Known,
+        ["flagged"] = row.Flagged,
+        ["flagNote"] = row.FlagNote,
         ["group"] = row.Group,
     };
 

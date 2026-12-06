@@ -55,11 +55,21 @@
         <button class="chipb" data-filter="rejected" aria-pressed="false">معنیِ ردشده</button>
         <button class="chipb" data-filter="general" aria-pressed="false">عمومی</button>
         <button class="chipb" data-filter="known" aria-pressed="false">بلدم</button>
+        <button class="chipb nb-choose" id="nb-choose" aria-pressed="false">انتخاب چند کلمه</button>
       </div>
       <p class="hint" id="nb-count"></p>
       <div id="nb-list"></div>
       <p class="hint nb-empty" id="nb-empty" hidden></p>
       <button class="btn nb-next" id="nb-next" hidden>کلمه‌های بیشتر</button>
+      <div class="nb-bar" id="nb-bar" hidden>
+        <span id="nb-chosen"></span>
+        <span class="nb-bar-acts">
+          <button class="btn" data-act="choose-all">انتخاب همه</button>
+          <button class="btn" data-act="move-chosen">انتقال به منبع دیگر…</button>
+          <button class="btn danger" data-act="delete-chosen">پاک کردن</button>
+          <button class="btn" data-act="end-choosing">تمام</button>
+        </span>
+      </div>
     </section>
 
     <section id="lookup" hidden>

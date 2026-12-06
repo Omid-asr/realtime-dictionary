@@ -121,13 +121,19 @@ public sealed record NotebookQuery(
 /// <param name="Short">The short meaning: the Persian equivalents, or the meaning when there are none.</param>
 /// <param name="CreatedAt">When the Lookup was made, in UTC, as the file has it.</param>
 /// <param name="Seen">How many times the reader has seen it: once, and once more for each repeat.</param>
+/// <param name="Known">Whether its Expression is marked Known («بلدم»).</param>
+/// <param name="Flagged">Whether the reader Flagged its answer («جواب خوب نبود»).</param>
+/// <param name="FlagNote">The short note the reader wrote with the Flag, if any.</param>
 /// <param name="Group">
 /// The group the row is in, the same for every row of it: its Reading Source when the list
 /// is by Reading Source, its Expression when it is A–Z, none when it is newest first.
 /// </param>
 public sealed record NotebookRow(
     Guid LookupId, string Expression, string Sentence, IReadOnlyList<(int Start, int Length)> Bold, string Short,
-    SourceShown Source, string CreatedAt, int Seen, string? Group = null);
+    SourceShown Source, string CreatedAt, int Seen, bool Known, bool Flagged, string? FlagNote, string? Group = null);
+
+/// <summary>A Reading Source as the Notebook offers it to move Lookups to, with how many Lookups it holds.</summary>
+public sealed record SourceWithCount(SourceShown Source, int Lookups);
 
 /// <summary>A saved Lookup in full, as its row opens in the Notebook.</summary>
 /// <param name="Answer">The answer the panel shows: the last one not rejected, or the last one when every one was.</param>
@@ -159,6 +165,12 @@ public sealed class Notebook : IDisposable
     /// the same on every device, so each device's General is one record once they sync.
     /// </summary>
     public static readonly Guid GeneralId = new("00000000-0000-7000-8000-000000000001");
+
+    /// <summary>The longest note the reader can write with a Flag: a few short sentences.</summary>
+    public const int FlagNoteLength = 500;
+
+    /// <summary>The longest name the reader can give a Reading Source.</summary>
+    public const int SourceNameLength = 300;
 
     private const string Schema = """
         CREATE TABLE this_device (
@@ -495,17 +507,25 @@ public sealed class Notebook : IDisposable
     private static LabelledAnswer? MoreFrom(SqliteDataReader rows, int column) =>
         rows.IsDBNull(column) ? null : new(LabelledAnswer.LinesFrom(rows.GetString(column)));
 
-    /// <summary>Counts one more look at a saved Lookup.</summary>
+    /// <summary>
+    /// Counts one more look at a saved Lookup. Its Expression is no longer Known: looking it
+    /// up again means it isn't learned.
+    /// </summary>
     public void RecordRepeat(Guid lookupId, string pointedWord, int pointedWordStart)
     {
-        lock (_oneAtATime) AddRepeat(lookupId, pointedWord, pointedWordStart);
+        lock (_oneAtATime)
+        {
+            using var all = _file.BeginTransaction();
+            AddRepeat(lookupId, pointedWord, pointedWordStart);
+            all.Commit();
+        }
     }
 
     /// <summary>
     /// Saves a Lookup with its answer and the model call that paid for it, and gives back
     /// the Lookup's id. When the Expression is already saved for this sentence, nothing new
     /// is saved: it counts as a repeat of that Lookup, and that Lookup's id comes back. The
-    /// call's cost is recorded either way.
+    /// call's cost is recorded either way, and the Expression is no longer Known.
     /// </summary>
     public Guid Save(NewLookup lookup, ModelCall call)
     {
@@ -569,6 +589,8 @@ public sealed class Notebook : IDisposable
                 ("$shown", SentenceText.ShownPart(sentence, spans, key.WordStart, key.WordLength)));
             AddAnswerRow(lookupId, explanation, call.Model, call.Effort);
             AddModelCall(call, lookupId);
+            // The reader has just looked this Expression up: it isn't Known any more.
+            TakeKnownOff(explanation.DictionaryForm);
             all.Commit();
         }
     }
@@ -716,7 +738,7 @@ public sealed class Notebook : IDisposable
     /// An Expression's dictionary form as the Notebook compares it: without spaces at its
     /// ends, in lower case, with one kind of quote and apostrophe.
     /// </summary>
-    private static string FormKey(string dictionaryForm) => SentenceText.UniformQuotes(dictionaryForm.Trim()).ToLowerInvariant();
+    internal static string FormKey(string dictionaryForm) => SentenceText.UniformQuotes(dictionaryForm.Trim()).ToLowerInvariant();
 
     /// <summary>
     /// An Expression's place from A to Z: its dictionary form in lower case and without
@@ -767,13 +789,14 @@ public sealed class Notebook : IDisposable
         """;
 
     /// <summary>What <see cref="RowFrom"/> reads, in its order.</summary>
-    private const string RowColumns = """
+    private const string RowColumns = $"""
         l.id, l.dictionary_form, l.sentence, l.shown_part, l.highlight_spans, a.lines,
         s.id, s.name, s.website, l.created_at,
-        (SELECT COUNT(*) FROM repeat r WHERE r.lookup_id = l.id AND r.deleted = 0)
+        (SELECT COUNT(*) FROM repeat r WHERE r.lookup_id = l.id AND r.deleted = 0),
+        {IsKnown}, l.flagged, l.flag_note
         """;
 
-    private const int RowColumnCount = 11;
+    private const int RowColumnCount = 14;
 
     private static NotebookRow RowFrom(SqliteDataReader row)
     {
@@ -785,8 +808,200 @@ public sealed class Notebook : IDisposable
             Guid.Parse(row.GetString(0)), row.GetString(1), sentence, bold,
             answer.Line("EQUIVALENTS") is { Length: > 0 } equivalents ? equivalents : answer.Line("MEANING"),
             new(source, row.GetString(7), row.IsDBNull(8) ? null : row.GetString(8), source == GeneralId),
-            row.GetString(9), 1 + row.GetInt32(10));
+            row.GetString(9), 1 + row.GetInt32(10),
+            Known: row.GetBoolean(11), Flagged: row.GetBoolean(12), FlagNote: row.IsDBNull(13) ? null : row.GetString(13));
     }
+
+    // What the reader does with saved Lookups in the Notebook. Nothing is ever removed from the
+    // file: a deleted Lookup, Reading Source or Known mark keeps its row with the deleted mark,
+    // and the cost of a deleted Lookup stays in the ledger.
+
+    /// <summary>
+    /// Marks the Expression of this Lookup Known («بلدم»), or takes the mark off. The mark
+    /// belongs to the Expression, by its dictionary form, so every Lookup of it leaves the
+    /// main list or comes back. False when there is no such Lookup.
+    /// </summary>
+    public bool SetKnown(Guid lookupId, bool known)
+    {
+        lock (_oneAtATime)
+        {
+            if (Scalar("SELECT dictionary_form FROM lookup WHERE id = $id AND deleted = 0", ("$id", Text(lookupId))) is not string form)
+                return false;
+            if (!known)
+            {
+                TakeKnownOff(form);
+                return true;
+            }
+            // One row per Expression: a mark taken off before comes back on its own row.
+            if (Scalar("SELECT 1 FROM known WHERE dictionary_form = $form AND deleted = 0", ("$form", FormKey(form))) is not null)
+                return true;
+            if (Scalar("SELECT id FROM known WHERE dictionary_form = $form ORDER BY created_at, rowid LIMIT 1", ("$form", FormKey(form)))
+                is string before)
+            {
+                Run("UPDATE known SET deleted = 0, changed_at = $now WHERE id = $id", ("$id", before), ("$now", Now()));
+            }
+            else
+            {
+                Run("""
+                    INSERT INTO known (id, created_at, changed_at, device_id, dictionary_form)
+                    VALUES ($id, $now, $now, $device, $form)
+                    """, ("$id", NewId()), ("$now", Now()), ("$device", _device), ("$form", FormKey(form)));
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Flags this Lookup's answer («جواب خوب نبود») with an optional short note, or takes the
+    /// Flag and its note off. False when there is no such Lookup.
+    /// </summary>
+    public bool SetFlag(Guid lookupId, bool flagged, string? note)
+    {
+        lock (_oneAtATime)
+        {
+            Run("""
+                UPDATE lookup SET flagged = $flagged, flag_note = $note, changed_at = $now
+                 WHERE id = $id AND deleted = 0
+                """,
+                ("$id", Text(lookupId)), ("$flagged", flagged ? 1 : 0), ("$now", Now()),
+                ("$note", flagged && note?.Trim() is { Length: > 0 } written ? written : null));
+            return Changes() > 0;
+        }
+    }
+
+    /// <summary>Deletes these Lookups: they leave every list and are never a repeat again. Gives back how many were deleted.</summary>
+    public int Delete(IReadOnlyCollection<Guid> lookupIds)
+    {
+        lock (_oneAtATime)
+        {
+            Run("""
+                UPDATE lookup SET deleted = 1, changed_at = $now
+                 WHERE id IN (SELECT value FROM json_each($ids)) AND deleted = 0
+                """, ("$ids", IdsAsJson(lookupIds)), ("$now", Now()));
+            return Changes();
+        }
+    }
+
+    /// <summary>
+    /// Deletes a Reading Source with all its Lookups. General itself stays, empty: it is the
+    /// Reading Source of every reading app that gives no title. Gives back how many Lookups
+    /// were deleted, or null when there is no such Reading Source.
+    /// </summary>
+    public int? DeleteSource(Guid sourceId)
+    {
+        lock (_oneAtATime)
+        {
+            if (Scalar("SELECT 1 FROM reading_source WHERE id = $id AND deleted = 0", ("$id", Text(sourceId))) is null) return null;
+            using var all = _file.BeginTransaction();
+            Run("""
+                UPDATE lookup SET deleted = 1, changed_at = $now WHERE reading_source_id = $id AND deleted = 0
+                """, ("$id", Text(sourceId)), ("$now", Now()));
+            var deleted = Changes();
+            if (sourceId != GeneralId)
+                Run("UPDATE reading_source SET deleted = 1, changed_at = $now WHERE id = $id", ("$id", Text(sourceId)), ("$now", Now()));
+            all.Commit();
+            return deleted;
+        }
+    }
+
+    /// <summary>
+    /// Gives a Reading Source the name the reader chose; later Lookups on its page keep it.
+    /// False when there is no such Reading Source, or it is General, whose name the app gives.
+    /// </summary>
+    public bool RenameSource(Guid sourceId, string name)
+    {
+        if (sourceId == GeneralId) return false;
+        lock (_oneAtATime)
+        {
+            Run("UPDATE reading_source SET name = $name, changed_at = $now WHERE id = $id AND deleted = 0",
+                ("$id", Text(sourceId)), ("$name", name.Trim()), ("$now", Now()));
+            return Changes() > 0;
+        }
+    }
+
+    /// <summary>
+    /// Moves these Lookups to another Reading Source. Gives back how many were moved (those
+    /// already there are not), or null when there is no such Reading Source or none of the
+    /// Lookups is saved.
+    /// </summary>
+    public int? Move(IReadOnlyCollection<Guid> lookupIds, Guid sourceId)
+    {
+        lock (_oneAtATime)
+        {
+            if (Scalar("SELECT 1 FROM reading_source WHERE id = $id AND deleted = 0", ("$id", Text(sourceId))) is null
+                || Scalar("SELECT 1 FROM lookup WHERE id IN (SELECT value FROM json_each($ids)) AND deleted = 0",
+                    ("$ids", IdsAsJson(lookupIds))) is null)
+                return null;
+            return MoveTo(lookupIds, Text(sourceId));
+        }
+    }
+
+    /// <summary>
+    /// Moves these Lookups to a new Reading Source with the name the reader gave it, such as
+    /// a book read in an app that gives no title. Gives back the new Reading Source's id and
+    /// how many Lookups were moved to it; when none was, no Reading Source is made.
+    /// </summary>
+    public (Guid? SourceId, int Moved) MoveToNewSource(IReadOnlyCollection<Guid> lookupIds, string name)
+    {
+        lock (_oneAtATime)
+        {
+            using var all = _file.BeginTransaction();
+            var id = NewId();
+            // Not a web page: it has no address, and no website.
+            Run("""
+                INSERT INTO reading_source (id, created_at, changed_at, device_id, name)
+                VALUES ($id, $now, $now, $device, $name)
+                """, ("$id", id), ("$now", Now()), ("$device", _device), ("$name", name.Trim()));
+            var moved = MoveTo(lookupIds, id);
+            if (moved == 0) return (null, 0);   // the transaction ends unfinished, and nothing stays
+            all.Commit();
+            return (Guid.Parse(id), moved);
+        }
+    }
+
+    private int MoveTo(IReadOnlyCollection<Guid> lookupIds, string sourceId)
+    {
+        Run("""
+            UPDATE lookup SET reading_source_id = $source, changed_at = $now
+             WHERE id IN (SELECT value FROM json_each($ids)) AND deleted = 0 AND reading_source_id <> $source
+            """, ("$ids", IdsAsJson(lookupIds)), ("$source", sourceId), ("$now", Now()));
+        return Changes();
+    }
+
+    /// <summary>
+    /// The Reading Sources Lookups can be moved to: those that hold a Lookup the Notebook
+    /// lists, with how many, the one read last first; and General, which is always there, last.
+    /// </summary>
+    public IReadOnlyList<SourceWithCount> Sources()
+    {
+        lock (_oneAtATime)
+        {
+            using var command = Command($"""
+                SELECT s.id, s.name, s.website, COUNT(listed.id) AS lookups
+                  FROM reading_source s
+                       LEFT JOIN (SELECT l.id, l.reading_source_id, l.created_at FROM {Listed}) listed
+                              ON listed.reading_source_id = s.id
+                 WHERE s.deleted = 0
+                 GROUP BY s.id
+                HAVING lookups > 0 OR s.id = $general
+                 ORDER BY s.id = $general, MAX(listed.created_at) DESC, s.rowid DESC
+                """, ("$general", Text(GeneralId)));
+            using var rows = command.ExecuteReader();
+            var sources = new List<SourceWithCount>();
+            while (rows.Read())
+            {
+                var id = Guid.Parse(rows.GetString(0));
+                sources.Add(new(new(id, rows.GetString(1), rows.IsDBNull(2) ? null : rows.GetString(2), id == GeneralId), rows.GetInt32(3)));
+            }
+            return sources;
+        }
+    }
+
+    /// <summary>Ids as a JSON list, which a query reads with json_each: one value, however many ids.</summary>
+    private static string IdsAsJson(IEnumerable<Guid> ids) => $"[{string.Join(",", ids.Select(id => $"\"{Text(id)}\""))}]";
+
+    /// <summary>How many rows the last change changed.</summary>
+    private int Changes() => (int)(long)Scalar("SELECT changes()")!;
 
     /// <summary>This device's value of a setting, or null when it was never set.</summary>
     public string? Setting(string name)
@@ -858,6 +1073,8 @@ public sealed class Notebook : IDisposable
         foreach (var rejected in lookup.RejectedBefore)
             AddAnswerRow(id, rejected.Explanation, rejected.Model, rejected.Effort, isRejected: true);
         AddAnswerRow(id, explanation, call.Model, call.Effort);
+        // A new Lookup of a Known Expression: the reader has forgotten it, and it comes back.
+        TakeKnownOff(explanation.DictionaryForm);
         return id;
     }
 
@@ -872,26 +1089,47 @@ public sealed class Notebook : IDisposable
         ("$lines", explanation.AsText()), ("$prompt", MeaningEngineSetup.PromptVersion),
         ("$model", model), ("$effort", effort), ("$rejected", isRejected ? 1 : 0));
 
-    /// <summary>The id of the page's Reading Source, made now when this is the first Lookup on the page.</summary>
+    /// <summary>
+    /// The id of the page's Reading Source, made now when this is the first Lookup on the
+    /// page. A page whose Reading Source the reader deleted gets it back, under the page's
+    /// name, holding only the Lookups made from now on.
+    /// </summary>
     private string ReadingSourceFor(NewLookup lookup)
     {
-        Run("""
-            INSERT OR IGNORE INTO reading_source (id, created_at, changed_at, device_id, name, website, address)
-            VALUES ($id, $now, $now, $device, $name, $website, $address)
-            """,
+        (string, object?)[] page =
+        [
             ("$id", NewId()), ("$now", Now()), ("$device", _device),
             // A page without a title is named by its address.
             ("$name", lookup.PageTitle is { Length: > 0 } title ? title : lookup.PageAddress),
-            ("$website", lookup.Website), ("$address", lookup.PageAddress));
+            ("$website", lookup.Website), ("$address", lookup.PageAddress),
+        ];
+        Run("""
+            INSERT OR IGNORE INTO reading_source (id, created_at, changed_at, device_id, name, website, address)
+            VALUES ($id, $now, $now, $device, $name, $website, $address)
+            """, page);
+        Run("""
+            UPDATE reading_source SET deleted = 0, name = $name, website = $website, changed_at = $now
+             WHERE address = $address AND deleted = 1
+            """, page);
         return (string)Scalar("SELECT id FROM reading_source WHERE address = $address", ("$address", lookup.PageAddress))!;
     }
 
-    private void AddRepeat(Guid lookupId, string pointedWord, int pointedWordStart) => Run("""
-        INSERT INTO repeat (id, created_at, changed_at, device_id, lookup_id, pointed_word, pointed_word_start)
-        VALUES ($id, $now, $now, $device, $lookup, $word, $wordStart)
-        """,
-        ("$id", NewId()), ("$now", Now()), ("$device", _device),
-        ("$lookup", Text(lookupId)), ("$word", pointedWord), ("$wordStart", pointedWordStart));
+    /// <summary>Counts one more look at a saved Lookup, and takes the Known mark off its Expression.</summary>
+    private void AddRepeat(Guid lookupId, string pointedWord, int pointedWordStart)
+    {
+        Run("""
+            INSERT INTO repeat (id, created_at, changed_at, device_id, lookup_id, pointed_word, pointed_word_start)
+            VALUES ($id, $now, $now, $device, $lookup, $word, $wordStart)
+            """,
+            ("$id", NewId()), ("$now", Now()), ("$device", _device),
+            ("$lookup", Text(lookupId)), ("$word", pointedWord), ("$wordStart", pointedWordStart));
+        if (Scalar("SELECT dictionary_form FROM lookup WHERE id = $id", ("$id", Text(lookupId))) is string form) TakeKnownOff(form);
+    }
+
+    /// <summary>Takes the Known mark off an Expression: its rows are kept, with the deleted mark.</summary>
+    private void TakeKnownOff(string dictionaryForm) => Run("""
+        UPDATE known SET deleted = 1, changed_at = $now WHERE dictionary_form = $form AND deleted = 0
+        """, ("$form", FormKey(dictionaryForm)), ("$now", Now()));
 
     private void AddModelCall(ModelCall call, Guid? lookupId) => Run("""
         INSERT INTO model_call (id, created_at, changed_at, device_id, operation, model, effort,

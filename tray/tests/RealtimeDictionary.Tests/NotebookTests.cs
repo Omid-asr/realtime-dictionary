@@ -14,9 +14,9 @@ public class NotebookTests
 {
     private const string PutUpWithSentence = "She puts up with the long commute because she loves the job.";
     private const string JumpTheGunSentence = "Buying a house now would be jumping the gun.";
-    private const string CouncilSentence = "The council turned down the plan for a new road.";
+    internal const string CouncilSentence = "The council turned down the plan for a new road.";
 
-    private const string PutUpWith =
+    internal const string PutUpWith =
         "EXPRESSION: puts up with — put up with\n" +
         "HIGHLIGHT: puts up with\n" +
         "PRONUNCIATION: /pʊt ʌp wɪð/\n" +
@@ -32,7 +32,7 @@ public class NotebookTests
         "MEANING: زودتر از موقع دست به کاری زدن.\n" +
         "EQUIVALENTS: «عجله کردن»، «پیش‌دستی کردن»";
 
-    private const string CouncilTurnedDown =
+    internal const string CouncilTurnedDown =
         "EXPRESSION: turned down — turn (something) down\n" +
         "HIGHLIGHT: turned | down\n" +
         "PRONUNCIATION: /ˌtɜːn ˈdaʊn/\n" +
@@ -49,7 +49,7 @@ public class NotebookTests
         "EQUIVALENTS: «پیشنهاد دادن»";
 
     /// <summary>Looks a word up at this time and gives back the saved Lookup's id.</summary>
-    private static async Task<string> LookUpAsync(TrayUnderTest tray, int minute, string answer, object click)
+    internal static async Task<string> LookUpAsync(TrayUnderTest tray, int minute, string answer, object click)
     {
         tray.Clock.Now = new DateTimeOffset(2026, 12, 6, 10, minute, 0, TimeSpan.Zero);
         tray.Claude.PlayBack(answer);
@@ -61,16 +61,16 @@ public class NotebookTests
     internal static Task<string> JobOfferAsync(TrayUnderTest tray, int minute) =>
         LookUpAsync(tray, minute, TurnedDownAnswer, TurnedDown());
 
-    private static Task<string> CommuteAsync(TrayUnderTest tray, int minute) =>
+    internal static Task<string> CommuteAsync(TrayUnderTest tray, int minute) =>
         LookUpAsync(tray, minute, PutUpWith, TurnedDown("puts", PutUpWithSentence, "The commuter's diary", "https://news.example.org/diary"));
 
-    private static Task<string> HouseAsync(TrayUnderTest tray, int minute) =>
+    internal static Task<string> HouseAsync(TrayUnderTest tray, int minute) =>
         LookUpAsync(tray, minute, JumpTheGun, TurnedDown("jumping", JumpTheGunSentence, "Is now the time to buy?", "https://example.com/buy"));
 
-    private static Task<string> CouncilAsync(TrayUnderTest tray, int minute) =>
+    internal static Task<string> CouncilAsync(TrayUnderTest tray, int minute) =>
         LookUpAsync(tray, minute, CouncilTurnedDown, TurnedDown("turned", CouncilSentence, "Road plan rejected", "https://news.example.org/council"));
 
-    private static Task<string> OfferedAsync(TrayUnderTest tray, int minute) =>
+    internal static Task<string> OfferedAsync(TrayUnderTest tray, int minute) =>
         LookUpAsync(tray, minute, Offered, TurnedDown("offered"));
 
     internal static List<string> IdsIn(JsonElement page) =>
@@ -332,19 +332,9 @@ public class NotebookTests
         Assert.Equal(expected.Count, page.GetProperty("total").GetInt32());
     }
 
-    // Filters, on the marks as they are stored (ticket 10 sets them from the Notebook)
+    // Filters
 
-    private const string GeneralId = "00000000-0000-7000-8000-000000000001";
-
-    /// <summary>Marks an Expression Known, as the Notebook stores it: by its dictionary form, compared in lower case.</summary>
-    private static void MarkKnown(TrayUnderTest tray, string dictionaryForm, bool deleted = false)
-    {
-        var device = Assert.Single(tray.Notebook.Rows("this_device"))["id"];
-        tray.Notebook.Change("""
-            INSERT INTO known (id, created_at, changed_at, device_id, deleted, dictionary_form)
-            VALUES ($id, '2026-12-06T11:00:00.000Z', '2026-12-06T11:00:00.000Z', $device, $deleted, $form)
-            """, ("$id", Guid.CreateVersion7().ToString()), ("$device", device), ("$deleted", deleted ? 1 : 0), ("$form", dictionaryForm));
-    }
+    internal const string GeneralId = "00000000-0000-7000-8000-000000000001";
 
     [Fact]
     public async Task Filters_show_only_the_Flagged_the_rejected_the_General_or_the_Known_Lookups()
@@ -355,11 +345,11 @@ public class NotebookTests
         var house = await HouseAsync(tray, 3);
         var council = await CouncilAsync(tray, 4);
         var offered = await OfferedAsync(tray, 5);
-        tray.Notebook.Change("UPDATE lookup SET flagged = 1, flag_note = 'خشک است' WHERE id = $id", ("$id", commute));
+        await tray.FlagAsync(commute, "خشک است");
         tray.Claude.PlayBack(AnswerFor("jumping", "jump", "jumping"));
         await tray.AnotherMeaningAsync(house).ToListAsync();
-        tray.Notebook.Change("UPDATE lookup SET reading_source_id = $general WHERE id = $id", ("$general", GeneralId), ("$id", council));
-        MarkKnown(tray, "offer");
+        await tray.MoveAsync([council], GeneralId);
+        await tray.MarkKnownAsync(offered);
 
         Assert.Equal([council, house, commute, jobOffer], IdsIn(await tray.NotebookAsync()));
         Assert.Equal([commute], IdsIn(await tray.NotebookAsync("?filter=flagged")));
@@ -377,9 +367,11 @@ public class NotebookTests
         var jobOffer = await JobOfferAsync(tray, 1);
         var commute = await CommuteAsync(tray, 2);
         var council = await CouncilAsync(tray, 3);
-        MarkKnown(tray, "turn (something) down");
-        // A mark taken off is kept with a deleted mark, and counts for nothing.
-        MarkKnown(tray, "put up with", deleted: true);
+        // One click, on one of its Lookups: the mark belongs to the Expression.
+        await tray.MarkKnownAsync(jobOffer);
+        // A mark taken off counts for nothing.
+        await tray.MarkKnownAsync(commute);
+        await tray.MarkKnownAsync(commute, known: false);
 
         Assert.Equal([commute], IdsIn(await tray.NotebookAsync()));
         Assert.Equal([commute], IdsIn(await tray.NotebookAsync("?order=az")));
@@ -396,9 +388,9 @@ public class NotebookTests
         await using var tray = await TrayUnderTest.StartAsync();
         var jobOffer = await JobOfferAsync(tray, 1);
         var council = await CouncilAsync(tray, 2);
-        tray.Notebook.Change("UPDATE lookup SET flagged = 1 WHERE id = $id", ("$id", jobOffer));
-        tray.Notebook.Change("UPDATE lookup SET reading_source_id = $general WHERE id = $id", ("$general", GeneralId), ("$id", council));
-        MarkKnown(tray, "turn (something) down");
+        await tray.FlagAsync(jobOffer);
+        await tray.MoveAsync([council], GeneralId);
+        await tray.MarkKnownAsync(council);
 
         Assert.Empty(IdsIn(await tray.NotebookAsync()));
         Assert.Equal([jobOffer], IdsIn(await tray.NotebookAsync("?filter=flagged")));
@@ -409,14 +401,18 @@ public class NotebookTests
     public async Task The_Known_marks_table_is_ready_for_syncing_like_every_record()
     {
         await using var tray = await TrayUnderTest.StartAsync();
+        var offered = await OfferedAsync(tray, 1);
 
         Assert.Contains("known", tray.Notebook.Tables());
         Assert.Equal(5L, tray.Notebook.Version);
-        MarkKnown(tray, "offer");
+        await tray.MarkKnownAsync(offered);
         var known = Assert.Single(tray.Notebook.Rows("known"));
         Assert.Equal(
             ["id", "created_at", "changed_at", "device_id", "owner_id", "deleted", "dictionary_form"],
             known.Keys);
+        Assert.Equal(7, Guid.Parse((string)known["id"]!).Version);
+        Assert.Equal(Assert.Single(tray.Notebook.Rows("this_device"))["id"], known["device_id"]);
+        Assert.Equal((0L, null, "offer"), (known["deleted"], known["owner_id"], known["dictionary_form"]));
     }
 
     // A row opened

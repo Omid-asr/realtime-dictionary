@@ -21,11 +21,14 @@ function keyProblem() {
 
 function show(next) {
   if (next === "key" && section !== "key") backFromKey = section;
+  const before = section;
   section = next;
   history.replaceState(null, "", `#${next}`);
   render();
   if (next === "key") byId("key-input").focus();
   if (next === "notebook") notebookSection.shown();
+  // A Flag set or a Lookup deleted in the Notebook changes the month's figures.
+  if (next === "overview" && before !== "overview") load();
 }
 
 /** The section the address asks for, or null. */

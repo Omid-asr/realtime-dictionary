@@ -169,6 +169,47 @@ public sealed class TrayUnderTest : IAsyncDisposable
         return await reply.Content.ReadFromJsonAsync<JsonElement>();
     }
 
+    /// <summary>A change the main window's Notebook asks for, as in ("known", new { lookupId, known = true }).</summary>
+    public Task<HttpResponseMessage> NotebookChangeAsync(string change, object request) =>
+        Window.PostAsync($"/app/api/notebook/{change}", JsonContent.Create(request));
+
+    /// <summary>Marks a Lookup's Expression Known («بلدم»), or takes the mark off, as the Notebook's button does.</summary>
+    public async Task MarkKnownAsync(string lookupId, bool known = true)
+    {
+        using var reply = await NotebookChangeAsync("known", new { lookupId, known });
+        reply.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>Flags a Lookup's answer («جواب خوب نبود»), or takes the Flag off, as the Notebook's button does.</summary>
+    public async Task FlagAsync(string lookupId, string? note = null, bool flagged = true)
+    {
+        using var reply = await NotebookChangeAsync("flag", new { lookupId, flagged, note });
+        reply.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>Moves Lookups to a Reading Source, as the Notebook does.</summary>
+    public async Task MoveAsync(IEnumerable<string> lookupIds, string sourceId)
+    {
+        using var reply = await NotebookChangeAsync("move", new { lookupIds, sourceId });
+        reply.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>Deletes some Lookups or a whole Reading Source, as the Notebook does after its one confirmation; gives back how many were deleted.</summary>
+    public async Task<int> DeleteAsync(object request)
+    {
+        using var reply = await NotebookChangeAsync("delete", request);
+        reply.EnsureSuccessStatusCode();
+        return (await reply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deleted").GetInt32();
+    }
+
+    /// <summary>The Reading Sources Lookups can be moved to, as the Notebook reads them.</summary>
+    public async Task<List<JsonElement>> SourcesAsync()
+    {
+        using var reply = await Window.GetAsync("/app/api/notebook/sources");
+        reply.EnsureSuccessStatusCode();
+        return [.. (await reply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sources").EnumerateArray()];
+    }
+
     /// <summary>The settings as the main window reads them.</summary>
     public async Task<JsonElement> WindowSettingsAsync()
     {

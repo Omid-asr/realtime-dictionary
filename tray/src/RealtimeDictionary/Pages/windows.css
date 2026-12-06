@@ -98,19 +98,64 @@ h3 { font-size: 13px; color: var(--muted); font-weight: 700; margin: 16px 0 2px;
 .nb-empty { margin: 14px 0; font-size: 13.5px; }
 .nb-next { display: block; margin: 12px auto; }
 
-.nb-site { font-weight: 700; font-size: 13.5px; margin: 18px 0 0; padding-bottom: 3px; border-bottom: 2px solid var(--line); }
-.nb-page { font-size: 13px; font-weight: 500; color: var(--muted); margin: 8px 0 0; }
+.nb-site { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-weight: 700; font-size: 13.5px; margin: 18px 0 0; padding-bottom: 3px; border-bottom: 2px solid var(--line); }
+.nb-page { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 500; color: var(--muted); margin: 8px 0 0; }
 .nb-word { font: 650 16px/1.4 var(--ui); margin: 16px 0 0; padding-bottom: 3px; border-bottom: 2px solid var(--line); }
+.nb-hname { min-width: 0; }
+.nb-hacts { flex: none; display: flex; gap: 12px; font-weight: 400; }
+
+/* A button that reads as a quiet link: on headings, under a row opened in full. */
+.nb-link { font: inherit; font-size: 12px; font-weight: 400; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; }
+.nb-link:hover, .nb-link:focus-visible { color: var(--accent); text-decoration: underline; }
+.nb-link.danger-text:hover, .nb-link.danger-text:focus-visible { color: var(--stop); }
 
 .nb-row { border-bottom: 1px solid var(--line); }
-.nb-head { display: block; width: 100%; font: inherit; text-align: inherit; color: inherit; background: none; border: 0; border-radius: 6px; padding: 9px 6px 7px; cursor: pointer; }
-.nb-head:hover, .nb-head[aria-expanded="true"] { background: var(--soft); }
+.nb-top { position: relative; border-radius: 6px; cursor: pointer; }
+.nb-top:hover, .nb-row:has(> .nb-full) > .nb-top { background: var(--soft); }
+.nb-head { display: block; width: 100%; font: inherit; text-align: inherit; color: inherit; background: none; border: 0; padding: 9px 6px 1px; cursor: pointer; }
 .nb-head > span { display: block; }
 .nb-row .en { font-family: var(--ui); font-size: 13.5px; line-height: 1.5; }
 .nb-row .en .x { font-weight: 650; margin-right: 10px; }
 .nb-row .en .snt { color: var(--muted); font-family: var(--serif); font-size: 14px; }
 .nb-row .en .snt b { color: var(--fg); font-weight: 600; }
-.nb-row .meta { font-size: 12px; color: var(--muted); }
+.nb-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 6px 7px; }
+.nb-row .meta { font-size: 12px; color: var(--muted); min-width: 0; }
+.nb-flagnote { color: var(--stop); margin-inline-start: 8px; }
+.nb-flagnote::before { content: "⚑ "; }
+.nb-acts { flex: none; display: flex; gap: 6px; }
+.nb-act { font: inherit; font-size: 12px; line-height: 1.6; border: 1px solid #cfcabf; background: #fff; border-radius: 7px; padding: 0 9px; cursor: pointer; color: var(--fg); white-space: nowrap; }
+.nb-act:hover { background: var(--soft); }
+.nb-act.on { background: var(--accent-soft); border-color: var(--accent); color: #1f4aa8; }
+.nb-act.flag.on { background: var(--stop-bg); border-color: #e3a49e; color: var(--stop); }
+
+/* Choosing several rows: a box on each, and a bar that stays in view at the bottom. */
+.nb-pick { display: none; position: absolute; inset-inline-start: 8px; top: 13px; margin: 0; width: 15px; height: 15px; cursor: pointer; }
+.choosing .nb-pick { display: block; }
+.choosing .nb-top { padding-inline-start: 26px; }
+.choosing .nb-acts { visibility: hidden; }
+.chips .nb-choose { margin-inline-start: auto; }
+.nb-bar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 8px 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 -2px 10px rgba(0,0,0,.06); font-size: 13px; }
+.nb-bar-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn.danger { color: var(--stop); border-color: #e3a49e; }
+.btn:disabled { opacity: .5; cursor: default; }
+
+/* A small window over the Notebook that asks one thing. */
+.nb-shade { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: rgba(29,29,31,.3); }
+.nb-dialog { width: min(440px, calc(100% - 40px)); max-height: calc(100% - 40px); overflow-y: auto; background: #fff; border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.25); padding: 14px 20px 14px; }
+.nb-dialog h3 { margin: 0 0 8px; font-size: 15px; color: var(--fg); }
+.nb-dialog p { margin: 0 0 8px; }
+.nb-dialog input[type="text"] { width: 100%; font: 14px var(--fa); border: 1px solid #cfcabf; border-radius: 8px; padding: 5px 10px; }
+.nb-dialog input[type="text"]:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.nb-dialog .buttons { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+.primary.small { font-size: 13.5px; padding: 4px 16px; border-radius: 8px; }
+.primary.danger { background: var(--stop); }
+.nb-choices { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
+.nb-choice { display: flex; align-items: baseline; gap: 8px; padding: 3px 4px; border-radius: 6px; cursor: pointer; line-height: 1.5; }
+.nb-choice:hover { background: var(--soft); }
+.nb-choice:has(input:disabled) { cursor: default; color: var(--muted); }
+.nb-choice-name { min-width: 0; }
+.nb-choice-name .hint { display: block; font-size: 11.5px; }
+.nb-fresh input[type="text"] { flex: 1; min-width: 0; padding: 2px 8px; }
 
 .nb-full { margin: 2px 6px 12px; padding: 10px 16px 8px; border: 1px solid var(--line); border-radius: 10px; }
 .nb-full :empty { display: none; }
@@ -131,7 +176,8 @@ h3 { font-size: 13px; color: var(--muted); font-weight: 700; margin: 16px 0 2px;
 .nb-full .difference::before, .nb-full .watch-out::before { color: var(--muted); font-size: 12.5px; }
 .nb-full .difference::before { content: "تفاوت: "; }
 .nb-full .watch-out::before { content: "دقت کنید: "; }
-.nb-full .seen { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+.nb-full .seen { display: flex; justify-content: space-between; gap: 10px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+.nb-full-acts { display: flex; gap: 14px; }
 
 /* The small window by the clock: as tall as what it shows. */
 body.small { height: auto; }
