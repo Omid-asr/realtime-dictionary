@@ -27,9 +27,11 @@ What the tests can't reach. Checked on 2026-12-06 on the development copy, by th
 - [x] Starting the app again while it runs shows the same window; no second copy stays.
 - [x] «بستن برنامه» in the App section ends the app.
 - [x] A right-click in the key box offers «جای گذاری» (paste); a right-click elsewhere on the page does nothing.
-- [ ] The icon (an open white book on blue) is by the clock. A right-click opens «باز کردن پنجره‌ی اصلی» (bold) and «خروج از برنامه»; each does what it says, and Exit takes the icon away.
+- [x] The icon (an open white book on blue) is by the clock. A right-click opens a menu of two items, «باز کردن پنجره‌ی اصلی» (bold) and «خروج از برنامه»; the first opens the closed window. (Checked by the reader.)
+- [x] «خروج از برنامه» in the menu ends the app and takes the icon and the window away. (Checked by the reader.)
 - [ ] A left click on the icon opens the window (until ticket 08), and never closes it.
-- [ ] Dragged, resized or maximized, then closed with ✕, the window reopens the same.
+- [x] Dragged and resized, then closed with ✕ and opened from the menu, the window reopens where it was and as big. (Checked by the reader.)
+- [ ] Maximized, then closed with ✕, the window reopens maximized.
 - [ ] **Starting with Windows** (on the installed copy, ticket 17): sign out and in; the icon is there, no window opens. Turn the switch off, sign out and in; the app doesn't start.
 
 ## Comments
