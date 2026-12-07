@@ -6,26 +6,26 @@
 
 **Status:** ready-for-agent
 
-- [ ] **The Kindle app:** a two-column page gives the clicked column's sentence; a word broken across lines ("con-siderably") is joined.
+- [x] **The Kindle app:** a two-column page gives the clicked column's sentence; a word broken across lines ("con-siderably") is joined.
 - [x] **Thorium:** a long sentence over several lines (7 in the capture test) comes whole.
-- [ ] **Acrobat's small default print** (about 11.5 px) is read at ×3 without losing full stops, and the area is cropped to the clicked column, so that the panel comes within about 1 s of the click there and about 0.3 s elsewhere (plus the model's own time).
+- [ ] **Acrobat's small default print** (about 11.5 px) is read at ×3 without losing full stops, and the area is cropped to the clicked column, so that the panel comes within about 1 s of the click there and about 0.3 s elsewhere (plus the model's own time). *Read right, cropped, and quick enough on the real apps' pictures; the real apps' times with the fixes are still to take (second session's comment).*
 - [x] **Foxit:** the toolbar and tab labels are never glued into the sentence.
 - [x] **A sentence cut by the window or the page edge** is taken as far as it is visible.
-- [ ] **Dark and sepia pages** (the Kindle app's and Thorium's themes): light text on a dark page is read correctly.
-- [ ] **A black or empty picture** (a window `PrintWindow` can't draw) is replaced by a grab of that part of the screen.
-- [ ] **A second monitor, and another display scaling:** the word under the pointer is the one read.
+- [x] **Dark and sepia pages** (the Kindle app's and Thorium's themes): light text on a dark page is read correctly.
+- [x] **A black or empty picture** (a window `PrintWindow` can't draw) is replaced by a grab of that part of the screen. *Built in ticket 01; none of the four apps needs it, in any theme, so it is still untried on a window that does.*
+- [x] **A second monitor, and another display scaling:** the word under the pointer is the one read. *Another scaling checked in the real apps (175%, and 125% before); a second monitor only in a fixture (negative coordinates), the real one left for the reader at step E4.*
 - [x] **A scanned page** gets a Lookup like any other.
 - [x] **Timing:** each Lookup in a reading app records the time from the hook's click to the panel showing the first words and the whole first view. The Overview's average time to the first view includes them.
-- [ ] **Seam 1:** fixture pictures of the test book (public domain only) from each of the four apps, one per case above that a picture can hold, with the word and the sentence expected; and the timing saved on a Windows Lookup.
-- [ ] Measured on the real apps and written into this ticket: the time of the picture, OCR and the first words per app, before and after the column crop.
+- [x] **Seam 1:** fixture pictures of the test book (public domain only) from each of the four apps, one per case above that a picture can hold, with the word and the sentence expected; and the timing saved on a Windows Lookup. *No Kindle fixture, as the reader agreed (first session's handoff, item 3): the Kindle app's cases were checked by hand.*
+- [x] Measured on the real apps and written into this ticket: the time of the picture, OCR and the first words per app, before and after the column crop.
 
 ## Hand checklist
 
 For the agent, on the real programs:
 
-- [ ] Each case above in the real app, the dark and sepia themes included.
+- [x] Each case above in the real app, the dark and sepia themes included.
 - [x] A sentence across a page break: what is taken, written into this ticket.
-- [ ] Whether the panel covers the Kindle app's own selection menu after a double-click, written into this ticket (the double-click trigger comes in ticket 07; a plain double-click shows the menu).
+- [x] Whether the panel covers the Kindle app's own selection menu after a double-click, written into this ticket (the double-click trigger comes in ticket 07; a plain double-click shows the menu).
 - [x] A second monitor, if one is at hand; otherwise left for the reader at step E4.
 
 ## Comments
@@ -69,3 +69,46 @@ The reading alone after the crop, on the same kind of pages in pictures (×3): T
 2. The hand checks in the real apps: each case above, the dark and sepia themes included; whether the panel covers the Kindle app's selection menu after a double-click.
 3. No committed Kindle fixture: the free Kindle edition of the test book isn't sold in the reader's country, and the reader doesn't want time spent getting one. The Kindle app's cases (a two-column page, a hyphen at a line's end, the dark and sepia themes) are checked by hand on the reader's own book in the real app, with pictures kept on this PC only, never committed. The committed fixtures cover the same layouts in Thorium (two columns, three themes) and the hyphen in `PrintedTextTests`.
 4. Put the apps back: Thorium's theme to Neutral and its window to 1303×983 at 358,68; in Acrobat, close the scanned page's tab (`sherlock-page-6-scanned.pdf`, in the session's scratch folder); in Foxit, close only the test book's tab.
+
+**2026-12-07, second session: the real apps, and four fixes.** The screen here is now 2560×1600 at 175% (it was 1920×1080 at 125%), so the real apps were tried at another display scaling too, maximized: Thorium, Acrobat at its default zoom, Foxit at 150%, and the Kindle app on the reader's own book (pictures kept on this PC only). The word under the pointer was the one read in every app. All 591 tray tests pass (the one that calls the real Claude skipped).
+
+- **Right in the real apps:** Thorium's long sentence and its two pages; its Neutral, Sepia and Night themes; the Kindle app's Black and Sepia themes; the Kindle app's two columns (the clicked column's sentence) and a word broken by a hyphen at a line's end, joined; Acrobat's small print with its full stops; Foxit's first line under the tabs and its last line. The Kindle app's Black page and Thorium's Night page are #121212, not black, so the blank-picture rule never takes them for a window that can't be drawn.
+- **A black or empty picture:** built in ticket 01 (`WindowsDesktop.PictureOf`). None of the four apps needed it, in any theme; it is still untried on a window that does.
+
+Measured with a trial copy of this ticket's first session (the column crop in, before the fixes below), `RTD_READING_LOG=1`. The picture is taken at the press, so after the release the reading waits for it only 5 to 10 ms. "First words" is the panel's own time from the release, so it holds the model's time too.
+
+| App (at 175%) | Picture | Reading the text | First words |
+|---|---|---|---|
+| Thorium | 61–157 ms | first click ×3: 1817 ms; then ×2 or ×1: 125–662 ms | 1186–2458 ms (the first 4570) |
+| Acrobat (default zoom) | 139–259 ms | ×3: 467–2764 ms (the crop failing, see below) | 1705–5181 ms |
+| Foxit (150%) | 160–270 ms | first click ×3: 3249 ms; then ×1: 16–224 ms | 1146–4670 ms |
+| The Kindle app | 42–85 ms | first click ×3: 1496 ms; then ×1: 64–187 ms | 901–2623 ms |
+
+Fixed, each with a test that failed first:
+
+1. **A window's first click read at ×3** whatever its text size, as no text had been read there yet: 1.5 to 3.2 s for large print. Now the scale on a window's first click comes from the ink of the lines near the point (ink is about 1.3 times the height text recognition reads). `A_windows_first_click_enlarges_its_text_as_its_height_needs`.
+2. **Acrobat's small print set close** (at 175%): the middle rows of its lines are more ink than page, so the page's rows ended after 4 rows of "not the page" and the crop gave up (the whole band, up to 2.8 s). The page now goes on past as many such rows as its lines' ink is high (still 4 where no lines are measured). Fixture `acrobat-page-6-at-175.png`.
+3. **Foxit's first line under its tabs** (at 150%): the tab strip's thin lines made the line height 4 pixels, so a gap between words counted as a gutter and the area was one word wide ("of wheels"). Runs of ink under 5 rows are no longer lines. Fixture `foxit-page-12-at-175.png`; `The_first_line_under_Foxits_tabs_is_read_across_its_whole_column`, `The_first_line_under_Foxits_tabs_gives_its_whole_sentence_at_a_larger_zoom`.
+4. **A line read with shorter boxes cut the sentence** as "another text size": a line of the reader's book in the Kindle app (21 pixels high among lines of 28) and Foxit's "street." alone on the last line (26 among 38, no tall letter). A line is now another size only when the width of its characters differs too, where both lines have 4 characters or more. Where one has fewer ("me." alone on a last line), it is another size only if it is the taller: a chapter's number in larger print still is. `A_line_whose_boxes_were_read_shorter_stays_in_its_sentence`, `A_last_line_of_a_word_too_short_to_measure_across_stays_in_its_sentence`, `A_last_line_of_one_short_word_ends_its_sentence`; a heading, a number and a caption are still left out (`A_line_of_another_text_size_is_left_out_of_the_sentence`).
+
+After the fixes, reading the real apps' own pictures with this build, at the scale it picks on a window's first click (three readings each; the engine already loaded):
+
+| Picture (at 175%) | Scale | Cropped | The whole band |
+|---|---|---|---|
+| Acrobat's small print (`acrobat-page-6-at-175.png`) | ×3 | 267–294 ms | 512–575 ms |
+| Thorium | ×2 | 131–153 ms | 335–351 ms |
+| Foxit at 150% (`foxit-page-12-at-175.png`) | ×1 | 60–104 ms | 69–92 ms |
+| The Kindle app, mid-column | ×1 or ×2 | 30–108 ms | 59–213 ms |
+
+So, with the picture taken at the press, the reading should add about 0.3 s after the release in Acrobat's small print and 0.15 s or less elsewhere. **Still to do:** these are pictures, not the real apps; the real apps' times with this build are still to take (a trial copy, as above), and the Acrobat box above stays open until then.
+
+Left as they are:
+
+- **The Kindle app's two columns under the book's running title:** near the top of a column, the title runs across both columns, so the rows the gutters are judged on have no gutter between them, and both columns are read. The sentence still comes right; it only costs time, at ×1 a few hundredths of a second (32–53 ms against 30–40 ms cropped). A second look on the 3 lines nearest the point found the gutter on a drawn page but not in the Kindle app's picture, so it was not kept.
+- **The first reading after the app starts** is slower (the text recognition engine loading): Thorium's first Lookup took 4.6 s to the first words. Reading a small picture once at start would hide it, if the reader notices.
+- **Thorium's text** is about 20 pixels high, so its scale goes between ×1 and ×2 from one click to the next. Both read it right.
+- **The height last read in a window** decides its scale, before its ink: after the reader changes the zoom, one click may be read at the old size's scale; the next one uses the new height. It was so before this ticket.
+
+**Double-click in the Kindle app (for ticket 07):** a plain double-click on a word selects it and shows the Kindle app's own menu just above the word (Highlight, Note, Copy, Share) and its Dictionary card below it. The panel, at its saved place (the window's top right here), did not cover the menu. With no saved place, a card placed by the sentence could land on the Kindle app's Dictionary card: ticket 07 should check that. A Ctrl+click over the selected word read "oundation" for "foundation", and the Dictionary card's own text was read too (31 lines): the selection's band and handles spoil the reading. This bears out ticket 07's plan to take the picture at the first click.
+
+The apps were put back as they were before this session: Thorium in its Neutral theme at its old place (1824×1376 at 501,95 at this scaling), then Thorium, Acrobat and Foxit closed, as they had been; the Kindle app back on the book's cover and minimized.

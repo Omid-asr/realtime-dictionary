@@ -50,7 +50,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     private Press? _press;
     private long? _lookedAt;
 
-    /// <summary>The text height last read in each window, which says how much its text is enlarged next time.</summary>
+    /// <summary>The text height last read in each window, which says how much its text is enlarged next time (the first time, its ink says).</summary>
     private readonly Dictionary<nint, double> _textHeights = [];
 
     /// <summary>The Lookup in the panel, and the reading of its reply; null while the panel is closed.</summary>
@@ -204,8 +204,8 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         if (picture is null) return;
         var pictureMs = timer.ElapsedMilliseconds;
 
-        var scale = TextRecognition.ScaleFor(_textHeights.TryGetValue(press.Window.Window, out var height) ? height : null);
-        var area = TextRecognition.AreaAround(picture, press.Point, scale);
+        var (area, scale) = TextRecognition.AreaAround(
+            picture, press.Point, _textHeights.TryGetValue(press.Window.Window, out var height) ? height : null);
         var lines = await _text.ReadAsync(picture, area, scale);
         var readMs = timer.ElapsedMilliseconds - pictureMs;
         if (lines.SelectMany(line => line.Words).Select(word => word.Box.Height).Order().ToList() is { Count: > 0 } heights)

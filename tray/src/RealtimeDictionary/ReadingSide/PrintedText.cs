@@ -49,6 +49,9 @@ public static class PrintedText
     /// <summary>How much of the text before and after the sentence goes with it, in characters.</summary>
     private const int ContextLength = 300;
 
+    /// <summary>How many characters a line needs for the width of its characters to tell its text size.</summary>
+    private const int LeastCharactersToJudge = 4;
+
     /// <summary>
     /// What a full stop doesn't end a sentence after, in capitals or not: the capture test's
     /// abbreviations, which printed books and papers use ("Fig. 3", "No. 5", "pp. 12", "etc."),
@@ -222,6 +225,12 @@ public static class PrintedText
 
         /// <summary>Its tallest word: about the font's full height. A median misjudges a line of one short word ("days.").</summary>
         public double FullHeight { get; } = words.Max(w => w.Box.Height);
+
+        /// <summary>How many characters it reads as, the spaces between its words counted.</summary>
+        public int Characters { get; } = words.Sum(w => w.Text.Length) + words.Count - 1;
+
+        /// <summary>How wide a character of it is, on average: the text's size across, which no tall or short letter changes.</summary>
+        public double CharacterWidth => (Right - Left) / Math.Max(1, Characters);
     }
 
     /// <summary>
@@ -312,7 +321,19 @@ public static class PrintedText
         var column = segments.Where(s => Across(s, target) > 0.3).OrderBy(s => s.Top).ToList();
         var pitches = column.Zip(column.Skip(1), (a, b) => b.Top - a.Top).Where(p => p > 0.6 * lineHeight && p < 3 * lineHeight).ToList();
         var pitch = pitches.Count > 0 ? Median(pitches) : 1.5 * lineHeight;
-        bool OtherSize(Segment s) => Math.Abs(s.FullHeight - target.FullHeight) > 0.3 * target.FullHeight;
+        // Another size when both its height and its characters' width differ: text recognition reads
+        // some lines of the same print shorter, and a line of one short word ("street.") has no tall
+        // letter, but their characters are as wide. When one of the two has too few characters to
+        // judge by, only its being the taller tells: "me." alone is the same print, "IV" a heading.
+        bool OtherSize(Segment s)
+        {
+            if (!Differ(s.FullHeight, target.FullHeight)) return false;
+            if (s.Characters >= LeastCharactersToJudge && target.Characters >= LeastCharactersToJudge)
+                return Differ(s.CharacterWidth, target.CharacterWidth);
+            var (fewer, more) = s.Characters < target.Characters ? (s, target) : (target, s);
+            return fewer.FullHeight > more.FullHeight;
+        }
+        static bool Differ(double size, double targetSize) => Math.Abs(size - targetSize) > 0.3 * targetSize;
 
         foreach (var up in new[] { true, false })
         {

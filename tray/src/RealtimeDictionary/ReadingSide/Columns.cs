@@ -4,6 +4,9 @@ using System.Runtime.InteropServices;
 
 namespace RealtimeDictionary.ReadingSide;
 
+/// <summary>The part of a picture holding a point's column of text, and how tall the ink of the lines near the point is (null when there are none).</summary>
+public readonly record struct TextColumn(ScreenRect Area, int? InkHeight);
+
 /// <summary>
 /// Finds the column of text a point is in, from a picture's pixels alone, before anything is
 /// read: the page around the point, cut left and right at the first gutter on each side. A
@@ -11,7 +14,8 @@ namespace RealtimeDictionary.ReadingSide;
 /// the point (a page's margin, the gap between two columns or two pages, the grey around a PDF
 /// page), wider than any gap between two words. Reading only that column makes small print,
 /// read enlarged three times, about as quick as large print (the capture test read the whole
-/// window's width, about a second for Acrobat's small print).
+/// window's width, about a second for Acrobat's small print). With it, how tall the ink of the
+/// lines near the point is, which tells a window's text size before any of it has been read.
 /// </summary>
 /// <remarks>
 /// Only the pixels' brightness counts, so a dark page with light text has its gutters too. Where
@@ -32,8 +36,21 @@ public static class Columns
     /// <summary>How many lines' heights above and below the point the gutters are judged on: a book's title above two pages runs across both.</summary>
     private const int LinesEachWay = 8;
 
-    /// <summary>How many rows in a row that aren't the page's (a picture, a thick rule) the page may go on past.</summary>
+    /// <summary>
+    /// How many rows in a row that aren't the page's (a picture, a thick rule) the page may go on
+    /// past, at least: the height of the lines' ink when that is more, as the middle rows of small
+    /// print set close are more ink than page.
+    /// </summary>
     private const int MostOtherRows = 4;
+
+    /// <summary>The height of a line when there are no lines near the point to measure, in pixels.</summary>
+    private const int NoLinesHeight = 16;
+
+    /// <summary>
+    /// How many rows of ink in a row a line's ink is at least: fewer are a frame's line, a tab
+    /// strip's edges or an underline, which would make small print of lines a few pixels high.
+    /// </summary>
+    private const int LeastInkRows = 5;
 
     /// <summary>What is kept past a column's text on each side, in pixels, so no letter's edge is cut.</summary>
     private const int Margin = 6;
@@ -53,28 +70,30 @@ public static class Columns
     /// <summary>
     /// The part of a band of the picture that holds the point's column of text: cut left and right
     /// at the gutters around the point, and above and below where the text around the point ends at
-    /// a wide blank stretch; the whole band when there are no gutters.
+    /// a wide blank stretch; the whole band when there are no gutters. With it, how tall the ink of
+    /// the lines near the point is.
     /// </summary>
     /// <param name="band">A part of the picture's place on the screen, holding the point.</param>
-    public static ScreenRect Around(ScreenPicture picture, ScreenPoint point, ScreenRect band)
+    public static TextColumn Around(ScreenPicture picture, ScreenPoint point, ScreenRect band)
     {
         var inPicture = Rectangle.Intersect(
             new Rectangle(band.Left - picture.Place.Left, band.Top - picture.Place.Top, band.Width, band.Height),
             new Rectangle(0, 0, picture.Pixels.Width, picture.Pixels.Height));
-        if (inPicture.Width <= 0 || inPicture.Height <= 0) return band;
+        if (inPicture.Width <= 0 || inPicture.Height <= 0) return new TextColumn(band, null);
         var shades = Shades(picture.Pixels, inPicture);
         int width = inPicture.Width, height = inPicture.Height;
         int x = point.X - picture.Place.Left - inPicture.Left, y = point.Y - picture.Place.Top - inPicture.Top;
-        if (x < 0 || x >= width || y < 0 || y >= height) return band;
+        if (x < 0 || x >= width || y < 0 || y >= height) return new TextColumn(band, null);
 
         int nearLeft = Math.Max(0, x - NearHalfWidth), nearRight = Math.Min(width, x + NearHalfWidth);
         var page = PageShade(shades, width, nearLeft, nearRight, Math.Max(0, y - ShadeHalfHeight), Math.Min(height, y + ShadeHalfHeight));
-        var lineHeight = LineHeight(shades, width, Math.Max(0, y - LinesHalfHeight), Math.Min(height - 1, y + LinesHalfHeight), nearLeft, nearRight, page);
+        var inkHeight = LineHeight(shades, width, Math.Max(0, y - LinesHalfHeight), Math.Min(height - 1, y + LinesHalfHeight), nearLeft, nearRight, page);
+        var lineHeight = inkHeight ?? NoLinesHeight;
         var surround = Surround(shades, width, nearLeft, nearRight, Math.Max(0, y - lineHeight), Math.Min(height - 1, y + lineHeight), page);
-        var near = new Near(nearLeft, nearRight, surround, page, EdgeLines * lineHeight, BlankLines * lineHeight);
+        var near = new Near(nearLeft, nearRight, surround, page, EdgeLines * lineHeight, BlankLines * lineHeight, Math.Max(MostOtherRows, inkHeight ?? 0));
         var (top, textTop, bottom, textBottom) = PageRows(shades, width, Math.Max(0, y - LinesEachWay * lineHeight), Math.Min(height - 1, y + LinesEachWay * lineHeight), y, near);
         // Too few rows to tell a gutter from a gap between words.
-        if (bottom - top < 3 * lineHeight) return band;
+        if (bottom - top < 3 * lineHeight) return new TextColumn(band, inkHeight);
         var gutter = Math.Max(16, lineHeight * 3 / 2);
 
         var even = new bool[width];
@@ -91,7 +110,7 @@ public static class Columns
         }
 
         // A point in a gutter is no column's: the word nearest it may be on either side.
-        if (RunAround(even, x) >= gutter) return band;
+        if (RunAround(even, x) >= gutter) return new TextColumn(band, inkHeight);
         var left = 0;
         for (int column = x, run = 0; column >= 0; column--)
         {
@@ -112,9 +131,11 @@ public static class Columns
         // Past the rows the gutters were found on, text may be wider (another paragraph, a running
         // title): it is left out past a wide blank stretch, and clipped where there is none. Not
         // at an edge: the band of a reader's own highlight over a line of the sentence is one too.
-        return new ScreenRect(
-            Math.Max(band.Left, screenLeft + left - Margin), textTop is { } first ? screenTop + first : band.Top,
-            Math.Min(band.Right, screenLeft + right + Margin), textBottom is { } last ? screenTop + last + 1 : band.Bottom);
+        return new TextColumn(
+            new ScreenRect(
+                Math.Max(band.Left, screenLeft + left - Margin), textTop is { } first ? screenTop + first : band.Top,
+                Math.Min(band.Right, screenLeft + right + Margin), textBottom is { } last ? screenTop + last + 1 : band.Bottom),
+            inkHeight);
     }
 
     /// <summary>The brightness of each pixel of a part of a picture, row after row, 0 to 255.</summary>
@@ -154,9 +175,10 @@ public static class Columns
     /// the ones of another shade from top to bottom around the point (the grey around a PDF
     /// page, a side panel). <paramref name="LongRun"/> is how long a stretch of one other shade
     /// in a row is the edge of something else rather than ink; <paramref name="LongBlank"/>, how
-    /// many blank rows end the text around the point.
+    /// many blank rows end the text around the point; <paramref name="MostOther"/>, how many rows
+    /// in a row that aren't the page's it may go on past.
     /// </summary>
-    private sealed record Near(int Left, int Right, bool[] Surround, int Page, int LongRun, int LongBlank);
+    private sealed record Near(int Left, int Right, bool[] Surround, int Page, int LongRun, int LongBlank, int MostOther);
 
     /// <summary>Which pixel columns from left to right are of one shade, not the page's, from top to bottom.</summary>
     private static bool[] Surround(byte[] shades, int width, int left, int right, int top, int bottom, int page)
@@ -226,7 +248,7 @@ public static class Columns
         (int Row, int? TextEnd) Furthest(int step, int limit)
         {
             var furthest = y;
-            for (int row = y + step, other = 0, blank = 0; row * step <= limit * step && other <= MostOtherRows; row += step)
+            for (int row = y + step, other = 0, blank = 0; row * step <= limit * step && other <= near.MostOther; row += step)
             {
                 var kind = KindOf(shades, width, row, near);
                 if (kind == RowKind.Edge) return (furthest, null);
@@ -239,10 +261,10 @@ public static class Columns
     }
 
     /// <summary>
-    /// The usual height of the lines of text near the point, from their ink, in pixels; 16 when
+    /// The usual height of the lines of text near the point, from their ink, in pixels; null when
     /// there are none. A gap between words is about half of it, a gutter is wider.
     /// </summary>
-    private static int LineHeight(byte[] shades, int width, int top, int bottom, int left, int right, int page)
+    private static int? LineHeight(byte[] shades, int width, int top, int bottom, int left, int right, int page)
     {
         var heights = new List<int>();
         var run = 0;
@@ -254,13 +276,13 @@ public static class Columns
             if (inked) run++;
             else if (run > 0)
             {
-                heights.Add(run);
+                if (run >= LeastInkRows) heights.Add(run);
                 run = 0;
             }
         }
-        if (heights.Count == 0) return 16;
+        if (heights.Count == 0) return null;
         heights.Sort();
-        return Math.Max(4, heights[heights.Count / 2]);
+        return heights[heights.Count / 2];
     }
 
     /// <summary>How many even columns run through a column, both ways.</summary>

@@ -19,6 +19,12 @@ public class ScreenReadingTests
     /// <summary>A window maximized on a screen of 1920 by 1080, as Windows places it: its frame 9 pixels past the screen's edges.</summary>
     private static readonly ScreenRect Maximized = new(-9, -9, 1929, 1029);
 
+    /// <summary>
+    /// A window maximized on a screen of 2560 by 1600 at 175% scaling, as Windows places it: its
+    /// frame 12 pixels past the screen's edges. The pictures named "…-at-175.png" were taken so.
+    /// </summary>
+    private static readonly ScreenRect MaximizedAt175 = new(-12, -12, 2572, 1528);
+
     /// <summary>Foxit's window, as in the Lookup tests: not at the screen's top left, so the picture's place counts.</summary>
     private static readonly ScreenRect FoxitPlace = new(100, 50, 100 + 1938, 50 + 1038);
 
@@ -46,17 +52,63 @@ public class ScreenReadingTests
     [InlineData("acrobat-page-6.png", 962, 646, 820, 1500)]      // Acrobat's small print: the page, not the grey around it
     [InlineData("foxit-page-6.png", 349, 285, 160, 1820)]        // the first line under Foxit's tabs
     [InlineData("foxit-page-6.png", 1176, 967, 160, 1820)]       // the last line above its status bar
+    [InlineData("acrobat-page-6-at-175.png", 1320, 970, 1100, 2110)]  // small print set so close that its lines are more ink than page
+    [InlineData("foxit-page-12-at-175.png", 1312, 392, 260, 2390)]    // the first line under Foxit's tabs, at 150%: not one word's width
     public void What_is_read_is_cut_to_the_clicked_column(string file, int x, int y, int leftmost, int rightmost)
     {
-        // Thorium's own pictures are of its window where it stood; the others of a maximized window.
-        var place = file is "thorium-page.png" or "thorium-night.png" ? ThoriumPlace : Maximized;
+        var place = PlaceOf(file);
         using var picture = new ScreenPicture(new System.Drawing.Bitmap(FakeDesktop.Picture(file)), place);
 
-        var area = TextRecognition.AreaAround(picture, new ScreenPoint(place.Left + x, place.Top + y), scale: 3);
+        var (area, _) = TextRecognition.AreaAround(picture, new ScreenPoint(place.Left + x, place.Top + y), textHeight: null);
 
         Assert.InRange(area.Left - place.Left, leftmost, x);
         Assert.InRange(area.Right - place.Left, x, rightmost);
     }
+
+    [Fact]
+    public void The_first_line_under_Foxits_tabs_is_read_across_its_whole_column()
+    {
+        // The tab strip's thin lines just above it must not pass for lines of text a few pixels
+        // high: a gap between two words would then pass for a gutter, and one word be read.
+        var place = MaximizedAt175;
+        using var picture = new ScreenPicture(new System.Drawing.Bitmap(FakeDesktop.Picture("foxit-page-12-at-175.png")), place);
+
+        var (area, _) = TextRecognition.AreaAround(picture, new ScreenPoint(place.Left + 1312, place.Top + 392), textHeight: null);
+
+        Assert.InRange(area.Left - place.Left, 260, 400);     // the page's text begins at about 372
+        Assert.InRange(area.Right - place.Left, 2250, 2390);  // and ends at about 2277
+    }
+
+    /// <summary>
+    /// The first click in a window, before any of its text has been read, enlarges its text as
+    /// much as the text's height needs, judged from the pixels: large print isn't read three
+    /// times enlarged, which takes seconds. The scale expected is the one the height text
+    /// recognition reads there calls for (×3 below 15 pixels, ×2 below 20).
+    /// </summary>
+    [Theory]
+    [InlineData("thorium-page.png", 560, 534, 3)]                // read 14.7 pixels high
+    [InlineData("acrobat-page-6.png", 962, 646, 3)]              // 10.7
+    [InlineData("acrobat-page-6-larger.png", 900, 600, 2)]       // 16.7
+    [InlineData("acrobat-page-6-at-175.png", 1320, 970, 3)]      // 14.7
+    [InlineData("foxit-page-6.png", 1176, 967, 1)]               // 26.3
+    [InlineData("foxit-page-12-at-175.png", 1319, 706, 1)]       // 30.3
+    public void A_windows_first_click_enlarges_its_text_as_its_height_needs(string file, int x, int y, int scale)
+    {
+        var place = PlaceOf(file);
+        using var picture = new ScreenPicture(new System.Drawing.Bitmap(FakeDesktop.Picture(file)), place);
+
+        var (_, chosen) = TextRecognition.AreaAround(picture, new ScreenPoint(place.Left + x, place.Top + y), textHeight: null);
+
+        Assert.Equal(scale, chosen);
+    }
+
+    /// <summary>Where the window a picture was taken of stood: Thorium's own pictures where it stood, the others maximized.</summary>
+    private static ScreenRect PlaceOf(string file) => file switch
+    {
+        "thorium-page.png" or "thorium-sepia.png" or "thorium-night.png" or "thorium-page-highlighted.png" => ThoriumPlace,
+        _ when file.EndsWith("-at-175.png", StringComparison.Ordinal) => MaximizedAt175,
+        _ => Maximized,
+    };
 
     [ReadsTextTheory]
     [InlineData("thorium-page.png")]
@@ -107,6 +159,27 @@ public class ScreenReadingTests
         var sentence = await SentenceAtAsync("FoxitPDFReader.exe", "foxit-page-6.png", FoxitPlace, 349, 285);
 
         Assert.Equal("\"Not a [[bit]], Doctor.", sentence);
+    }
+
+    [ReadsTextFact]
+    public async Task The_first_line_under_Foxits_tabs_gives_its_whole_sentence_at_a_larger_zoom()
+    {
+        // Foxit at 150% on a screen at 175%: "She will not be able to. But I hear the rumble of wheels. …"
+        var sentence = await SentenceAtAsync("FoxitPDFReader.exe", "foxit-page-12-at-175.png", MaximizedAt175, 1312, 392);
+
+        Assert.Equal("But I hear the rumble of [[wheels]].", sentence);
+    }
+
+    [ReadsTextFact]
+    public async Task A_last_line_of_one_short_word_ends_its_sentence()
+    {
+        // "… looking back into the" ends a line; "street." alone on the next one has no tall letter.
+        var sentence = await SentenceAtAsync("FoxitPDFReader.exe", "foxit-page-12-at-175.png", MaximizedAt175, 1343, 1021);
+
+        Assert.Equal(
+            "Irene Adler, as I will still call her, had hurried up the steps; but she stood at the top with her superb figure " +
+            "[[outlined]] against the lights of the hall, looking back into the street.",
+            sentence);
     }
 
     [ReadsTextFact]

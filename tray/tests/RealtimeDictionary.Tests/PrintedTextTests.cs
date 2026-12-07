@@ -12,16 +12,18 @@ public class PrintedTextTests
 
     /// <summary>One printed line of these words, each with its box, as text recognition reads it.</summary>
     /// <param name="row">Which line of the paragraph it is, from 0.</param>
-    private static ReadLine Line(string text, int row = 0)
+    /// <param name="height">How tall text recognition read its words' boxes.</param>
+    /// <param name="letterWidth">How wide its letters are: the text's size across.</param>
+    private static ReadLine Line(string text, int row = 0, int height = LineHeight, int letterWidth = LetterWidth)
     {
         var words = new List<ReadWord>();
         var x = Left;
         var top = Top + row * LinePitch;
         foreach (var word in text.Split(' '))
         {
-            var width = word.Length * LetterWidth;
-            words.Add(new ReadWord(word, new TextBox(x, top, x + width, top + LineHeight)));
-            x += width + Space;
+            var width = word.Length * letterWidth;
+            words.Add(new ReadWord(word, new TextBox(x, top, x + width, top + height)));
+            x += width + Space * letterWidth / LetterWidth;
         }
         return new ReadLine(words);
     }
@@ -88,6 +90,53 @@ public class PrintedTextTests
         Assert.Equal("At the end the systems operate with considerably greater nuance.", broken?.Sentence);
         Assert.Equal("well-remembered", compound?.Word);
         Assert.Equal("I passed the well-remembered door in the dark.", compound?.Sentence);
+    }
+
+    [Fact]
+    public void A_line_whose_boxes_were_read_shorter_stays_in_its_sentence()
+    {
+        // Text recognition gives a line of the same print shorter boxes now and then (a line of a
+        // book in the Kindle app: 21 pixels high among lines of 28), and a last line of one short
+        // word has no tall letter ("street.", 26 among 38 in Foxit).
+        var first = Line("Irene Adler, as I will still call her, had hurried up");
+        var second = Line("the steps; but she stood at the top with her superb", row: 1, height: 14);
+        var third = Line("figure outlined against the lights of the hall, looking", row: 2);
+        var fourth = Line("back into the", row: 3);
+        var fifth = Line("street.", row: 4, height: 13);
+        ReadLine[] lines = [first, second, third, fourth, fifth];
+
+        const string sentence = "Irene Adler, as I will still call her, had hurried up the steps; but she stood at the top with " +
+            "her superb figure outlined against the lights of the hall, looking back into the street.";
+        Assert.Equal(sentence, PrintedText.Find(lines, On(second, "superb"))?.Sentence);
+        Assert.Equal(sentence, PrintedText.Find(lines, On(third, "outlined"))?.Sentence);
+    }
+
+    [Fact]
+    public void A_last_line_of_a_word_too_short_to_measure_across_stays_in_its_sentence()
+    {
+        // "me." has no tall letter, and too few letters for their width to tell its size.
+        var first = Line("He shook his head and turned back to");
+        var second = Line("me.", row: 1, height: 13);
+        ReadLine[] lines = [first, second];
+
+        Assert.Equal("He shook his head and turned back to me.", PrintedText.Find(lines, On(first, "shook"))?.Sentence);
+        Assert.Equal("He shook his head and turned back to me.", PrintedText.Find(lines, On(second, "me."))?.Sentence);
+    }
+
+    [Fact]
+    public void A_line_of_another_text_size_is_left_out_of_the_sentence()
+    {
+        // A heading above the paragraph and a caption under it: larger and smaller print, with no
+        // full stop between. A number alone on a line in larger print is a heading too.
+        var heading = Line("A Scandal in Bohemia", height: 30, letterWidth: 14);
+        var first = Line("In his eyes she eclipses and predominates", row: 1);
+        var second = Line("the whole of her sex", row: 2);
+        var caption = Line("Illustration by Sidney Paget", row: 3, height: 12, letterWidth: 5);
+        ReadLine[] lines = [heading, first, second, caption];
+        ReadLine[] numbered = [Line("IV", height: 30, letterWidth: 14), first, second];
+
+        Assert.Equal("In his eyes she eclipses and predominates the whole of her sex", PrintedText.Find(lines, On(first, "eclipses"))?.Sentence);
+        Assert.Equal("In his eyes she eclipses and predominates the whole of her sex", PrintedText.Find(numbered, On(first, "eclipses"))?.Sentence);
     }
 
     private sealed class SpellsFactAttribute : FactAttribute

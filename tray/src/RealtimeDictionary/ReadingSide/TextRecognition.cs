@@ -18,6 +18,13 @@ public sealed class TextRecognition
     /// <summary>How far above and below the pointer the window is read, in screen pixels.</summary>
     public const int BandHalfHeight = 320;
 
+    /// <summary>
+    /// How much taller a line's ink is than the boxes text recognition gives its words: about 1.25
+    /// in the tried apps (the ink runs from the line's tallest letter to its lowest, across many
+    /// words). Taken a little high, so that an estimate errs towards enlarging more.
+    /// </summary>
+    private const double InkPerTextHeight = 1.3;
+
     private readonly OcrEngine _engine;
 
     private TextRecognition(OcrEngine engine) => _engine = engine;
@@ -37,8 +44,8 @@ public sealed class TextRecognition
         return anyEnglish is not null && OcrEngine.TryCreateFromLanguage(anyEnglish) is { } english ? new TextRecognition(english) : null;
     }
 
-    /// <summary>How much text of a height (in screen pixels) is enlarged before it is read; ×3 when the height isn't known yet.</summary>
-    public static int ScaleFor(double? textHeight) => textHeight switch
+    /// <summary>How much text of a height (in screen pixels) is enlarged before it is read; ×3 when the height isn't known.</summary>
+    private static int ScaleFor(double? textHeight) => textHeight switch
     {
         null or < 15 => 3,
         < 20 => 2,
@@ -46,22 +53,27 @@ public sealed class TextRecognition
     };
 
     /// <summary>
-    /// The part of a window's picture that is read for a point: <see cref="BandHalfHeight"/>
-    /// above and below the point, cut to the point's column of text (<see cref="Columns"/>),
-    /// within the picture.
+    /// The part of a window's picture that is read for a point, and how much it is enlarged: the
+    /// band <see cref="BandHalfHeight"/> above and below the point, cut to the point's column of
+    /// text (<see cref="Columns"/>), within the picture.
     /// </summary>
-    public static ScreenRect AreaAround(ScreenPicture picture, ScreenPoint point, int scale)
+    /// <param name="textHeight">
+    /// The height text recognition read last in this window's text; null before any, when the
+    /// height is judged from the ink of the lines around the point.
+    /// </param>
+    public static (ScreenRect Area, int Scale) AreaAround(ScreenPicture picture, ScreenPoint point, double? textHeight)
     {
         var place = picture.Place;
         var band = new ScreenRect(
             place.Left, Math.Max(place.Top, point.Y - BandHalfHeight),
             place.Right, Math.Min(place.Bottom, point.Y + BandHalfHeight));
-        var column = Columns.Around(picture, point, band);
+        var (column, inkHeight) = Columns.Around(picture, point, band);
+        var scale = ScaleFor(textHeight ?? inkHeight / InkPerTextHeight);
         // Windows' text recognition takes no picture larger than this across: a very wide column is read around the point.
         var widest = (int)OcrEngine.MaxImageDimension / scale;
-        if (column.Width <= widest) return column;
+        if (column.Width <= widest) return (column, scale);
         var left = Math.Clamp(point.X - widest / 2, column.Left, column.Right - widest);
-        return column with { Left = left, Right = left + widest };
+        return (column with { Left = left, Right = left + widest }, scale);
     }
 
     /// <summary>The lines read in a part of the picture, with their boxes on the screen.</summary>

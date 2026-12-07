@@ -20,3 +20,7 @@ For the agent, on the real programs:
 - [ ] Double-click in Foxit on blue-selected text: the right word (the capture test's 8 of 8 after the first-click grab).
 - [ ] Dictionary Mode in Thorium: a rest on a word opens the panel; a rest on the margin doesn't.
 - [ ] Ctrl twice in Acrobat: the notice by the pointer, and Dictionary Mode flipped in the small window too.
+
+## Comments
+
+**2026-12-07, found in ticket 04 (the Kindle app at 175%).** A plain double-click on a word selects it and shows the Kindle app's own menu just above the word (Highlight, Note, Copy, Share) and its Dictionary card below it. The panel at its saved place (the window's top right) did not cover the menu; with no saved place, a card placed by the sentence could land on the Dictionary card: check that here. A Ctrl+click over the selected word read "oundation" for "foundation", and the Dictionary card's text was read too (31 lines): the picture must be the one taken at the first click, as planned.
