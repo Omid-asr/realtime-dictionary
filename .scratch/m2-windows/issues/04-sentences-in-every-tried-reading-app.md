@@ -4,11 +4,11 @@
 
 **Blocked by:** 01 First Lookup in a PDF reader.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] **The Kindle app:** a two-column page gives the clicked column's sentence; a word broken across lines ("con-siderably") is joined.
 - [x] **Thorium:** a long sentence over several lines (7 in the capture test) comes whole.
-- [ ] **Acrobat's small default print** (about 11.5 px) is read at ×3 without losing full stops, and the area is cropped to the clicked column, so that the panel comes within about 1 s of the click there and about 0.3 s elsewhere (plus the model's own time). *Read right, cropped, and quick enough on the real apps' pictures; the real apps' times with the fixes are still to take (second session's comment).*
+- [x] **Acrobat's small default print** (about 11.5 px) is read at ×3 without losing full stops, and the area is cropped to the clicked column, so that the panel comes within about 1 s of the click there and about 0.3 s elsewhere (plus the model's own time). *Measured in the real apps with the fixes: the second session's comment.*
 - [x] **Foxit:** the toolbar and tab labels are never glued into the sentence.
 - [x] **A sentence cut by the window or the page edge** is taken as far as it is visible.
 - [x] **Dark and sepia pages** (the Kindle app's and Thorium's themes): light text on a dark page is read correctly.
@@ -100,7 +100,16 @@ After the fixes, reading the real apps' own pictures with this build, at the sca
 | Foxit at 150% (`foxit-page-12-at-175.png`) | ×1 | 60–104 ms | 69–92 ms |
 | The Kindle app, mid-column | ×1 or ×2 | 30–108 ms | 59–213 ms |
 
-So, with the picture taken at the press, the reading should add about 0.3 s after the release in Acrobat's small print and 0.15 s or less elsewhere. **Still to do:** these are pictures, not the real apps; the real apps' times with this build are still to take (a trial copy, as above), and the Acrobat box above stays open until then.
+Then in the real apps, with a trial copy of this build (same screen, same apps; Thorium at 1824×1376, not maximized). "After the release" is what the reader waits for before the model is asked: the wait for the picture plus the reading.
+
+| App (at 175%) | Picture, at the press | After the release | Reading the text | First words |
+|---|---|---|---|---|
+| Acrobat (default zoom) | 113–146 ms | 0.40–0.80 s | ×3, cropped (24–28 lines): 340, 409, 694 ms (the first in a new app) | 1998–2476 ms |
+| Foxit (150%) | 97–104 ms | 0.15–0.18 s | ×1 from the first click: 94–121 ms | 1086–1430 ms |
+| Thorium | 34–38 ms | 0.07–0.15 s | ×2 on the first click, then ×1 or ×2: 65–154 ms | 1747–1759 ms |
+| The Kindle app (two columns) | 35–36 ms | 0.04–0.14 s | ×1 from the first click, the clicked column only: 43–136 ms | 912–1335 ms |
+
+So the screen reading meets the spec: within about 1 s in Acrobat's small print (0.4 to 0.8 s), and within about 0.3 s elsewhere (0.04 to 0.18 s). Every word and sentence came right, a word broken by a hyphen in the Kindle app's left column included. Three clicks were on words already looked up that morning ("chin", "scissors-grinder", "alternating"): they were Repeats, answered from the Notebook without the model, so they have no first-words time.
 
 Left as they are:
 
