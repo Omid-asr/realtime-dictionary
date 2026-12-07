@@ -1,0 +1,29 @@
+# 04: The right sentence in every tried reading app, and the speed
+
+**What to build:** a Lookup reads the right word and the right sentence in Acrobat, Foxit, the Kindle app and Thorium, on the pages that were hard in the capture test, and the panel comes about as fast as on a web page. This ticket takes the capture test's rules to every case it found, and the cases it left untested. Spec: [Milestone 2](../spec.md), "Reading the screen" and "Speed and timing", and stories 16 and 26–30.
+
+**Blocked by:** 01 First Lookup in a PDF reader.
+
+**Status:** ready-for-agent
+
+- [ ] **The Kindle app:** a two-column page gives the clicked column's sentence; a word broken across lines ("con-siderably") is joined.
+- [ ] **Thorium:** a long sentence over several lines (7 in the capture test) comes whole.
+- [ ] **Acrobat's small default print** (about 11.5 px) is read at ×3 without losing full stops, and the area is cropped to the clicked column, so that the panel comes within about 1 s of the click there and about 0.3 s elsewhere (plus the model's own time).
+- [ ] **Foxit:** the toolbar and tab labels are never glued into the sentence.
+- [ ] **A sentence cut by the window or the page edge** is taken as far as it is visible.
+- [ ] **Dark and sepia pages** (the Kindle app's and Thorium's themes): light text on a dark page is read correctly.
+- [ ] **A black or empty picture** (a window `PrintWindow` can't draw) is replaced by a grab of that part of the screen.
+- [ ] **A second monitor, and another display scaling:** the word under the pointer is the one read.
+- [ ] **A scanned page** gets a Lookup like any other.
+- [ ] **Timing:** each Lookup in a reading app records the time from the hook's click to the panel showing the first words and the whole first view. The Overview's average time to the first view includes them.
+- [ ] **Seam 1:** fixture pictures of the test book (public domain only) from each of the four apps, one per case above that a picture can hold, with the word and the sentence expected; and the timing saved on a Windows Lookup.
+- [ ] Measured on the real apps and written into this ticket: the time of the picture, OCR and the first words per app, before and after the column crop.
+
+## Hand checklist
+
+For the agent, on the real programs:
+
+- [ ] Each case above in the real app, the dark and sepia themes included.
+- [ ] A sentence across a page break: what is taken, written into this ticket.
+- [ ] Whether the panel covers the Kindle app's own selection menu after a double-click, written into this ticket (the double-click trigger comes in ticket 07; a plain double-click shows the menu).
+- [ ] A second monitor, if one is at hand; otherwise left for the reader at step E4.

@@ -37,9 +37,9 @@ Change `[ ]` to `[x]` as you finish each step.
 - [ ] D7 Use it for a week and fix what bothers you (goes on beside Part E, started 2026-12-07)
 - [ ] D8 Retro
 
-**Part E: Milestone 2, the tray app in the Windows readers (PDF, EPUB, Kindle)**
-- [ ] E1 Settle the remaining decisions
-- [ ] E2 Spec + tickets
+**Part E: Milestone 2, the tray app in the Windows reading apps (PDF, EPUB, Kindle, Word)**
+- [x] E1 Settle the remaining decisions (2026-12-07: `.scratch/m2-windows/decisions.md`)
+- [x] E2 Spec + tickets (2026-12-07: `.scratch/m2-windows/spec.md`, 11 tickets in `.scratch/m2-windows/issues/`)
 - [ ] E3 Build tickets
 - [ ] E4 Test in every reader
 - [ ] E5 Install it for daily use
@@ -360,7 +360,7 @@ Accept the improvements you agree with. Then type `Commit everything.` and `/cle
 
 ---
 
-## Part E: Milestone 2: the tray app in the Windows readers (PDF, EPUB, Kindle)
+## Part E: Milestone 2: the tray app in the Windows reading apps (PDF, EPUB, Kindle, Word)
 
 ### E1: Settle the remaining decisions
 
@@ -374,10 +374,12 @@ Already decided on 2026-12-05 (details in `.scratch/m1-web/issues/19-translate-s
 - **Word and the other Office programs** (PowerPoint, Excel, Outlook) are supported too. They were not in the Windows capture test and need the same hands-on test.
 - **Translation of selected text** works in every supported program, the Kindle app included. The reader selects text the usual way and sends it; the app takes it as a copy would. A box drawn over the text is only the fallback where copying is blocked.
 
+**Settled on 2026-12-07** in this step, written down in `.scratch/m2-windows/decisions.md`: the dictionary works only in reading apps (five tried by hand: Acrobat, Foxit, the Kindle app, Thorium, Word; other known PDF and ebook readers on a ready list, untried; the reader can turn one off or add one; PowerPoint, Excel and Outlook only if the reader adds them); Translation is Ctrl+click on the selection, as on web pages; in Word, Ctrl+click on a link looks the word up; text that can't be copied gets a line in the panel telling the reader to hold Ctrl and drag a box around it; PDFs inside Chrome and Edge are the milestone's last ticket.
+
 ### E2: Spec + tickets (same session)
 
 ```
-/to-spec Milestone 2 only: Lookups in the Windows readers, added to the tray app. It reuses the Meaning Engine and Notebook from Milestone 1.
+/mattpocock-skills:to-spec Milestone 2 only: Lookups and Translations in the Windows reading apps, added to the tray app. Start from .scratch/m2-windows/decisions.md and what it links to. It reuses the Meaning Engine and Notebook from Milestone 1.
 ```
 Review the spec, then:
 ```
@@ -395,10 +397,14 @@ To try the app, Claude gives you a command, usually `dotnet run --project <folde
 
 When all tickets are done, fill in this table for every reader you use:
 
-| Reader | Hotkey shows popup | Correct word/expression | Sentence used (meaning fits context) | Reader kept focus | Saved under correct title | Examples link works |
-|---|---|---|---|---|---|---|
-| <reader 1> | | | | | | |
-| <reader 2> | | | | | | |
+| Reading app | Ctrl+click shows the panel | Correct word/expression | Sentence used (meaning fits context) | Reader kept focus | Saved under correct title | "Example and more" works | Translation of a selection | "Draw a box" line and the box |
+|---|---|---|---|---|---|---|---|---|
+| Acrobat | | | | | | | | |
+| Foxit | | | | | | | | |
+| Kindle app | | | | | | | | |
+| Thorium | | | | | | | | |
+| Word | | | | | | | | |
+| A PDF in Chrome or Edge | | | | | | | | |
 
 For every failing cell: new session, `/diagnosing-bugs <reader name>: <what failed>`.
 
@@ -475,7 +481,11 @@ Failures go to `/diagnosing-bugs`.
 
 ### G1: Polish loop
 
-Pick what daily use showed you need. Typical items: an offline dictionary for when there's no internet, export to Anki/CSV, a review screen. For each one:
+Pick what daily use showed you need. Typical items: an offline dictionary for when there's no internet, export to Anki/CSV, a review screen.
+
+Already chosen as a later development opportunity (2026-12-07): **more Explanation Languages.** English text explained in about ten languages: Persian, English, Arabic, French, German, Spanish, Brazilian Portuguese, Norwegian, Swedish and Chinese. The text read stays English (reading other languages was considered and dropped). The work is the model's instructions per language, the Translation into the chosen language, and the app's own wording (or a separate setting for the app's language). Only Persian's quality has been checked.
+
+For each item:
 ```
 /grill-with-docs <the feature>
 ```

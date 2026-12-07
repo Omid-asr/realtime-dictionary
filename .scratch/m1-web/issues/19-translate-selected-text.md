@@ -140,3 +140,9 @@ In the panel, each in Persian and English (`PANEL_WORDS` in `content/panel.js`):
 - «در حال ترجمه…» / "Translating…"
 - «نشد این را ترجمه کنم. برای امتحان دوباره کلیک کنید.» / "Couldn't translate this, click to try again."
 - «این متن برای یک‌بار ترجمه بلند است. بخش کوتاه‌تری را انتخاب کنید.» / "This text is too long to translate at once. Select a shorter part."
+
+**2026-12-07, Milestone 2 decisions** (step E1, in [`.scratch/m2-windows/decisions.md`](../../m2-windows/decisions.md)):
+
+- The open question above is settled: in the Windows reading apps, Translation is Ctrl+click on the selection, as on web pages. How the app tells it from a Lookup is technical (Word's own selection through UI Automation; elsewhere a selection colour under the click, then a copy).
+- The box is drawn with Ctrl held and the mouse dragged. When a copy brings no text, the panel says so in one line and tells the reader to draw the box.
+- **This replaces "the Office programs join":** the dictionary works only in reading apps. Word is one of the five tried by hand. PowerPoint, Excel and Outlook are not on the ready list, and the reader can add them by hand.
