@@ -10,6 +10,41 @@ public readonly record struct ScreenRect(int Left, int Top, int Right, int Botto
     public int Height => Bottom - Top;
 
     public bool Contains(ScreenPoint point) => point.X >= Left && point.X < Right && point.Y >= Top && point.Y < Bottom;
+
+    /// <summary>The part this and another rectangle share; null when they share none.</summary>
+    public ScreenRect? Intersection(ScreenRect other)
+    {
+        var shared = new ScreenRect(Math.Max(Left, other.Left), Math.Max(Top, other.Top), Math.Min(Right, other.Right), Math.Min(Bottom, other.Bottom));
+        return shared.Width > 0 && shared.Height > 0 ? shared : null;
+    }
+
+    /// <summary>How far apart this and another rectangle are, across and down together; 0 when they touch or overlap.</summary>
+    public long DistanceTo(ScreenRect other)
+    {
+        long across = Math.Max(0, Math.Max(Left - other.Right, other.Left - Right));
+        long down = Math.Max(0, Math.Max(Top - other.Bottom, other.Top - Bottom));
+        return across + down;
+    }
+
+    /// <summary>This rectangle moved as little as it takes to be whole inside an area; no wider or taller than it.</summary>
+    public ScreenRect KeptOn(ScreenRect area)
+    {
+        var width = Math.Min(Width, area.Width);
+        var height = Math.Min(Height, area.Height);
+        var left = Math.Clamp(Left, area.Left, area.Right - width);
+        var top = Math.Clamp(Top, area.Top, area.Bottom - height);
+        return new ScreenRect(left, top, left + width, top + height);
+    }
+}
+
+/// <summary>A monitor: the part of it windows stand in (without the taskbar), and how much its scaling enlarges what is drawn on it (1.5 at 150%).</summary>
+public readonly record struct DesktopMonitor(ScreenRect WorkingArea, double Scale)
+{
+    /// <summary>A length in a page's CSS pixels, as many of the screen's pixels as it takes on this monitor.</summary>
+    public int ScreenPixels(double cssPixels) => (int)Math.Round(cssPixels * Scale);
+
+    /// <summary>A length in the screen's pixels, in a page's CSS pixels on this monitor, to a tenth.</summary>
+    public double CssPixels(double screenPixels) => Math.Round(screenPixels / Scale, 1);
 }
 
 /// <summary>What the mouse did, as the low-level mouse hook hears it.</summary>
@@ -21,18 +56,33 @@ public readonly record struct MouseEvent(MouseAction Action, ScreenPoint Point);
 /// <summary>One press or release of a key, by its Windows virtual-key code.</summary>
 public readonly record struct KeyEvent(int Key, bool Down);
 
+/// <summary>What happened to a window.</summary>
+public enum WindowChange
+{
+    /// <summary>It became the window in front, the one the keyboard types into.</summary>
+    CameToFront,
+    Minimized,
+    /// <summary>It is gone: its process is no longer known (0).</summary>
+    Closed,
+}
+
+/// <summary>Something that happened to a top-level window.</summary>
+public readonly record struct WindowEvent(WindowChange Change, DesktopWindow Window);
+
 /// <summary>What the hooks do with an event: pass it on to the program it was meant for, or swallow it.</summary>
 public enum HookAnswer { LetThrough, Swallow }
 
 /// <summary>
 /// Hears every event of the mouse and the keyboard, on the hooks' own thread, and answers at once.
 /// It never waits: Windows gives a hook only a short time, and the whole PC's mouse and keyboard
-/// wait for its answer.
+/// wait for its answer. What happens to the windows it hears on another thread of their own,
+/// maybe while it hears a key or a click.
 /// </summary>
 public interface IHookListener
 {
     HookAnswer OnMouse(MouseEvent e);
     HookAnswer OnKey(KeyEvent e);
+    void OnWindow(WindowEvent e);
 }
 
 /// <summary>A window shown on the screen, and the process it belongs to.</summary>
@@ -56,7 +106,10 @@ public sealed class ScreenPicture(System.Drawing.Bitmap pixels, ScreenRect place
 /// </summary>
 public interface IDesktop
 {
-    /// <summary>Starts the low-level mouse and keyboard hooks; every event goes to the listener first.</summary>
+    /// <summary>
+    /// Starts the low-level mouse and keyboard hooks; every event goes to the listener first. The
+    /// listener also hears when a window comes to the front, is minimized or closes.
+    /// </summary>
     void StartHooks(IHookListener listener);
 
     /// <summary>Takes the hooks away: the mouse and the keyboard go straight to the programs again.</summary>
@@ -83,21 +136,32 @@ public interface IDesktop
     /// </summary>
     ScreenPicture? PictureOf(nint window);
 
+    /// <summary>
+    /// Whether a key is down now, as Windows counts it: Shift, Ctrl and Alt (0x10 to 0x12) by
+    /// either side's key. A key the hooks swallowed never went down for Windows, and one let go
+    /// where the hooks hear nothing (the lock screen) is up. Answered at once: the hooks' thread
+    /// asks it, about events after the key's own.
+    /// </summary>
+    bool IsKeyDown(int key);
+
     /// <summary>Whether Windows' apps are set to their dark look.</summary>
     bool AppsAreDark { get; }
 
-    /// <summary>
-    /// Shows the panel beside the reading app's window, never taking the focus from it, as soon
-    /// as the panel's page has drawn what it was last sent.
-    /// </summary>
-    void ShowPanel(ScreenRect readingWindow);
+    /// <summary>The monitors as they are now.</summary>
+    IReadOnlyList<DesktopMonitor> Monitors { get; }
 
-    /// <summary>Hides the panel.</summary>
+    /// <summary>
+    /// Puts the panel's window at a place on the screen, and shows it there if it was hidden,
+    /// never taking the focus. Never waits: the hooks' thread moves the panel the reader drags.
+    /// </summary>
+    void PutPanel(ScreenRect place);
+
+    /// <summary>Hides the panel. Never waits.</summary>
     void HidePanel();
 
     /// <summary>Sends a message (JSON) to the panel's page.</summary>
     void SendToPanel(string message);
 
-    /// <summary>A message (JSON) from the panel's page: the reader clicked its ✕ or one of its links.</summary>
+    /// <summary>A message (JSON) from the panel's page: how big the panel is, or what the reader did in it.</summary>
     event Action<string>? PanelMessage;
 }

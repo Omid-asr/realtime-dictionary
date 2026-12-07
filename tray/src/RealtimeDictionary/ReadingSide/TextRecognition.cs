@@ -55,13 +55,14 @@ public sealed class TextRecognition
     /// <summary>
     /// The part of a window's picture that is read for a point, and how much it is enlarged: the
     /// band <see cref="BandHalfHeight"/> above and below the point, cut to the point's column of
-    /// text (<see cref="Columns"/>), within the picture.
+    /// text (<see cref="Columns"/>), within the picture. With it, that column whole: the part read
+    /// is narrower when the column is wider than Windows' text recognition takes.
     /// </summary>
     /// <param name="textHeight">
     /// The height text recognition read last in this window's text; null before any, when the
     /// height is judged from the ink of the lines around the point.
     /// </param>
-    public static (ScreenRect Area, int Scale) AreaAround(ScreenPicture picture, ScreenPoint point, double? textHeight)
+    public static (ScreenRect Area, int Scale, ScreenRect Column) AreaAround(ScreenPicture picture, ScreenPoint point, double? textHeight)
     {
         var place = picture.Place;
         var band = new ScreenRect(
@@ -69,11 +70,12 @@ public sealed class TextRecognition
             place.Right, Math.Min(place.Bottom, point.Y + BandHalfHeight));
         var (column, inkHeight) = Columns.Around(picture, point, band);
         var scale = ScaleFor(textHeight ?? inkHeight / InkPerTextHeight);
-        // Windows' text recognition takes no picture larger than this across: a very wide column is read around the point.
+        // Windows' text recognition takes no picture larger than this across (10,000 pixels, a
+        // third of that for small print read ×3): a column wider still is read around the point.
         var widest = (int)OcrEngine.MaxImageDimension / scale;
-        if (column.Width <= widest) return (column, scale);
+        if (column.Width <= widest) return (column, scale, column);
         var left = Math.Clamp(point.X - widest / 2, column.Left, column.Right - widest);
-        return (column with { Left = left, Right = left + widest }, scale);
+        return (column with { Left = left, Right = left + widest }, scale, column);
     }
 
     /// <summary>The lines read in a part of the picture, with their boxes on the screen.</summary>

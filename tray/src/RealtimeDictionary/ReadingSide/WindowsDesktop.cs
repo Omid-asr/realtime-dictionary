@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -8,8 +9,9 @@ namespace RealtimeDictionary.ReadingSide;
 
 /// <summary>
 /// The reading side's one edge to Windows itself: the low-level mouse and keyboard hooks, on a
-/// thread of their own with its own message loop; which window is where and what program it
-/// is; pictures of windows; and the panel window, which lives on the app's window thread.
+/// thread of their own with its own message loop, and what happens to the windows, on another;
+/// which window is where and what program it is; pictures of windows; and the panel window,
+/// which lives on the app's window thread.
 /// </summary>
 public sealed class WindowsDesktop : IDesktop, IDisposable
 {
@@ -19,11 +21,23 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     private readonly System.Windows.Forms.Control _windowThread;
     private Ui.PanelWindow? _panel;
 
-    private Thread? _hookThread;
-    private uint _hookThreadId;
+    /// <summary>The threads the hooks are called on, through their message loops; null while there are no hooks.</summary>
+    private LoopThread? _hooks, _windowEvents;
     private IHookListener? _listener;
     // Kept here so the collector never takes the procedures Windows calls.
     private HookProc? _mouseProc, _keyProc;
+    private WinEventProc? _windowProc;
+
+    /// <summary>The panel window's handle, which the window events leave out: it never takes the focus, and is no program of the reader's.</summary>
+    private nint _panelWindow;
+
+    private const uint EventForeground = 0x0003, EventMinimizeStart = 0x0016, EventDestroy = 0x8001;
+    /// <summary>
+    /// WINEVENT_OUTOFCONTEXT: told through the message loop of the thread that asked, for every
+    /// program's windows, the dictionary's own among them (its window coming to the front
+    /// closes the panel too).
+    /// </summary>
+    private const uint WinEventFlags = 0x0000;
 
     /// <param name="windowThread">A control of the app's window thread: the panel window is made and used there.</param>
     public WindowsDesktop(System.Windows.Forms.Control windowThread) => _windowThread = windowThread;
@@ -33,14 +47,32 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     {
         _panel = new Ui.PanelWindow(server, dataFolder);
         _panel.PageMessage += message => PanelMessage?.Invoke(message);
+        Volatile.Write(ref _panelWindow, _panel.Handle);
         _ = _panel.StartAsync();
     });
 
     public event Action<string>? PanelMessage;
 
-    public void ShowPanel(ScreenRect readingWindow) => OnWindowThread(() => _panel?.ShowBeside(readingWindow));
+    /// <summary>Where the panel is to stand now; null for hidden. Only the latest counts: a drag moves it far more often than it can be drawn.</summary>
+    private StrongBox<ScreenRect>? _panelWanted;
+    private int _panelChangeWaiting;
 
-    public void HidePanel() => OnWindowThread(() => _panel?.HidePanel());
+    public void PutPanel(ScreenRect place) => WantPanel(new StrongBox<ScreenRect>(place));
+
+    public void HidePanel() => WantPanel(null);
+
+    /// <summary>Asks the window thread to put the panel where it is wanted now, unless it has been asked already and hasn't done so yet.</summary>
+    private void WantPanel(StrongBox<ScreenRect>? wanted)
+    {
+        Volatile.Write(ref _panelWanted, wanted);
+        if (Interlocked.Exchange(ref _panelChangeWaiting, 1) == 1) return;
+        OnWindowThread(() =>
+        {
+            Interlocked.Exchange(ref _panelChangeWaiting, 0);
+            if (Volatile.Read(ref _panelWanted) is { } place) _panel?.PutAt(place.Value);
+            else _panel?.HidePanel();
+        });
+    }
 
     public void SendToPanel(string message) => OnWindowThread(() => _panel?.Send(message));
 
@@ -53,43 +85,123 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
 
     public void StartHooks(IHookListener listener)
     {
-        if (_hookThread is not null) return;
+        if (_hooks is not null) return;
         _listener = listener;
-        var ready = new ManualResetEventSlim();
-        Exception? failed = null;
-        _hookThread = new Thread(() =>
+        try
         {
-            _hookThreadId = GetCurrentThreadId();
-            _mouseProc = OnMouseHook;
-            _keyProc = OnKeyHook;
-            var module = GetModuleHandle(null);
-            var mouse = SetWindowsHookEx(MouseLowLevel, _mouseProc, module, 0);
-            var keys = SetWindowsHookEx(KeyboardLowLevel, _keyProc, module, 0);
-            if (mouse == 0 || keys == 0) failed = new Win32Exception(Marshal.GetLastPInvokeError());
-            ready.Set();
-            // The hooks are called through this thread's message loop.
-            while (failed is null && GetMessage(out _, 0, 0, 0) > 0) { }
-            if (mouse != 0) UnhookWindowsHookEx(mouse);
-            if (keys != 0) UnhookWindowsHookEx(keys);
-        })
+            // The whole PC's mouse and keyboard wait for these hooks: their thread goes first, and
+            // nothing else is called through its message loop.
+            _hooks = LoopThread.Start("Reading side hooks", ThreadPriority.Highest, HookMouseAndKeys);
+            _windowEvents = LoopThread.Start("Reading side window events", ThreadPriority.Normal, HookWindowEvents);
+        }
+        catch
         {
-            IsBackground = true,
-            Name = "Reading side hooks",
-            // The whole PC's mouse waits for these hooks: their thread goes first.
-            Priority = ThreadPriority.Highest,
-        };
-        _hookThread.Start();
-        ready.Wait();
-        if (failed is not null) throw failed;
+            StopHooks();
+            throw;
+        }
     }
 
     public void StopHooks()
     {
-        if (_hookThread is null) return;
-        PostThreadMessage(_hookThreadId, WmQuit, 0, 0);
-        _hookThread.Join(TimeSpan.FromSeconds(5));
-        _hookThread = null;
+        _hooks?.Stop();
+        _windowEvents?.Stop();
+        _hooks = _windowEvents = null;
         _listener = null;
+    }
+
+    /// <summary>Sets the low-level mouse and keyboard hooks, on the thread they will be called on; gives back what takes them away.</summary>
+    private Action HookMouseAndKeys()
+    {
+        _mouseProc = OnMouseHook;
+        _keyProc = OnKeyHook;
+        var module = GetModuleHandle(null);
+        var mouse = SetWindowsHookEx(MouseLowLevel, _mouseProc, module, 0);
+        var error = mouse == 0 ? Marshal.GetLastPInvokeError() : 0;
+        var keys = SetWindowsHookEx(KeyboardLowLevel, _keyProc, module, 0);
+        if (keys == 0 && error == 0) error = Marshal.GetLastPInvokeError();
+        void Unhook()
+        {
+            if (mouse != 0) UnhookWindowsHookEx(mouse);
+            if (keys != 0) UnhookWindowsHookEx(keys);
+        }
+        if (mouse != 0 && keys != 0) return Unhook;
+        Unhook();
+        throw new Win32Exception(error);
+    }
+
+    /// <summary>Asks Windows to tell of windows coming to the front, minimized and closed, in every program; on the thread that will be told. Gives back what stops it.</summary>
+    private Action HookWindowEvents()
+    {
+        _windowProc = OnWindowEvent;
+        nint[] hooks =
+        [
+            SetWinEventHook(EventForeground, EventForeground, 0, _windowProc, 0, 0, WinEventFlags),
+            SetWinEventHook(EventMinimizeStart, EventMinimizeStart, 0, _windowProc, 0, 0, WinEventFlags),
+            SetWinEventHook(EventDestroy, EventDestroy, 0, _windowProc, 0, 0, WinEventFlags),
+        ];
+        void Unhook()
+        {
+            foreach (var hook in hooks)
+                if (hook != 0) UnhookWinEvent(hook);
+        }
+        if (!hooks.Contains(0)) return Unhook;
+        Unhook();
+        throw new Win32Exception("Windows wouldn't tell of its windows' changes.");
+    }
+
+    /// <summary>A thread of its own with a message loop, through which Windows calls the hooks set on it.</summary>
+    private sealed class LoopThread
+    {
+        private readonly Thread _thread;
+        private uint _id;
+
+        private LoopThread(Thread thread) => _thread = thread;
+
+        /// <summary>
+        /// Starts the thread, which sets its hooks (<paramref name="hook"/> gives back what takes
+        /// them away once the loop ends), and waits until they are set. Throws what setting them threw.
+        /// </summary>
+        public static LoopThread Start(string name, ThreadPriority priority, Func<Action> hook)
+        {
+            var ready = new ManualResetEventSlim();
+            Exception? failed = null;
+            LoopThread? loop = null;
+            var thread = new Thread(() =>
+            {
+                loop!._id = GetCurrentThreadId();
+                Action unhook;
+                try
+                {
+                    unhook = hook();
+                }
+                catch (Exception e)
+                {
+                    failed = e;
+                    ready.Set();
+                    return;
+                }
+                ready.Set();
+                while (GetMessage(out _, 0, 0, 0) > 0) { }
+                unhook();
+            })
+            {
+                IsBackground = true,
+                Name = name,
+                Priority = priority,
+            };
+            loop = new LoopThread(thread);
+            thread.Start();
+            ready.Wait();
+            if (failed is not null) throw failed;
+            return loop;
+        }
+
+        /// <summary>Ends the loop, and with it the hooks.</summary>
+        public void Stop()
+        {
+            PostThreadMessage(_id, WmQuit, 0, 0);
+            _thread.Join(TimeSpan.FromSeconds(5));
+        }
     }
 
     private nint OnMouseHook(int code, nint message, nint data)
@@ -139,6 +251,32 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
             }
         }
         return CallNextHookEx(0, code, message, data);
+    }
+
+    /// <summary>A window came to the front, began to minimize, or was destroyed; on the window events' thread.</summary>
+    private void OnWindowEvent(nint hook, uint kind, nint window, int part, int child, uint thread, uint time)
+    {
+        // OBJID_WINDOW, CHILDID_SELF: the window itself, not a part of it.
+        if (window == 0 || part != 0 || child != 0 || window == Volatile.Read(ref _panelWindow) || _listener is not { } listener) return;
+        try
+        {
+            switch (kind)
+            {
+                case EventForeground or EventMinimizeStart:
+                    GetWindowThreadProcessId(window, out var processId);
+                    var change = kind == EventForeground ? WindowChange.CameToFront : WindowChange.Minimized;
+                    listener.OnWindow(new WindowEvent(change, new DesktopWindow(window, (int)processId)));
+                    break;
+                case EventDestroy:
+                    // Gone: its process can't be asked any more.
+                    listener.OnWindow(new WindowEvent(WindowChange.Closed, new DesktopWindow(window, 0)));
+                    break;
+            }
+        }
+        catch (Exception)
+        {
+            // The panel stays as it was.
+        }
     }
 
     public DesktopWindow? WindowAt(ScreenPoint point)
@@ -217,6 +355,28 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
         return true;
     }
 
+    public IReadOnlyList<DesktopMonitor> Monitors
+    {
+        get
+        {
+            var monitors = new List<DesktopMonitor>();
+            EnumDisplayMonitors(0, 0, (monitor, _, _, _) =>
+            {
+                var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+                if (GetMonitorInfo(monitor, ref info))
+                {
+                    var dpi = GetDpiForMonitor(monitor, 0, out var x, out _) == 0 ? x : 96;
+                    var work = info.Work;
+                    monitors.Add(new DesktopMonitor(new ScreenRect(work.Left, work.Top, work.Right, work.Bottom), dpi / 96.0));
+                }
+                return true;
+            }, 0);
+            return monitors;
+        }
+    }
+
+    public bool IsKeyDown(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
+
     public bool AppsAreDark
     {
         get
@@ -233,6 +393,16 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     }
 
     private delegate nint HookProc(int code, nint message, nint data);
+
+    private delegate bool MonitorProc(nint monitor, nint context, nint rect, nint data);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Whole, Work;
+        public uint Flags;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MouseHookInfo
@@ -277,6 +447,14 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     [DllImport("user32.dll")]
     private static extern bool UnhookWindowsHookEx(nint hook);
 
+    private delegate void WinEventProc(nint hook, uint kind, nint window, int part, int child, uint thread, uint time);
+
+    [DllImport("user32.dll")]
+    private static extern nint SetWinEventHook(uint first, uint last, nint module, WinEventProc procedure, uint processId, uint threadId, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnhookWinEvent(nint hook);
+
     [DllImport("user32.dll")]
     private static extern nint CallNextHookEx(nint hook, int code, nint message, nint data);
 
@@ -291,6 +469,9 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern nint GetModuleHandle(string? name);
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
 
     [DllImport("user32.dll")]
     private static extern nint WindowFromPoint(NativePoint point);
@@ -318,4 +499,13 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool PrintWindow(nint window, nint context, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumDisplayMonitors(nint context, nint clip, MonitorProc callback, nint data);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(nint monitor, int type, out uint dpiX, out uint dpiY);
 }

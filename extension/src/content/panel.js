@@ -300,8 +300,11 @@ function loadPersianFont() {
  * @param {() => void} opened.onRetry   Called when the reader clicks "couldn't explain this" or "couldn't translate this".
  * @param {(position: PanelPosition) => void} opened.onMoved  Called when the reader has dragged the panel, with where it was left.
  * @param {() => void} opened.onTurnOff  Called when the reader clicks "Turn off on this site"; the caller then closes the panel.
+ * @param {() => void} [opened.onDragStarts]  For a panel that fills a window of its own (the Windows reading
+ *   apps'): called when the reader presses on it where it is no button, and the window's owner drags the window.
+ *   The panel itself then never moves in the page.
  */
-function openPanel({ word = '', translation = false, look, position, whereClicked, language, textSize, onClosed, onRetry, onMoved, onTurnOff }) {
+function openPanel({ word = '', translation = false, look, position, whereClicked, language, textSize, onClosed, onRetry, onMoved, onTurnOff, onDragStarts }) {
   document.getElementById(PANEL_ID)?.remove();
   loadPersianFont();
 
@@ -500,13 +503,9 @@ function openPanel({ word = '', translation = false, look, position, whereClicke
    * the close button is) are the parts that stay in sight.
    */
   const keepInWindow = () => {
-    const drawn = drawnWindow();
-    const { width, height } = host.getBoundingClientRect();
-    const [left, top] = 'side' in wanted
-      ? [wanted.side === 'left' ? wanted.inset : drawn.width - wanted.inset - width, wanted.top]
-      : [wanted.left, 'top' in wanted ? wanted.top : wanted.bottom - height];   // a card above the sentence grows up
-    host.style.setProperty('left', `${Math.min(Math.max(0, left), drawn.width - width)}px`, 'important');
-    host.style.setProperty('top', `${Math.max(0, Math.min(top, drawn.height - height))}px`, 'important');
+    const { left, top } = drawnAt(wanted, host.getBoundingClientRect(), drawnWindow());
+    host.style.setProperty('left', `${left}px`, 'important');
+    host.style.setProperty('top', `${top}px`, 'important');
   };
   keepInWindow();
   // The panel grows as the answer arrives.
@@ -537,6 +536,16 @@ function openPanel({ word = '', translation = false, look, position, whereClicke
   // in the window it is, and not to what is under it in the page.
   panel.addEventListener('pointerdown', (press) => {
     if (press.button !== 0 || !(press.target instanceof Element) || press.target.closest('button, [data-action]')) return;
+    if (onDragStarts) {
+      // The window the panel fills is what moves, and its owner moves it: unless the press
+      // is on the panel's scrollbar or its edge, outside what it shows.
+      const box = panel.getBoundingClientRect();
+      const [x, y] = [press.clientX - box.left, press.clientY - box.top];
+      const inside = x >= panel.clientLeft && x < panel.clientLeft + panel.clientWidth
+        && y >= panel.clientTop && y < panel.clientTop + panel.clientHeight;
+      if (inside) onDragStarts();
+      return;
+    }
     const from = host.getBoundingClientRect();
     const drag = new AbortController();
     let moved = false;

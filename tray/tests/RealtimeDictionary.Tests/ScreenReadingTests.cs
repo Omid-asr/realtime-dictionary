@@ -59,7 +59,7 @@ public class ScreenReadingTests
         var place = PlaceOf(file);
         using var picture = new ScreenPicture(new System.Drawing.Bitmap(FakeDesktop.Picture(file)), place);
 
-        var (area, _) = TextRecognition.AreaAround(picture, new ScreenPoint(place.Left + x, place.Top + y), textHeight: null);
+        var (area, _, _) = TextRecognition.AreaAround(picture, new ScreenPoint(place.Left + x, place.Top + y), textHeight: null);
 
         Assert.InRange(area.Left - place.Left, leftmost, x);
         Assert.InRange(area.Right - place.Left, x, rightmost);
@@ -73,7 +73,7 @@ public class ScreenReadingTests
         var place = MaximizedAt175;
         using var picture = new ScreenPicture(new System.Drawing.Bitmap(FakeDesktop.Picture("foxit-page-12-at-175.png")), place);
 
-        var (area, _) = TextRecognition.AreaAround(picture, new ScreenPoint(place.Left + 1312, place.Top + 392), textHeight: null);
+        var (area, _, _) = TextRecognition.AreaAround(picture, new ScreenPoint(place.Left + 1312, place.Top + 392), textHeight: null);
 
         Assert.InRange(area.Left - place.Left, 260, 400);     // the page's text begins at about 372
         Assert.InRange(area.Right - place.Left, 2250, 2390);  // and ends at about 2277
@@ -97,7 +97,7 @@ public class ScreenReadingTests
         var place = PlaceOf(file);
         using var picture = new ScreenPicture(new System.Drawing.Bitmap(FakeDesktop.Picture(file)), place);
 
-        var (_, chosen) = TextRecognition.AreaAround(picture, new ScreenPoint(place.Left + x, place.Top + y), textHeight: null);
+        var (_, chosen, _) = TextRecognition.AreaAround(picture, new ScreenPoint(place.Left + x, place.Top + y), textHeight: null);
 
         Assert.Equal(scale, chosen);
     }

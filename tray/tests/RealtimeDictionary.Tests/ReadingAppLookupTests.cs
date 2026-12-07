@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using RealtimeDictionary.ReadingSide;
 using RealtimeDictionary.Storage;
 using RealtimeDictionary.Tests.Support;
+using static RealtimeDictionary.Tests.Support.FoxitOnPage6;
 using static RealtimeDictionary.Tests.Support.Sentences;
 
 namespace RealtimeDictionary.Tests;
@@ -14,57 +15,17 @@ namespace RealtimeDictionary.Tests;
 /// </summary>
 public class ReadingAppLookupTests
 {
-    /// <summary>Where the Foxit window stands on the screen: not at its top left, so the picture's place counts.</summary>
-    private static readonly ScreenRect FoxitPlace = new(100, 50, 100 + 1938, 50 + 1038);
-
-    /// <summary>"astrakhan" on page 6 of the Sherlock Holmes PDF in Foxit, in the picture's pixels.</summary>
-    private const int FoxitAstrakhanX = 489, FoxitAstrakhanY = 727;
-
-    /// <summary>"astrakhan" on the same page in Acrobat, much smaller (about 10 pixels high), in the picture's pixels.</summary>
+    /// <summary>"astrakhan" on page 6 in Acrobat, much smaller (about 10 pixels high), in the picture's pixels.</summary>
     private const int AcrobatAstrakhanX = 962, AcrobatAstrakhanY = 646;
-
-    private const string AstrakhanSentence =
-        "Heavy bands of astrakhan were slashed across the sleeves and fronts of his double-breasted coat, while the deep " +
-        "blue cloak which was thrown over his shoulders was lined with flame-coloured silk and secured at the neck with " +
-        "a brooch which consisted of a single flaming beryl.";
-
-    private const string AstrakhanAnswer = """
-        EXPRESSION: astrakhan
-        HIGHLIGHT: astrakhan
-        PRONUNCIATION: /ˌæstrəˈkæn/
-        KIND: noun
-        MEANING: پوست بره‌ی قره‌کل با پشم مجعد و سیاه، که برای یقه و سرآستین پالتو به کار می‌رفت.
-        EQUIVALENTS: «پوست قره‌کل»، «آستراخان»
-        """;
-
-    private static async Task<(TrayUnderTest Tray, FakeDesktop Desktop, FakeWindow Foxit)> FoxitOnPage6Async()
-    {
-        var tray = await TrayUnderTest.StartAsync(desktop: true);
-        var desktop = tray.Desktop!;
-        var foxit = desktop.AddWindow("FoxitPDFReader.exe", FoxitPlace, FakeDesktop.Picture("foxit-page-6.png"));
-        await PointerOverAsync(tray, FoxitPlace.Left + 400, FoxitPlace.Top + 400);
-        return (tray, desktop, foxit);
-    }
-
-    /// <summary>Ctrl+clicks "astrakhan" in the Foxit window <see cref="FoxitOnPage6Async"/> opens.</summary>
-    private static (HookAnswer Press, HookAnswer Release) CtrlClickAstrakhanInFoxit(FakeDesktop desktop) =>
-        desktop.CtrlClick(FoxitPlace.Left + FoxitAstrakhanX, FoxitPlace.Top + FoxitAstrakhanY);
-
-    /// <summary>The pointer comes over a window, and the reading side has had time to find out what program it is.</summary>
-    private static async Task PointerOverAsync(TrayUnderTest tray, int x, int y)
-    {
-        tray.Desktop!.MoveTo(x, y);
-        await tray.Server.ReadingApps!.WorkDoneAsync();
-    }
 
     [ReadsTextFact]
     public async Task A_Ctrl_click_on_a_word_in_Foxit_is_swallowed_and_its_word_and_sentence_are_looked_up()
     {
-        var (tray, desktop, _) = await FoxitOnPage6Async();
+        var (tray, desktop, _) = await StartAsync();
         await using var _ = tray;
         tray.Claude.PlayBack(AstrakhanAnswer);
 
-        var (press, release) = CtrlClickAstrakhanInFoxit(desktop);
+        var (press, release) = CtrlClickAstrakhan(desktop);
 
         Assert.Equal(HookAnswer.Swallow, press);
         Assert.Equal(HookAnswer.Swallow, release);
@@ -118,13 +79,13 @@ public class ReadingAppLookupTests
     }
 
     [ReadsTextFact]
-    public async Task The_panel_opens_beside_the_reading_apps_window_with_the_word_and_is_sent_the_reply_as_it_comes()
+    public async Task The_panel_opens_with_the_word_and_is_sent_the_reply_as_it_comes()
     {
-        var (tray, desktop, _) = await FoxitOnPage6Async();
+        var (tray, desktop, _) = await StartAsync();
         await using var _ = tray;
         tray.Claude.PlayBack(AstrakhanAnswer);
 
-        CtrlClickAstrakhanInFoxit(desktop);
+        CtrlClickAstrakhan(desktop);
         var reply = await desktop.ReplyAsync(id: 1);
 
         var open = desktop.SentToPanel.First();
@@ -134,8 +95,6 @@ public class ReadingAppLookupTests
         Assert.Equal("Persian", open.GetProperty("language").GetString());
         Assert.Equal("medium", open.GetProperty("textSize").GetString());
         Assert.Equal("light", open.GetProperty("look").GetString());
-        Assert.True(desktop.PanelShown);
-        Assert.Equal(FoxitPlace, Assert.Single(desktop.PanelShownBeside));
 
         // The same events the local API streams to the extension: start, the labelled lines, the end.
         Assert.Equal("start", reply[0].GetProperty("type").GetString());
@@ -150,11 +109,11 @@ public class ReadingAppLookupTests
     [ReadsTextFact]
     public async Task The_Lookup_is_saved_in_General_with_the_reading_apps_name_and_its_trigger()
     {
-        var (tray, desktop, _) = await FoxitOnPage6Async();
+        var (tray, desktop, _) = await StartAsync();
         await using var _ = tray;
         tray.Claude.PlayBack(AstrakhanAnswer);
 
-        CtrlClickAstrakhanInFoxit(desktop);
+        CtrlClickAstrakhan(desktop);
         await desktop.ReplyAsync(id: 1);
 
         var lookup = Assert.Single(tray.Notebook.Rows("lookup"));
@@ -170,13 +129,13 @@ public class ReadingAppLookupTests
     [ReadsTextFact]
     public async Task A_second_Ctrl_click_on_the_same_word_is_a_repeat_with_no_new_call()
     {
-        var (tray, desktop, _) = await FoxitOnPage6Async();
+        var (tray, desktop, _) = await StartAsync();
         await using var _ = tray;
         tray.Claude.PlayBack(AstrakhanAnswer);
-        CtrlClickAstrakhanInFoxit(desktop);
+        CtrlClickAstrakhan(desktop);
         await desktop.ReplyAsync(id: 1);
 
-        CtrlClickAstrakhanInFoxit(desktop);
+        CtrlClickAstrakhan(desktop);
         var repeat = await desktop.ReplyAsync(id: 2);
 
         Assert.True(repeat[0].GetProperty("repeat").GetBoolean());
@@ -187,7 +146,7 @@ public class ReadingAppLookupTests
     [ReadsTextFact]
     public async Task A_name_is_shown_and_not_saved()
     {
-        var (tray, desktop, _) = await FoxitOnPage6Async();
+        var (tray, desktop, _) = await StartAsync();
         await using var _ = tray;
         tray.Claude.PlayBack("""
             EXPRESSION: astrakhan
@@ -198,7 +157,7 @@ public class ReadingAppLookupTests
             EQUIVALENTS: «آستراخان»
             """);
 
-        CtrlClickAstrakhanInFoxit(desktop);
+        CtrlClickAstrakhan(desktop);
         var reply = await desktop.ReplyAsync(id: 1);
 
         Assert.False(reply[^1].GetProperty("saved").GetBoolean());
@@ -208,11 +167,11 @@ public class ReadingAppLookupTests
     [ReadsTextFact]
     public async Task NO_EXPLANATION_is_shown_and_not_saved()
     {
-        var (tray, desktop, _) = await FoxitOnPage6Async();
+        var (tray, desktop, _) = await StartAsync();
         await using var _ = tray;
         tray.Claude.PlayBack("NO EXPLANATION: This is not English text.\n");
 
-        CtrlClickAstrakhanInFoxit(desktop);
+        CtrlClickAstrakhan(desktop);
         var reply = await desktop.ReplyAsync(id: 1);
 
         Assert.Contains(LinesIn(reply), line => line.Label == "NO EXPLANATION");
@@ -223,10 +182,10 @@ public class ReadingAppLookupTests
     [ReadsTextFact]
     public async Task A_Ctrl_click_on_empty_space_is_swallowed_and_does_nothing()
     {
-        var (tray, desktop, _) = await FoxitOnPage6Async();
+        var (tray, desktop, _) = await StartAsync();
         await using var _ = tray;
 
-        var (press, release) = desktop.CtrlClick(FoxitPlace.Left + 1780, FoxitPlace.Top + 600);
+        var (press, release) = desktop.CtrlClick(Place.Left + 1780, Place.Top + 600);
         await tray.Server.ReadingApps!.WorkDoneAsync();
 
         Assert.Equal((HookAnswer.Swallow, HookAnswer.Swallow), (press, release));
@@ -253,9 +212,9 @@ public class ReadingAppLookupTests
     [ReadsTextFact]
     public async Task Everything_but_a_Ctrl_click_reaches_the_reading_app()
     {
-        var (tray, desktop, _) = await FoxitOnPage6Async();
+        var (tray, desktop, _) = await StartAsync();
         await using var _ = tray;
-        int x = FoxitPlace.Left + FoxitAstrakhanX, y = FoxitPlace.Top + FoxitAstrakhanY;
+        int x = Place.Left + AstrakhanX, y = Place.Top + AstrakhanY;
 
         // A plain click, a double-click, the wheel, the right button, and Ctrl with a key or the wheel.
         Assert.Equal((HookAnswer.LetThrough, HookAnswer.LetThrough), desktop.Click(x, y));
@@ -274,6 +233,26 @@ public class ReadingAppLookupTests
         Assert.Empty(desktop.SentToPanel);
     }
 
+    /// <summary>
+    /// Ctrl+Alt+Del takes the keyboard to a screen of Windows' own, where the hooks hear no key:
+    /// Ctrl let go there is up all the same, and a later plain click is the reading app's.
+    /// </summary>
+    [ReadsTextFact]
+    public async Task Ctrl_let_go_where_the_hooks_hear_no_key_makes_no_later_click_a_Ctrl_click()
+    {
+        var (tray, desktop, _) = await StartAsync();
+        await using var _ = tray;
+        desktop.Key(FakeDesktop.LeftCtrl, down: true);
+        desktop.Key(FakeDesktop.LeftAlt, down: true);
+        desktop.LetGoUnheard(FakeDesktop.LeftAlt);
+        desktop.LetGoUnheard(FakeDesktop.LeftCtrl);
+
+        Assert.Equal((HookAnswer.LetThrough, HookAnswer.LetThrough), desktop.Click(Place.Left + AstrakhanX, Place.Top + AstrakhanY));
+        await tray.Server.ReadingApps!.WorkDoneAsync();
+
+        Assert.Equal(0, desktop.PicturesTaken);
+    }
+
     [ReadsTextTheory]
     [InlineData("explorer.exe")]   // Ctrl+click chooses several files there
     [InlineData("chrome.exe")]     // the extension serves the browsers
@@ -285,7 +264,7 @@ public class ReadingAppLookupTests
         desktop.AddWindow(programFile, new ScreenRect(0, 0, 1938, 1038), FakeDesktop.Picture("foxit-page-6.png"));
         await PointerOverAsync(tray, 400, 400);
 
-        Assert.Equal((HookAnswer.LetThrough, HookAnswer.LetThrough), desktop.CtrlClick(FoxitAstrakhanX, FoxitAstrakhanY));
+        Assert.Equal((HookAnswer.LetThrough, HookAnswer.LetThrough), desktop.CtrlClick(AstrakhanX, AstrakhanY));
         await tray.Server.ReadingApps!.WorkDoneAsync();
 
         Assert.Equal(0, desktop.PicturesTaken);
@@ -300,22 +279,22 @@ public class ReadingAppLookupTests
         desktop.AddWindow("FoxitPDFReader.exe", new ScreenRect(0, 0, 1938, 1038), FakeDesktop.Picture("foxit-page-6.png"));
 
         // The hooks never wait for what a process is: the first click there goes through.
-        Assert.Equal((HookAnswer.LetThrough, HookAnswer.LetThrough), desktop.CtrlClick(FoxitAstrakhanX, FoxitAstrakhanY));
+        Assert.Equal((HookAnswer.LetThrough, HookAnswer.LetThrough), desktop.CtrlClick(AstrakhanX, AstrakhanY));
         await tray.Server.ReadingApps!.WorkDoneAsync();
         tray.Claude.PlayBack(AstrakhanAnswer);
 
-        Assert.Equal((HookAnswer.Swallow, HookAnswer.Swallow), desktop.CtrlClick(FoxitAstrakhanX, FoxitAstrakhanY));
+        Assert.Equal((HookAnswer.Swallow, HookAnswer.Swallow), desktop.CtrlClick(AstrakhanX, AstrakhanY));
     }
 
     [ReadsTextFact]
     public async Task Nothing_is_swallowed_while_the_app_is_paused()
     {
-        var (tray, desktop, _) = await FoxitOnPage6Async();
+        var (tray, desktop, _) = await StartAsync();
         await using var _ = tray;
         tray.Server.Settings.Switches.Set(paused: true);
 
         Assert.Equal((HookAnswer.LetThrough, HookAnswer.LetThrough),
-            CtrlClickAstrakhanInFoxit(desktop));
+            CtrlClickAstrakhan(desktop));
         await tray.Server.ReadingApps!.WorkDoneAsync();
 
         Assert.Empty(desktop.SentToPanel);
@@ -324,10 +303,10 @@ public class ReadingAppLookupTests
     [ReadsTextFact]
     public async Task A_link_clicked_after_the_app_was_paused_gets_the_paused_notice_and_no_call()
     {
-        var (tray, desktop, _) = await FoxitOnPage6Async();
+        var (tray, desktop, _) = await StartAsync();
         await using var _ = tray;
         tray.Claude.PlayBack(AstrakhanAnswer);
-        CtrlClickAstrakhanInFoxit(desktop);
+        CtrlClickAstrakhan(desktop);
         var end = (await desktop.ReplyAsync(id: 1))[^1];
         tray.Server.Settings.Switches.Set(paused: true);
 
@@ -342,12 +321,14 @@ public class ReadingAppLookupTests
     [ReadsTextFact]
     public async Task The_panels_close_hides_it_and_the_Lookup_is_still_saved()
     {
-        var (tray, desktop, _) = await FoxitOnPage6Async();
+        var (tray, desktop, _) = await StartAsync();
         await using var _ = tray;
         tray.Claude.PlayBack(AstrakhanAnswer, out var restOfAnswer, pauseBeforeLabel: "MEANING");
 
-        CtrlClickAstrakhanInFoxit(desktop);
+        CtrlClickAstrakhan(desktop);
         await desktop.SentAsync(m => m.GetProperty("type").GetString() == "reply");
+        desktop.FromPanel(new { type = "size", id = 1, width = 350, height = 200, left = 1572, top = 16 });
+        Assert.True(desktop.PanelShown);
         desktop.FromPanel(new { type = "close", id = 1 });
         restOfAnswer.SetResult();
 
@@ -358,10 +339,10 @@ public class ReadingAppLookupTests
     [ReadsTextFact]
     public async Task The_panels_timing_is_kept_with_the_Lookup_and_counts_in_the_Overviews_average()
     {
-        var (tray, desktop, _) = await FoxitOnPage6Async();
+        var (tray, desktop, _) = await StartAsync();
         await using var _ = tray;
         tray.Claude.PlayBack(AstrakhanAnswer);
-        CtrlClickAstrakhanInFoxit(desktop);
+        CtrlClickAstrakhan(desktop);
         var end = (await desktop.ReplyAsync(id: 1))[^1];
 
         desktop.FromPanel(new { type = "timing", id = 1, lookupId = end.GetProperty("lookupId").GetString(), firstWordsMs = 1400, firstViewMs = 3100 });
@@ -391,15 +372,5 @@ public class ReadingAppLookupTests
     {
         var at = sentence.IndexOf(word, StringComparison.Ordinal);
         return $"{sentence[..at]}[[{word}]]{sentence[(at + word.Length)..]}";
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        var until = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            if (DateTime.UtcNow > until) throw new TimeoutException("It never happened.");
-            await Task.Delay(20);
-        }
     }
 }

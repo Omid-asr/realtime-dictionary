@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Drawing;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using RealtimeDictionary.ReadingSide;
 
@@ -12,19 +13,27 @@ namespace RealtimeDictionary.Tests.Support;
 /// </summary>
 public sealed class FakeDesktop : IDesktop
 {
-    public const int LeftCtrl = 0xA2;
+    public const int LeftCtrl = 0xA2, LeftShift = 0xA0, LeftAlt = 0xA4, LeftWindows = 0x5B, Esc = 0x1B;
 
     private readonly List<FakeWindow> _windows = [];
+
+    /// <summary>The keys down now, as Windows counts them: only what the hooks let through.</summary>
+    private readonly HashSet<int> _keysDown = [];
     private IHookListener? _listener;
     private int _nextProcess = 4000;
+    private nint _nextHandle = 100;
 
     /// <summary>Every message sent to the panel's page, in order.</summary>
     public ConcurrentQueue<JsonElement> SentToPanel { get; } = new();
 
-    /// <summary>Where the panel was shown, each time, by the window it stands beside.</summary>
-    public ConcurrentQueue<ScreenRect> PanelShownBeside { get; } = new();
+    /// <summary>Where the panel stands now; null while it is hidden.</summary>
+    public ScreenRect? PanelAt => _panel?.Value;
+    private volatile StrongBox<ScreenRect>? _panel;
 
-    public bool PanelShown { get; private set; }
+    public bool PanelShown => _panel is not null;
+
+    /// <summary>The monitors: by default one of 2560 by 1440 at 100%, its taskbar 40 pixels high.</summary>
+    public IReadOnlyList<DesktopMonitor> Monitors { get; set; } = [new DesktopMonitor(new ScreenRect(0, 0, 2560, 1400), 1)];
 
     /// <summary>How many pictures of windows were taken.</summary>
     public int PicturesTaken => _picturesTaken;
@@ -33,19 +42,77 @@ public sealed class FakeDesktop : IDesktop
     public bool AppsAreDark { get; set; }
 
     /// <summary>A window of a program, at a place on the screen, showing a fixture picture (its pixels from the window's top left).</summary>
-    public FakeWindow AddWindow(string programFile, ScreenRect place, string? picture = null)
+    /// <param name="processId">The process of another window, for a second window of the same program; by default a process of its own.</param>
+    public FakeWindow AddWindow(string programFile, ScreenRect place, string? picture = null, int? processId = null)
     {
-        var window = new FakeWindow(_windows.Count + 100, _nextProcess++, programFile, place, picture);
-        _windows.Insert(0, window);   // the newest window is in front
+        var window = new FakeWindow(_nextHandle++, processId ?? _nextProcess++, programFile, place, picture);
+        lock (_windows) _windows.Insert(0, window);   // the newest window is in front
         return window;
     }
+
+    /// <summary>A window comes to the front, as when the reader clicks it or switches to it.</summary>
+    public void ComesToTheFront(FakeWindow window)
+    {
+        lock (_windows)
+        {
+            _windows.Remove(window);
+            _windows.Insert(0, window);
+        }
+        Changed(WindowChange.CameToFront, window);
+    }
+
+    public void Minimized(FakeWindow window) => Changed(WindowChange.Minimized, window);
+
+    /// <summary>A window is closed: gone from the screen, and, as Windows tells it, of no process any more.</summary>
+    public void Closed(FakeWindow window)
+    {
+        lock (_windows) _windows.Remove(window);
+        Changed(WindowChange.Closed, window with { ProcessId = 0 });
+    }
+
+    private void Changed(WindowChange change, FakeWindow window) =>
+        Listener.OnWindow(new WindowEvent(change, new DesktopWindow(window.Handle, window.ProcessId)));
 
     /// <summary>A fixture picture from the tests' Pictures folder.</summary>
     public static string Picture(string name) => Path.Combine(AppContext.BaseDirectory, "Pictures", name);
 
     public HookAnswer Mouse(MouseAction action, int x, int y) => Listener.OnMouse(new MouseEvent(action, new ScreenPoint(x, y)));
 
-    public HookAnswer Key(int key, bool down) => Listener.OnKey(new KeyEvent(key, down));
+    public HookAnswer Key(int key, bool down)
+    {
+        var answer = Listener.OnKey(new KeyEvent(key, down));
+        // Windows counts a key down or up once the hooks have let it through, after they heard it.
+        if (answer == HookAnswer.LetThrough)
+            lock (_keysDown)
+                if (down) _keysDown.Add(key);
+                else _keysDown.Remove(key);
+        return answer;
+    }
+
+    /// <summary>A key pressed and let go; what the hooks answered to each.</summary>
+    public (HookAnswer Down, HookAnswer Up) Press(int key) => (Key(key, down: true), Key(key, down: false));
+
+    /// <summary>
+    /// A key let go where the hooks hear no key, as on the lock screen (Win+L, Ctrl+Alt+Del):
+    /// Windows knows it is up, and the hooks never heard it go.
+    /// </summary>
+    public void LetGoUnheard(int key)
+    {
+        lock (_keysDown) _keysDown.Remove(key);
+    }
+
+    public bool IsKeyDown(int key)
+    {
+        // Shift, Ctrl and Alt are down when either side's key is, as Windows tells.
+        int[] keys = key switch
+        {
+            0x10 => [0x10, 0xA0, 0xA1],
+            0x11 => [0x11, 0xA2, 0xA3],
+            0x12 => [0x12, 0xA4, 0xA5],
+            _ => [key],
+        };
+        lock (_keysDown) return keys.Any(_keysDown.Contains);
+    }
 
     /// <summary>The pointer moves over a point, as it does before any click there.</summary>
     public HookAnswer MoveTo(int x, int y) => Mouse(MouseAction.Move, x, y);
@@ -96,28 +163,30 @@ public sealed class FakeDesktop : IDesktop
     public void StopHooks() => _listener = null;
 
     public DesktopWindow? WindowAt(ScreenPoint point) =>
-        _windows.FirstOrDefault(w => w.Place.Contains(point)) is { } window ? new DesktopWindow(window.Handle, window.ProcessId) : null;
+        Find(w => w.Place.Contains(point)) is { } window ? new DesktopWindow(window.Handle, window.ProcessId) : null;
 
     public string? ProgramFileOf(int processId) =>
-        _windows.FirstOrDefault(w => w.ProcessId == processId) is { } window ? $@"C:\Programs\{window.ProgramFile}" : null;
+        Find(w => w.ProcessId == processId) is { } window ? $@"C:\Programs\{window.ProgramFile}" : null;
 
-    public ScreenRect? PlaceOf(nint window) => _windows.FirstOrDefault(w => w.Handle == window)?.Place;
+    public ScreenRect? PlaceOf(nint window) => Find(w => w.Handle == window)?.Place;
 
     public ScreenPicture? PictureOf(nint window)
     {
         Interlocked.Increment(ref _picturesTaken);
-        return _windows.FirstOrDefault(w => w.Handle == window) is { Picture: { } file } shown
+        return Find(w => w.Handle == window) is { Picture: { } file } shown
             ? new ScreenPicture(new Bitmap(file), shown.Place)
             : null;
     }
 
-    public void ShowPanel(ScreenRect readingWindow)
+    /// <summary>The frontmost window that matches; the reading side asks from several threads.</summary>
+    private FakeWindow? Find(Func<FakeWindow, bool> matches)
     {
-        PanelShown = true;
-        PanelShownBeside.Enqueue(readingWindow);
+        lock (_windows) return _windows.FirstOrDefault(matches);
     }
 
-    public void HidePanel() => PanelShown = false;
+    public void PutPanel(ScreenRect place) => _panel = new StrongBox<ScreenRect>(place);
+
+    public void HidePanel() => _panel = null;
 
     public void SendToPanel(string message) => SentToPanel.Enqueue(JsonDocument.Parse(message).RootElement.Clone());
 

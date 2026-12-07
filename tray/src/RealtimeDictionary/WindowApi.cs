@@ -78,6 +78,7 @@ internal sealed class WindowApi(
             ["panel.js"] = ("extension.panel.js", "text/javascript; charset=utf-8"),
             ["panel-position.js"] = ("extension.panel-position.js", "text/javascript; charset=utf-8"),
             ["page-highlight.js"] = ("extension.page-highlight.js", "text/javascript; charset=utf-8"),
+            ["explanation.js"] = ("extension.explanation.js", "text/javascript; charset=utf-8"),
         };
 
     /// <summary>How many Lookups a page of the Notebook's list holds.</summary>
@@ -425,7 +426,7 @@ internal sealed class WindowApi(
             companyKinds = ModelsApi.Kinds(),
             textSize = chosen.TextSize,
             sitesOff = settings.SitesOff.Now,
-            panelMoved = settings.PanelPlace.Now is not null,
+            panelMoved = settings.PanelPlace.IsMoved,
         };
     }
 

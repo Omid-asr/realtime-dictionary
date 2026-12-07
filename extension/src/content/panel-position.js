@@ -119,3 +119,24 @@ function placePanel(width, { column, sentence, word }, drawn) {
   }
   return { left, bottom: clear.top - PANEL_GAP_PX, room: Math.max(above, CARD_LEAST_ROOM_PX) };
 }
+
+/**
+ * Where a panel of a size is drawn for where it is wanted, counted from the window's left
+ * and top edges: moved as little as it takes to keep all of it inside the window. In a
+ * window too small for it, its top and its right end (where the close button is) are the
+ * parts that stay in sight.
+ *
+ * @param {PanelPosition | CardPlace} wanted
+ * @param {{ width: number, height: number }} size
+ * @param {{ width: number, height: number }} drawn  The part of the window the page is drawn in.
+ * @returns {{ left: number, top: number }}
+ */
+function drawnAt(wanted, { width, height }, drawn) {
+  const [left, top] = 'side' in wanted
+    ? [wanted.side === 'left' ? wanted.inset : drawn.width - wanted.inset - width, wanted.top]
+    : [wanted.left, 'top' in wanted ? wanted.top : wanted.bottom - height];   // a card above the sentence grows up
+  return {
+    left: Math.min(Math.max(0, left), drawn.width - width),
+    top: Math.max(0, Math.min(top, drawn.height - height)),
+  };
+}

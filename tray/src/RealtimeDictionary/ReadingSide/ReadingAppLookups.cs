@@ -21,7 +21,8 @@ namespace RealtimeDictionary.ReadingSide;
 /// </remarks>
 public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
 {
-    private const int VkControl = 0x11, VkLeftControl = 0xA2, VkRightControl = 0xA3;
+    /// <summary>Ctrl, by either side's key.</summary>
+    private const int VkControl = 0x11;
 
     /// <summary>How often a moving pointer may hand over a look at the process under it.</summary>
     private const long LookEveryMs = 100;
@@ -29,12 +30,10 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     /// <summary>The trigger a Ctrl+click is saved with, as on web pages.</summary>
     private const string CtrlClick = "ctrl-click";
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly IDesktop _desktop;
+    private readonly ReadingPanel _panel;
     private readonly ReadingApps _apps;
     private readonly TextRecognition _text;
     private readonly Spelling? _spelling;
@@ -46,7 +45,6 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     private readonly Task _worker;
 
     // The hooks' thread's own: read and written there only.
-    private bool _ctrlDown;
     private Press? _press;
     private long? _lookedAt;
 
@@ -72,6 +70,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         _settings = settings;
         _notebook = notebook;
         _logFile = logFile;
+        _panel = new ReadingPanel(desktop, settings, OnPanelClosed, HandOver);
         _worker = Task.Run(WorkAsync);
         _desktop.PanelMessage += OnPanelMessage;
         try
@@ -91,35 +90,30 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     private sealed record Press(DesktopWindow Window, string App, ScreenPoint Point, Task<ScreenPicture?> Picture);
 
     /// <summary>A Lookup on show in the panel.</summary>
+    /// <param name="Window">The reading app's window it was read in.</param>
+    /// <param name="Clicked">Where its word, sentence and column are on the screen.</param>
     /// <param name="Reading">Stops reading its replies (the Lookup itself goes on, and is saved).</param>
-    private sealed record Shown(int Id, ExplainRequest Request, nint Window, long ClickedAt, CancellationTokenSource Reading);
+    private sealed record Shown(int Id, ExplainRequest Request, DesktopWindow Window, ClickedText Clicked, CancellationTokenSource Reading);
 
-    public HookAnswer OnKey(KeyEvent e)
-    {
-        if (e.Key is VkControl or VkLeftControl or VkRightControl) _ctrlDown = e.Down;
-        return HookAnswer.LetThrough;
-    }
+    public HookAnswer OnKey(KeyEvent e) => _panel.OnKey(e);
+
+    public void OnWindow(WindowEvent e) => _panel.OnWindow(e);
 
     public HookAnswer OnMouse(MouseEvent e)
     {
         switch (e.Action)
         {
-            case MouseAction.Move:
-                if (_lookedAt is not { } lookedAt || Environment.TickCount64 - lookedAt >= LookEveryMs)
-                {
-                    _lookedAt = Environment.TickCount64;
-                    LookAtProcessAt(e.Point);
-                }
-                return HookAnswer.LetThrough;
+            case MouseAction.Move when _lookedAt is not { } lookedAt || Environment.TickCount64 - lookedAt >= LookEveryMs:
+                _lookedAt = Environment.TickCount64;
+                LookAtProcessAt(e.Point);
+                break;
 
-            case MouseAction.LeftDown:
-                var window = LookAtProcessAt(e.Point);
-                if (!_ctrlDown || _settings.Switches.Paused || window is null || _apps.Of(window.Value.ProcessId) is not { } app)
-                    return HookAnswer.LetThrough;
+            // A Ctrl+click in a reading app: its Lookup takes the panel's place, or, on no word, closes it.
+            // A press on the panel is the panel's, with Ctrl held or not: its page has it, and may drag the panel by it.
+            case MouseAction.LeftDown when !_panel.Holds(e.Point) && CtrlClickAt(e.Point) is { } press:
                 // A press whose release never came: its picture is let go.
                 if (_press is { } unreleased) HandOver(async () => (await unreleased.Picture)?.Dispose());
-                // Taken at once, beside the worker: a reading still under way for an earlier Lookup doesn't hold it up.
-                _press = new Press(window.Value, app, e.Point, Task.Run(() => TakePicture(window.Value.Window, app)));
+                _press = press;
                 return HookAnswer.Swallow;
 
             case MouseAction.LeftUp when _press is { } press:
@@ -128,10 +122,24 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
                 var clickedAt = Stopwatch.GetTimestamp();
                 HandOver(() => LookUpAsync(press, clickedAt));
                 return HookAnswer.Swallow;
-
-            default:
-                return HookAnswer.LetThrough;
         }
+        // All else is the panel's to hear, and reaches the programs as it would without the dictionary.
+        _panel.OnMouse(e);
+        return HookAnswer.LetThrough;
+    }
+
+    /// <summary>
+    /// The press of a Ctrl+click in a reading app, with the window's picture on its way; null
+    /// for any other press of the left button, or while the app is paused.
+    /// </summary>
+    private Press? CtrlClickAt(ScreenPoint point)
+    {
+        var window = LookAtProcessAt(point);
+        // Asked of Windows, not counted here: a Ctrl let go on the lock screen is up, though the hooks never heard it.
+        if (!_desktop.IsKeyDown(VkControl) || _settings.Switches.Paused || window is not { } clicked || _apps.Of(clicked.ProcessId) is not { } app)
+            return null;
+        // Taken at once, beside the worker: a reading still under way for an earlier Lookup doesn't hold it up.
+        return new Press(clicked, app, point, Task.Run(() => TakePicture(clicked.Window, app)));
     }
 
     /// <summary>The window under a point; a process not known yet, or not lately, is looked at off this thread.</summary>
@@ -195,16 +203,31 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
 
     /// <summary>
     /// Reads the word at the press and its sentence off the window's picture, and starts its
-    /// Lookup in the panel. A press on no word (empty space, a picture) does nothing.
+    /// Lookup in the panel. A press on no word (empty space, a picture) starts nothing, and
+    /// closes the panel, as any click outside it does.
     /// </summary>
     private async Task LookUpAsync(Press press, long clickedAt)
     {
+        var started = false;
+        try
+        {
+            started = await TryLookUpAsync(press, clickedAt);
+        }
+        finally
+        {
+            if (!started) _panel.CloseIfOpen();
+        }
+    }
+
+    /// <summary>The Lookup of a press; false when it starts none.</summary>
+    private async Task<bool> TryLookUpAsync(Press press, long clickedAt)
+    {
         var timer = Stopwatch.StartNew();
         using var picture = await press.Picture;
-        if (picture is null) return;
+        if (picture is null) return false;
         var pictureMs = timer.ElapsedMilliseconds;
 
-        var (area, scale) = TextRecognition.AreaAround(
+        var (area, scale, textColumn) = TextRecognition.AreaAround(
             picture, press.Point, _textHeights.TryGetValue(press.Window.Window, out var height) ? height : null);
         var lines = await _text.ReadAsync(picture, area, scale);
         var readMs = timer.ElapsedMilliseconds - pictureMs;
@@ -213,7 +236,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
 
         var found = PrintedText.Find(lines, press.Point, _spelling is { } spelling ? spelling.Knows : null);
         Log($"{press.App}: waited {pictureMs} ms for the picture after the release, read the text ×{scale} in {readMs} ms, {lines.Count} lines, word {found?.Word ?? "(none)"}");
-        if (found is null) return;
+        if (found is null) return false;
 
         var request = new ExplainRequest
         {
@@ -225,35 +248,31 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             Trigger = CtrlClick,
             ReadingApp = new InReadingApp(press.App),
         };
-        if (!request.IsValid) return;
-        Show(request, press.Window.Window, clickedAt);
+        if (!request.IsValid) return false;
+        // The paragraph's column: as wide as the clicked column of text, which runs between the
+        // page's gutters, so a short paragraph's column is the page's.
+        var paragraph = found.Place.Paragraph;
+        var column = paragraph with { Left = Math.Min(paragraph.Left, textColumn.Left), Right = Math.Max(paragraph.Right, textColumn.Right) };
+        return Show(request, press.Window, new ClickedText(column, found.Place.Sentence, found.Place.Word), clickedAt);
     }
 
-    /// <summary>Opens the panel for a Lookup, in place of what it showed, and shows its reply as it comes.</summary>
-    private void Show(ExplainRequest request, nint window, long clickedAt)
+    /// <summary>Opens the panel for a Lookup, in place of what it showed, and shows its reply as it comes; false when its window is gone.</summary>
+    private bool Show(ExplainRequest request, DesktopWindow window, ClickedText clicked, long clickedAt)
     {
-        if (_desktop.PlaceOf(window) is not { } place) return;
+        if (_desktop.PlaceOf(window.Window) is not { } place) return false;
         Shown shown;
+        Shown? replaced;
         lock (_shownLock)
         {
-            _shown?.Reading.Cancel();
-            _shown = shown = new Shown(++_lastId, request, window, clickedAt, new CancellationTokenSource());
+            replaced = _shown;
+            _shown = shown = new Shown(++_lastId, request, window, clicked, new CancellationTokenSource());
         }
-        var choices = _settings.Choices.Now;
-        Send(new
-        {
-            type = "open",
-            id = shown.Id,
-            word = request.Word,
-            language = choices.ExplanationLanguage,
-            textSize = choices.TextSize,
-            look = _desktop.AppsAreDark ? "dark" : "light",
-            sinceClickMs = (int)Stopwatch.GetElapsedTime(clickedAt).TotalMilliseconds,
-        });
-        _desktop.ShowPanel(place);
+        replaced?.Reading.Cancel();
+        _panel.Open(shown.Id, request.Word, clickedAt, window, place, clicked);
         _ = RelayAsync(shown, "reply", null, WhyNothingStarts() is { } why
             ? ExplainEvent.NoticeReply(why)
             : _lookups.ExplainAsync(request, shown.Reading.Token));
+        return true;
     }
 
     /// <summary>
@@ -269,10 +288,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         try
         {
             await foreach (var e in reply.WithCancellation(shown.Reading.Token))
-            {
-                if (!IsShown(shown)) return;
-                Send(new { type, id = shown.Id, what, @event = e });
-            }
+                if (!_panel.SendAbout(shown.Id, new { type, id = shown.Id, what, @event = e })) return;
         }
         catch (OperationCanceledException)
         {
@@ -280,9 +296,20 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         }
     }
 
-    private bool IsShown(Shown shown)
+    /// <summary>
+    /// The panel closed: its Lookup's reply is no longer read (the Lookup itself goes on, and
+    /// is saved). Maybe on the hooks' thread, so what stopping the reading sets off runs elsewhere.
+    /// </summary>
+    private void OnPanelClosed(int id)
     {
-        lock (_shownLock) return _shown == shown;
+        Shown? closed;
+        lock (_shownLock)
+        {
+            if (_shown?.Id != id) return;
+            closed = _shown;
+            _shown = null;
+        }
+        ThreadPool.QueueUserWorkItem(_ => closed.Reading.Cancel());
     }
 
     /// <summary>What the reader did in the panel.</summary>
@@ -303,17 +330,17 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
 
         switch (said.Type)
         {
+            case "size":
+                _panel.Sized(shown.Id, said.Width, said.Height, said.Left, said.Top);
+                break;
             case "close":
-                lock (_shownLock)
-                {
-                    if (_shown != shown) return;
-                    _shown = null;
-                }
-                shown.Reading.Cancel();
-                _desktop.HidePanel();
+                _panel.Close(shown.Id);
+                break;
+            case "drag":
+                _panel.DragMayStart(shown.Id);
                 break;
             case "retry":
-                Show(shown.Request, shown.Window, Stopwatch.GetTimestamp());
+                Show(shown.Request, shown.Window, shown.Clicked, Stopwatch.GetTimestamp());
                 break;
             case "more" or "another-meaning" when said.LookupId is { } lookupId:
                 var reply = WhyNothingStarts() is { } why ? ExplainEvent.NoticeReply(why)
@@ -329,9 +356,8 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     }
 
     /// <summary>A message from the panel's page.</summary>
-    private sealed record PanelMessage(string? Type, int Id, Guid? LookupId, int? FirstWordsMs, int? FirstViewMs);
-
-    private void Send(object message) => _desktop.SendToPanel(JsonSerializer.Serialize(message, Json));
+    private sealed record PanelMessage(
+        string? Type, int Id, Guid? LookupId, int? FirstWordsMs, int? FirstViewMs, double? Width, double? Height, double? Left, double? Top);
 
     private void Log(string line)
     {

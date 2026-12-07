@@ -1,6 +1,5 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -12,7 +11,8 @@ namespace RealtimeDictionary.Ui;
 /// The panel of the Windows reading apps: a window on top of the others that a click never
 /// activates, so the reading app keeps the keyboard focus, and which is not on the taskbar or
 /// in Alt+Tab. It shows the page the tray app serves at /app/panel, which runs the extension's
-/// own panel script (see Pages/windows-panel.js for the messages between the two).
+/// own panel script (see Pages/windows-panel.js for the messages between the two). It stands
+/// where the reading side puts it (<see cref="ReadingSide.ReadingPanel"/>).
 /// </summary>
 /// <remarks>
 /// Checked by hand in Milestone 2's first ticket: with these styles, clicking the page's text,
@@ -21,9 +21,6 @@ namespace RealtimeDictionary.Ui;
 /// </remarks>
 internal sealed class PanelWindow : Form
 {
-    /// <summary>How far, in CSS pixels, the panel keeps from the reading app's window's edges, as the browser's panel does from the page's.</summary>
-    private const int Gap = 16;
-
     private readonly TrayServer _server;
     private readonly string _dataFolder;
     private readonly WebView2 _view;
@@ -33,13 +30,10 @@ internal sealed class PanelWindow : Form
     private readonly List<string> _waiting = [];
     private bool _pageReady;
 
-    /// <summary>The reading app's window the panel is to stand beside, until the page says how big the panel is.</summary>
-    private ScreenRect? _beside;
+    /// <summary>Where the panel was last put; null while it is hidden.</summary>
+    private ScreenRect? _at;
 
-    /// <summary>Whether the page has said how big the panel it shows now is, since the panel was last asked to show.</summary>
-    private bool _sized;
-
-    /// <summary>A message from the page that is not about the window itself: the reader clicked ✕ or a link.</summary>
+    /// <summary>A message from the page: how big the panel is, or what the reader did in it.</summary>
     public event Action<string>? PageMessage;
 
     public PanelWindow(TrayServer server, string dataFolder)
@@ -81,16 +75,17 @@ internal sealed class PanelWindow : Form
         else _waiting.Add(message);
     }
 
-    /// <summary>Shows the panel beside a reading app's window, as soon as the page says how big what it shows is.</summary>
-    public void ShowBeside(ScreenRect readingWindow)
+    /// <summary>Puts the panel at a place on the screen, and shows it there if it was hidden, without activating it.</summary>
+    public void PutAt(ScreenRect place)
     {
-        _beside = readingWindow;
-        _sized = false;
+        _at = place;
+        Bounds = new Rectangle(place.Left, place.Top, place.Width, place.Height);
+        if (!Visible) Show();
     }
 
     public void HidePanel()
     {
-        _beside = null;
+        _at = null;
         Hide();
     }
 
@@ -114,12 +109,16 @@ internal sealed class PanelWindow : Form
     protected override void WndProc(ref Message m)
     {
         const int MouseActivate = 0x21, NoActivateAnswer = 3;   // WM_MOUSEACTIVATE → MA_NOACTIVATE
+        const int DpiChanged = 0x02E0;                           // WM_DPICHANGED
         if (m.Msg == MouseActivate)
         {
             m.Result = NoActivateAnswer;
             return;
         }
         base.WndProc(ref m);
+        // Put on a monitor of another scaling, Windows sizes the window for it: the reading side
+        // already sized it for the monitor it is put on.
+        if (m.Msg == DpiChanged && _at is { } at) Bounds = new Rectangle(at.Left, at.Top, at.Width, at.Height);
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -132,67 +131,9 @@ internal sealed class PanelWindow : Form
     private void OnPageMessage(CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (!e.Source.StartsWith(AppPage.Address(_server), StringComparison.Ordinal)) return;
-        var message = e.WebMessageAsJson;
-        using (var json = JsonDocument.Parse(message))
-        {
-            var said = json.RootElement;
-            if (said.ValueKind != JsonValueKind.Object) return;
-            if (said.TryGetProperty("type", out var type) && type.GetString() == "size")
-            {
-                if (said.TryGetProperty("width", out var width) && width.TryGetInt32(out var cssWidth)
-                    && said.TryGetProperty("height", out var height) && height.TryGetInt32(out var cssHeight))
-                    Place(cssWidth, cssHeight);
-                return;
-            }
-        }
-        PageMessage?.Invoke(message);
-    }
-
-    /// <summary>
-    /// Puts the panel at the right edge of the reading app's window, inside it, as big as the
-    /// page says the panel is, or as tall as there is room for (the panel then scrolls); and
-    /// shows it the first time.
-    /// </summary>
-    private void Place(int cssWidth, int cssHeight)
-    {
-        if (_beside is not { } beside || cssWidth <= 0 || cssHeight <= 0) return;
-        var screen = Screen.FromRectangle(new Rectangle(beside.Left, beside.Top, beside.Width, beside.Height)).WorkingArea;
-        var scale = DpiOf(beside) / 96.0;
-        int Scaled(int css) => (int)Math.Round(css * scale);
-
-        var right = Math.Min(beside.Right, screen.Right) - Scaled(Gap);
-        var top = Math.Max(beside.Top, screen.Top) + Scaled(Gap);
-        var bottom = Math.Min(beside.Bottom, screen.Bottom) - Scaled(Gap);
-        var width = Scaled(cssWidth);
-        var height = Math.Max(Scaled(80), Math.Min(Scaled(cssHeight), bottom - top));
-        Bounds = new Rectangle(right - width, top, width, height);
-        if (!_sized || !Visible)
-        {
-            _sized = true;
-            Show();
-        }
-    }
-
-    /// <summary>The scaling of the monitor most of a window is on, as dots per inch.</summary>
-    private static int DpiOf(ScreenRect window)
-    {
-        var rect = new Rect { Left = window.Left, Top = window.Top, Right = window.Right, Bottom = window.Bottom };
-        var monitor = MonitorFromRect(ref rect, 2);   // MONITOR_DEFAULTTONEAREST
-        return GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 ? (int)dpi : 96;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Rect
-    {
-        public int Left, Top, Right, Bottom;
+        PageMessage?.Invoke(e.WebMessageAsJson);
     }
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromRect(ref Rect rect, uint flags);
-
-    [DllImport("shcore.dll")]
-    private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
 }

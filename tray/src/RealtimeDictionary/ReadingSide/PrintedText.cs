@@ -7,6 +7,10 @@ public readonly record struct TextBox(double Left, double Top, double Right, dou
 {
     public double Width => Right - Left;
     public double Height => Bottom - Top;
+
+    /// <summary>The box around all of these.</summary>
+    public static TextBox Around(IEnumerable<TextBox> boxes) => boxes.Aggregate((all, box) => new TextBox(
+        Math.Min(all.Left, box.Left), Math.Min(all.Top, box.Top), Math.Max(all.Right, box.Right), Math.Max(all.Bottom, box.Bottom)));
 }
 
 /// <summary>A word as Windows' text recognition read it, with its box on the screen.</summary>
@@ -19,7 +23,11 @@ public sealed record ReadLine(IReadOnlyList<ReadWord> Words);
 /// <param name="WordStart">Where the word starts in the sentence.</param>
 /// <param name="Before">A little of the text before the sentence, in the same paragraph.</param>
 /// <param name="After">A little of the text after it.</param>
-public sealed record PointedText(string Word, int WordStart, string Sentence, string Before, string After);
+/// <param name="Place">Where the word, its sentence and its paragraph are on the screen.</param>
+public sealed record PointedText(string Word, int WordStart, string Sentence, string Before, string After, PointedPlace Place);
+
+/// <summary>Where a pointed word, its sentence and its paragraph are on the screen: the boxes around what was read of each.</summary>
+public sealed record PointedPlace(TextBox Paragraph, TextBox Sentence, TextBox Word);
 
 /// <summary>
 /// Finds the word under the pointer and its sentence in the lines text recognition read off a
@@ -155,10 +163,15 @@ public static class PrintedText
 
         var before = string.Join(' ', tokens.Take(start).Select(t => t.Text));
         var after = string.Join(' ', tokens.Skip(end + 1).Select(t => t.Text));
+        var place = new PointedPlace(
+            TextBox.Around(block.Select(b => new TextBox(segments[b].Left, segments[b].Top, segments[b].Right, segments[b].Bottom))),
+            TextBox.Around(tokens[start..(end + 1)].SelectMany(t => t.Boxes)),
+            TextBox.Around(target.Boxes));
         return new PointedText(
             word.Value, wordStart, sentence.ToString(),
             before.Length > ContextLength ? before[^ContextLength..] : before,
-            after.Length > ContextLength ? after[..ContextLength] : after);
+            after.Length > ContextLength ? after[..ContextLength] : after,
+            place);
     }
 
     /// <summary>

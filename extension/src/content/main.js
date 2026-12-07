@@ -13,12 +13,6 @@
 // otherwise make up clicks and key presses that start paid Lookups, or turn Dictionary
 // Mode on for every page.
 
-/** The label of the one line that answers Another meaning when the sentence allows no other reading. */
-const NO_OTHER_READING = 'NO OTHER READING';
-
-/** The label of the one line that answers Explain when the text isn't English, or is no language at all. */
-const NO_EXPLANATION = 'NO EXPLANATION';
-
 /** The label of a Translation's one line, which arrives in pieces. */
 const IN_PERSIAN = 'IN PERSIAN';
 
@@ -421,66 +415,42 @@ function askToExplain(lookup, clickedAt) {
   lookup.port = port;
 
   const since = () => Math.round(performance.now() - clickedAt);
+  const explanation = explanationIn(panel, {
+    since,
+    speak: (language) => speakAsAnswered(panel, language),
+    sentence: { text: pointed.sentence, lightUp: (spans) => lightUp(lookup, spans), lit: () => lookup.lit },
+    ask: (what, lookupId, reader) => askByLink(lookup, what, lookupId, reader),
+    stopAsking: (what) => {
+      const asked = lookup.asked[what];
+      if (!asked) return false;
+      asked.disconnect();
+      lookup.asked[what] = null;
+      return true;
+    },
+    // Only this script saw both the click and the words on screen.
+    sendTiming: (timing) => port.postMessage({ type: 'timing', ...timing }),
+  });
   let answered = false;
-  let repeat = false;
-  /** Whether the reply has said that the text can't be explained: what follows that line is no answer. */
-  let saidNoExplanation = false;
-  /** When the first words were put on screen. @type {number | null} */
-  let firstWordsMs = null;
   port.onMessage.addListener((event) => {
     if (current?.port !== port) return;
     if (event.type === 'received') {
       panel.host.dataset.relayMs = String(since());
-    } else if (event.type === 'start') {
-      repeat = event.repeat === true;
-      speakAsAnswered(panel, event.language);
-    } else if (event.type === 'line') {
-      firstWordsMs ??= since();
-      panel.host.dataset.firstWordsMs = String(firstWordsMs);
-      if (event.label === NO_EXPLANATION) {
-        saidNoExplanation = true;
-        lightUp(lookup, []);
-        panel.noExplanation(event.text);
-      } else if (!saidNoExplanation) {
-        showExplanationLine(lookup, event);
-      }
-    } else if (event.type === 'restart') {
-      // The model wrote its answer a second time; the later one is the one that counts.
-      saidNoExplanation = false;
-      panel.startOver();
-      lightUp(lookup, []);
-    } else if (event.type === 'end') {
-      answered = true;
-      const firstViewMs = since();
-      panel.host.dataset.allMs = String(firstViewMs);
-      if (!saidNoExplanation) showEnd(lookup, event);
-      panel.offerTurnOff();
-      // Only this script saw both the click and the words on screen. A repeat was no wait
-      // for Claude, so it says nothing about speed.
-      if (event.saved && event.lookupId && !repeat && firstWordsMs !== null) {
-        port.postMessage({ type: 'timing', lookupId: event.lookupId, firstWordsMs, firstViewMs });
-      }
     } else if (event.type === 'notice' && (event.kind === 'paused' || event.kind === 'site-off')) {
       // This page's copy of the settings was older than the reader's Pause, or than the site
       // turned off: no panel, as if the copy had been right, and the copy is read again.
       answered = true;
       closePanel();
       refreshSettings();
-    } else if (event.type === 'notice') {
-      answered = true;
-      noAnswer(event.kind);
+    } else {
+      if (event.type === 'end' || event.type === 'notice') answered = true;
+      explanation(event);
+      if (event.type === 'end') panel.offerTurnOff();
     }
   });
   port.onDisconnect.addListener(() => {
     // Only a background script that went away mid-answer is a failure.
-    if (current?.port === port && !answered) noAnswer('failed');
+    if (current?.port === port && !answered) explanation({ type: 'notice', kind: 'failed' });
   });
-
-  /** @param {string} kind */
-  function noAnswer(kind) {
-    lightUp(lookup, []);
-    panel.showNotice(kind);
-  }
 
   // Only what the tray app asks for goes on; where the word is in the page stays here.
   const { word, wordStart, sentence, before, after } = pointed;
@@ -602,33 +572,6 @@ function lightUp(lookup, spans) {
 }
 
 /**
- * Puts a line of an Explanation into the panel, and lights up the Expression in the
- * page when the line says where it is.
- *
- * @param {LookupOnScreen} lookup
- * @param {{ label: string, text: string, shown?: string, spans?: unknown }} line
- */
-function showExplanationLine(lookup, line) {
-  showLine(lookup.panel, line);
-  if (line.label === 'HIGHLIGHT') lightUp(lookup, spansIn(line.spans, lookup.pointed.sentence));
-}
-
-/**
- * Shows how an Explanation ended. A saved one gets the saved line and the two links; a
- * name, which is not saved, gets only «این معنی نیست؟». What the links ask for is asked
- * by the id the end gives.
- *
- * @param {LookupOnScreen} lookup
- * @param {{ saved?: boolean, lookupId?: unknown }} end
- */
-function showEnd(lookup, { saved, lookupId }) {
-  if (saved) lookup.panel.showSaved();
-  if (typeof lookupId !== 'string') return;
-  if (saved) lookup.panel.offerMore(() => askForMore(lookup, lookupId));
-  lookup.panel.offerAnotherMeaning(() => askForAnotherMeaning(lookup, lookupId));
-}
-
-/**
  * Asks what one of the links under the answer on screen asks for, by the id the answer's
  * end gave, over a channel of its own: the one the Explanation came on may be closed by
  * now, with the background script asleep.
@@ -636,10 +579,9 @@ function showEnd(lookup, { saved, lookupId }) {
  * @param {LookupOnScreen} lookup
  * @param {'more' | 'another-meaning'} what
  * @param {string} lookupId
- * @param {(event: any) => void} onEvent  Called with each event of the reply, up to and with its end.
- * @param {(kind: string) => void} onNoAnswer  Called once, in place of an end, when no whole answer came.
+ * @param {LinkReplyView} view  What shows the reply.
  */
-function askByLink(lookup, what, lookupId, onEvent, onNoAnswer) {
+function askByLink(lookup, what, lookupId, { onEvent, onNoAnswer }) {
   /** @type {chrome.runtime.Port} */
   let port;
   try {
@@ -675,108 +617,6 @@ function askByLink(lookup, what, lookupId, onEvent, onNoAnswer) {
     onNoAnswer('failed');
   });
   port.postMessage({ type: what, lookupId });
-}
-
-/**
- * Asks for More of the Lookup on screen and shows it under the meaning as it arrives.
- *
- * @param {LookupOnScreen} lookup
- * @param {string} lookupId
- */
-function askForMore(lookup, lookupId) {
-  const { panel } = lookup;
-  askByLink(lookup, 'more', lookupId, (event) => {
-    if (event.type === 'line') showLine(panel, event);
-    else if (event.type === 'restart') panel.moreStartsOver();
-  }, (kind) => panel.moreFailed(kind));
-}
-
-/**
- * Asks for another meaning of the Lookup on screen: the reader says the answer on show
- * is not it. The new Explanation takes its place, line by line as it arrives, in the
- * panel and in the page. When none comes, or the sentence allows no other reading, the
- * answer the reader asked about is on show again, with one line saying so.
- *
- * @param {LookupOnScreen} lookup
- * @param {string} lookupId
- */
-function askForAnotherMeaning(lookup, lookupId) {
-  const { panel } = lookup;
-  // An Example still on its way is of the meaning the reader has just rejected.
-  if (lookup.asked.more) {
-    lookup.asked.more.disconnect();
-    lookup.asked.more = null;
-    panel.dropMore();
-  }
-
-  const litBefore = lookup.lit;
-  /** Whether the new Explanation has taken the place of the answer the reader asked about. */
-  let replaced = false;
-  /** Whether the reply has said that the sentence allows no other reading: what follows that line is no answer. */
-  let saidNoOtherReading = false;
-  const backToTheAnswerBefore = () => {
-    if (replaced) lightUp(lookup, litBefore);
-    replaced = false;
-  };
-
-  askByLink(lookup, 'another-meaning', lookupId, (event) => {
-    if (event.type === 'line' && event.label === NO_OTHER_READING) {
-      saidNoOtherReading = true;
-      panel.noOtherMeaning(event.text);
-      backToTheAnswerBefore();
-    } else if (event.type === 'line' && !saidNoOtherReading) {
-      if (!replaced) {
-        replaced = true;
-        panel.anotherMeaningStarts();
-        lightUp(lookup, []);
-      }
-      showExplanationLine(lookup, event);
-    } else if (event.type === 'restart') {
-      // The model wrote its answer a second time; the later one is the one that counts.
-      saidNoOtherReading = false;
-      if (!replaced) return;
-      panel.startOver();
-      lightUp(lookup, []);
-    } else if (event.type === 'end' && replaced) {
-      panel.anotherMeaningIsWhole();
-      showEnd(lookup, event);
-    }
-  }, (kind) => {
-    panel.anotherMeaningFailed(kind);
-    backToTheAnswerBefore();
-  });
-}
-
-/**
- * Puts a labelled line of a reply into the panel.
- *
- * @param {ReturnType<typeof openPanel>} panel
- * @param {{ label: string, text: string, shown?: string, spans?: unknown }} line
- */
-function showLine(panel, { label, text, shown, spans }) {
-  panel.addLine(label, text, { shown, marks: label === 'EXAMPLE' ? spansIn(spans, text) : [] });
-}
-
-/**
- * The places the tray app named in a text (the reader's sentence, or an Example), as
- * [start, length] in the order they stand, without any that can't be a stretch of it.
- *
- * @param {unknown} given
- * @param {string} text
- * @returns {[number, number][]}
- */
-function spansIn(given, text) {
-  if (!Array.isArray(given)) return [];
-  /** @type {[number, number][]} */
-  const spans = [];
-  for (const span of given) {
-    if (!Array.isArray(span)) continue;
-    const [start, length] = span;
-    if (Number.isInteger(start) && Number.isInteger(length) && start >= 0 && length > 0 && start + length <= text.length) {
-      spans.push([start, length]);
-    }
-  }
-  return spans.sort((a, b) => a[0] - b[0]);
 }
 
 /** Closes the panel, with the Lookup or the Translation it shows: what is on its way for it is no longer waited for. */
