@@ -124,10 +124,11 @@ internal sealed class ReadingPanel
     /// how big the panel is and where it goes; until then, a panel on show stands where it is,
     /// and a press on it is the panel's.
     /// </summary>
+    /// <param name="sentence">The Lookup's sentence, which the page counts the places to light up in.</param>
     /// <param name="clickedAt">When the reader clicked, as <see cref="Stopwatch.GetTimestamp"/> counts.</param>
     /// <param name="readingWindow">The reading app's window the Lookup was read in.</param>
     /// <param name="readingPlace">Where that window is on the screen.</param>
-    public void Open(int id, string word, long clickedAt, DesktopWindow readingWindow, ScreenRect readingPlace, ClickedText clicked)
+    public void Open(int id, string word, string sentence, long clickedAt, DesktopWindow readingWindow, ScreenRect readingPlace, ClickedText clicked)
     {
         // Where the reader left the last panel, if a monitor still shows it; otherwise its own place.
         var placed = _settings.PanelPlace.InReadingApps is { } kept && _desktop.Monitors.Any(m => m.WorkingArea.Contains(kept)) ? kept : (ScreenPoint?)null;
@@ -139,6 +140,7 @@ internal sealed class ReadingPanel
             type = "open",
             id,
             word,
+            sentence,
             language = choices.ExplanationLanguage,
             textSize = choices.TextSize,
             look = _desktop.AppsAreDark ? "dark" : "light",
@@ -398,16 +400,20 @@ internal sealed class ReadingPanel
     /// Something happened to a window, on the thread that hears it. The panel closes when its
     /// reading app's window is minimized or closed, and when another program, the dictionary's
     /// own windows too, comes to the front (a window of the reading app's own, such as its
-    /// dialog, leaves it open).
+    /// dialog, leaves it open). A card stays where it opened when the reading app's window
+    /// moves: it can't follow the text.
     /// </summary>
     public void OnWindow(WindowEvent e)
     {
         Showing? shown;
         lock (_lock) shown = _showing;
         if (shown is null) return;
-        var closes = e.Change == WindowChange.CameToFront
-            ? e.Window.ProcessId != shown.ReadingWindow.ProcessId
-            : e.Window.Window == shown.ReadingWindow.Window;
+        var closes = e.Change switch
+        {
+            WindowChange.CameToFront => e.Window.ProcessId != shown.ReadingWindow.ProcessId,
+            WindowChange.Minimized or WindowChange.Closed => e.Window.Window == shown.ReadingWindow.Window,
+            _ => false,
+        };
         if (closes) Close(shown.Id);
     }
 

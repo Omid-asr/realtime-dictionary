@@ -63,6 +63,15 @@ public sealed class FakeDesktop : IDesktop
 
     public void Minimized(FakeWindow window) => Changed(WindowChange.Minimized, window);
 
+    /// <summary>A window is moved or sized, or Windows only says it may have been: it stands at a place now, maybe where it stood.</summary>
+    public FakeWindow Moved(FakeWindow window, ScreenRect to)
+    {
+        var moved = window with { Place = to };
+        lock (_windows) _windows[_windows.FindIndex(w => w.Handle == window.Handle)] = moved;
+        Changed(WindowChange.Moved, moved);
+        return moved;
+    }
+
     /// <summary>A window is closed: gone from the screen, and, as Windows tells it, of no process any more.</summary>
     public void Closed(FakeWindow window)
     {
@@ -165,6 +174,11 @@ public sealed class FakeDesktop : IDesktop
     public DesktopWindow? WindowAt(ScreenPoint point) =>
         Find(w => w.Place.Contains(point)) is { } window ? new DesktopWindow(window.Handle, window.ProcessId) : null;
 
+    public DesktopWindow? WindowInFront()
+    {
+        lock (_windows) return _windows.FirstOrDefault() is { } front ? new DesktopWindow(front.Handle, front.ProcessId) : null;
+    }
+
     public string? ProgramFileOf(int processId) =>
         Find(w => w.ProcessId == processId) is { } window ? $@"C:\Programs\{window.ProgramFile}" : null;
 
@@ -189,6 +203,14 @@ public sealed class FakeDesktop : IDesktop
     public void HidePanel() => _panel = null;
 
     public void SendToPanel(string message) => SentToPanel.Enqueue(JsonDocument.Parse(message).RootElement.Clone());
+
+    /// <summary>The places lit up over the windows now; null while nothing is.</summary>
+    public IReadOnlyList<ScreenRect>? Highlight => _highlight;
+    private volatile IReadOnlyList<ScreenRect>? _highlight;
+
+    public void ShowHighlight(IReadOnlyList<ScreenRect> places) => _highlight = [.. places];
+
+    public void HideHighlight() => _highlight = null;
 
     public event Action<string>? PanelMessage;
 }

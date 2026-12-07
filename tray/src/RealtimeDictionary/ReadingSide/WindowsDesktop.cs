@@ -10,8 +10,8 @@ namespace RealtimeDictionary.ReadingSide;
 /// <summary>
 /// The reading side's one edge to Windows itself: the low-level mouse and keyboard hooks, on a
 /// thread of their own with its own message loop, and what happens to the windows, on another;
-/// which window is where and what program it is; pictures of windows; and the panel window,
-/// which lives on the app's window thread.
+/// which window is where and what program it is; pictures of windows; and the panel window and
+/// the highlight's, which live on the app's window thread.
 /// </summary>
 public sealed class WindowsDesktop : IDesktop, IDisposable
 {
@@ -20,6 +20,7 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
 
     private readonly System.Windows.Forms.Control _windowThread;
     private Ui.PanelWindow? _panel;
+    private Ui.HighlightWindow? _highlight;
 
     /// <summary>The threads the hooks are called on, through their message loops; null while there are no hooks.</summary>
     private LoopThread? _hooks, _windowEvents;
@@ -31,7 +32,10 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     /// <summary>The panel window's handle, which the window events leave out: it never takes the focus, and is no program of the reader's.</summary>
     private nint _panelWindow;
 
-    private const uint EventForeground = 0x0003, EventMinimizeStart = 0x0016, EventDestroy = 0x8001;
+    /// <summary>The highlight window's handle, which the window events leave out too.</summary>
+    private nint _highlightWindow;
+
+    private const uint EventForeground = 0x0003, EventMinimizeStart = 0x0016, EventDestroy = 0x8001, EventLocationChange = 0x800B;
     /// <summary>
     /// WINEVENT_OUTOFCONTEXT: told through the message loop of the thread that asked, for every
     /// program's windows, the dictionary's own among them (its window coming to the front
@@ -42,12 +46,14 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     /// <param name="windowThread">A control of the app's window thread: the panel window is made and used there.</param>
     public WindowsDesktop(System.Windows.Forms.Control windowThread) => _windowThread = windowThread;
 
-    /// <summary>Makes the panel window, hidden, with its page loading; on the window thread, once the server listens.</summary>
+    /// <summary>Makes the panel window, hidden, with its page loading, and the highlight's; on the window thread, once the server listens.</summary>
     public void StartPanel(TrayServer server, string dataFolder) => OnWindowThread(() =>
     {
         _panel = new Ui.PanelWindow(server, dataFolder);
         _panel.PageMessage += message => PanelMessage?.Invoke(message);
         Volatile.Write(ref _panelWindow, _panel.Handle);
+        _highlight = new Ui.HighlightWindow();
+        Volatile.Write(ref _highlightWindow, _highlight.Handle);
         _ = _panel.StartAsync();
     });
 
@@ -76,11 +82,25 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
 
     public void SendToPanel(string message) => OnWindowThread(() => _panel?.Send(message));
 
+    // Always posted, also from the window thread itself: the reading side asks under a lock the hooks' thread waits on.
+    public void ShowHighlight(IReadOnlyList<ScreenRect> places) => LaterOnWindowThread(() =>
+    {
+        if (_highlight is not null && _panel is not null) _highlight.LightUp(places, under: _panel.Handle);
+    });
+
+    public void HideHighlight() => LaterOnWindowThread(() => _highlight?.HideHighlight());
+
     private void OnWindowThread(Action action)
     {
         if (_windowThread.IsDisposed) return;
         if (_windowThread.InvokeRequired) _windowThread.BeginInvoke(action);
         else action();
+    }
+
+    /// <summary>Does something on the window thread after what it is doing now, in the order asked.</summary>
+    private void LaterOnWindowThread(Action action)
+    {
+        if (!_windowThread.IsDisposed) _windowThread.BeginInvoke(action);
     }
 
     public void StartHooks(IHookListener listener)
@@ -129,7 +149,10 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
         throw new Win32Exception(error);
     }
 
-    /// <summary>Asks Windows to tell of windows coming to the front, minimized and closed, in every program; on the thread that will be told. Gives back what stops it.</summary>
+    /// <summary>
+    /// Asks Windows to tell of windows coming to the front, minimized, closed, and moved or
+    /// sized, in every program; on the thread that will be told. Gives back what stops it.
+    /// </summary>
     private Action HookWindowEvents()
     {
         _windowProc = OnWindowEvent;
@@ -138,6 +161,7 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
             SetWinEventHook(EventForeground, EventForeground, 0, _windowProc, 0, 0, WinEventFlags),
             SetWinEventHook(EventMinimizeStart, EventMinimizeStart, 0, _windowProc, 0, 0, WinEventFlags),
             SetWinEventHook(EventDestroy, EventDestroy, 0, _windowProc, 0, 0, WinEventFlags),
+            SetWinEventHook(EventLocationChange, EventLocationChange, 0, _windowProc, 0, 0, WinEventFlags),
         ];
         void Unhook()
         {
@@ -253,15 +277,22 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
         return CallNextHookEx(0, code, message, data);
     }
 
-    /// <summary>A window came to the front, began to minimize, or was destroyed; on the window events' thread.</summary>
+    /// <summary>A window came to the front, began to minimize, was destroyed, or moved or changed size; on the window events' thread.</summary>
     private void OnWindowEvent(nint hook, uint kind, nint window, int part, int child, uint thread, uint time)
     {
-        // OBJID_WINDOW, CHILDID_SELF: the window itself, not a part of it.
-        if (window == 0 || part != 0 || child != 0 || window == Volatile.Read(ref _panelWindow) || _listener is not { } listener) return;
+        // OBJID_WINDOW, CHILDID_SELF: the window itself, not a part of it (the pointer's moves are told of too, with no window).
+        if (window == 0 || part != 0 || child != 0 || _listener is not { } listener) return;
+        if (window == Volatile.Read(ref _panelWindow) || window == Volatile.Read(ref _highlightWindow)) return;
         try
         {
             switch (kind)
             {
+                case EventLocationChange:
+                    // Its own windows' moves are told of too: only a top-level window's place is the reading side's (GA_ROOT).
+                    if (GetAncestor(window, 2) != window) break;
+                    GetWindowThreadProcessId(window, out var movedProcess);
+                    listener.OnWindow(new WindowEvent(WindowChange.Moved, new DesktopWindow(window, (int)movedProcess)));
+                    break;
                 case EventForeground or EventMinimizeStart:
                     GetWindowThreadProcessId(window, out var processId);
                     var change = kind == EventForeground ? WindowChange.CameToFront : WindowChange.Minimized;
@@ -288,6 +319,14 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
         if (window == 0) return null;
         GetWindowThreadProcessId(window, out var processId);
         return processId == 0 ? null : new DesktopWindow(window, (int)processId);
+    }
+
+    public DesktopWindow? WindowInFront()
+    {
+        var window = GetForegroundWindow();
+        if (window == 0) return null;
+        GetWindowThreadProcessId(window, out var processId);
+        return new DesktopWindow(window, (int)processId);
     }
 
     public string? ProgramFileOf(int processId)
@@ -389,7 +428,11 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     public void Dispose()
     {
         StopHooks();
-        OnWindowThread(() => _panel?.Dispose());
+        OnWindowThread(() =>
+        {
+            _panel?.Dispose();
+            _highlight?.Dispose();
+        });
     }
 
     private delegate nint HookProc(int code, nint message, nint data);
@@ -475,6 +518,9 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
 
     [DllImport("user32.dll")]
     private static extern nint WindowFromPoint(NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
 
     [DllImport("user32.dll")]
     private static extern nint GetAncestor(nint window, uint flags);

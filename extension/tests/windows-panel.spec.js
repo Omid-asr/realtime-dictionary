@@ -293,6 +293,34 @@ test('Another meaning is asked of the tray app, and its reply takes the place of
   await expect(panel(page).locator('[data-field="saved"]')).not.toBeEmpty();
 });
 
+test.describe('the Expression lit up over the reading app', () => {
+  const lightUps = async (/** @type {import('@playwright/test').Page} */ page) =>
+    (await sentToTray(page)).filter((m) => m.type === 'light-up');
+  const WITH_SENTENCE = { ...OPEN, sentence: 'They offered him the job, but he turned it down.' };
+
+  test('the HIGHLIGHT line\'s places in the sentence are sent to the tray app to light up', async ({ page }) => {
+    await fromTray(page, WITH_SENTENCE, ...TURNED_DOWN.map(reply));
+
+    await expect.poll(() => lightUps(page)).toEqual([{ type: 'light-up', id: 1, spans: [[33, 6], [43, 4]] }]);
+  });
+
+  test('another meaning lights up its own Expression in place of the one before', async ({ page }) => {
+    await fromTray(page, WITH_SENTENCE, ...TURNED_DOWN.map(reply));
+
+    await panel(page).locator('[data-action="not-this-meaning"]').click();
+    await fromTray(page, ...DOWN_ALONE.map((event) => ({ type: 'link-reply', id: 1, what: 'another-meaning', event })));
+
+    await expect.poll(async () => (await lightUps(page)).map((m) => m.spans)).toEqual([[[33, 6], [43, 4]], [], [[43, 4]]]);
+  });
+
+  test('a notice in place of the answer lights nothing up', async ({ page }) => {
+    await fromTray(page, WITH_SENTENCE, reply({ type: 'notice', kind: 'failed' }));
+
+    await expect(panel(page).locator('[data-field="notice"]')).toBeVisible();
+    expect((await lightUps(page)).map((m) => m.spans)).toEqual([[]]);
+  });
+});
+
 test('"Couldn\'t explain this" asks the tray app to try again', async ({ page }) => {
   await fromTray(page, OPEN, reply({ type: 'notice', kind: 'failed' }));
 

@@ -12,8 +12,8 @@ const NO_OTHER_READING = 'NO OTHER READING';
 const NO_EXPLANATION = 'NO EXPLANATION';
 
 /**
- * The reader's sentence on a page, where the Expression is lit up as the answer says where it
- * is. The reading apps have none: their text is a picture on the screen.
+ * The reader's sentence, where the Expression is lit up as the answer says where it is: in
+ * the page itself, or, in the reading apps, by the tray app over the words it read off the screen.
  * @typedef {{ text: string, lightUp: (spans: [number, number][]) => void, lit: () => [number, number][] }} LitSentence
  */
 

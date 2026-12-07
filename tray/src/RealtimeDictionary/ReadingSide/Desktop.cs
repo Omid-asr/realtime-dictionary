@@ -26,6 +26,10 @@ public readonly record struct ScreenRect(int Left, int Top, int Right, int Botto
         return across + down;
     }
 
+    /// <summary>The rectangle around all of these.</summary>
+    public static ScreenRect Around(IEnumerable<ScreenRect> rects) => rects.Aggregate((all, r) => new ScreenRect(
+        Math.Min(all.Left, r.Left), Math.Min(all.Top, r.Top), Math.Max(all.Right, r.Right), Math.Max(all.Bottom, r.Bottom)));
+
     /// <summary>This rectangle moved as little as it takes to be whole inside an area; no wider or taller than it.</summary>
     public ScreenRect KeptOn(ScreenRect area)
     {
@@ -64,6 +68,8 @@ public enum WindowChange
     Minimized,
     /// <summary>It is gone: its process is no longer known (0).</summary>
     Closed,
+    /// <summary>It may have moved or changed size: Windows tells this of every window, maybe when it stays where it was.</summary>
+    Moved,
 }
 
 /// <summary>Something that happened to a top-level window.</summary>
@@ -108,7 +114,8 @@ public interface IDesktop
 {
     /// <summary>
     /// Starts the low-level mouse and keyboard hooks; every event goes to the listener first. The
-    /// listener also hears when a window comes to the front, is minimized or closes.
+    /// listener also hears when a window comes to the front, is minimized, closes, or moves or
+    /// changes size.
     /// </summary>
     void StartHooks(IHookListener listener);
 
@@ -120,6 +127,12 @@ public interface IDesktop
     /// other program: the hooks' thread asks it.
     /// </summary>
     DesktopWindow? WindowAt(ScreenPoint point);
+
+    /// <summary>
+    /// The top-level window in front, the one the keyboard types into, and its process; null when
+    /// none is. Answered at once, without asking any other program: the hooks' thread asks it.
+    /// </summary>
+    DesktopWindow? WindowInFront();
 
     /// <summary>
     /// The name of the program file a process runs, such as "Acrobat.exe"; null when Windows
@@ -161,6 +174,16 @@ public interface IDesktop
 
     /// <summary>Sends a message (JSON) to the panel's page.</summary>
     void SendToPanel(string message);
+
+    /// <summary>
+    /// Lights up these places of the screen over whatever is drawn there, in place of what was
+    /// lit before: a window on top of the others, under the panel, that never takes the focus and
+    /// that clicks and the wheel go through to the window under it. Never waits.
+    /// </summary>
+    void ShowHighlight(IReadOnlyList<ScreenRect> places);
+
+    /// <summary>Takes the highlight away. Never waits.</summary>
+    void HideHighlight();
 
     /// <summary>A message (JSON) from the panel's page: how big the panel is, or what the reader did in it.</summary>
     event Action<string>? PanelMessage;

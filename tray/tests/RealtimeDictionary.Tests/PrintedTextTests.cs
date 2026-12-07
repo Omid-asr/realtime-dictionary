@@ -93,6 +93,24 @@ public class PrintedTextTests
     }
 
     [Fact]
+    public void A_stretch_of_the_sentence_is_found_on_the_screen_a_word_broken_at_a_line_end_in_two_pieces()
+    {
+        var first = Line("At the end the systems operate with con-");
+        var second = Line("siderably greater nuance. I passed the door.", row: 1);
+        var found = PrintedText.Find([first, second], On(second, "siderably"))!;
+        TextBox BoxOf(ReadLine line, string word) => line.Words.First(w => w.Text == word).Box;
+        IReadOnlyList<TextBox> Find(string stretch) => found.Place.SentenceWords.BoxesOf(found.Sentence.IndexOf(stretch, StringComparison.Ordinal), stretch.Length);
+
+        // "con" on the first line, without the hyphen read after it; "siderably" on the second.
+        var con = BoxOf(first, "con-");
+        Assert.Equal([con with { Right = con.Left + 3 * LetterWidth }, BoxOf(second, "siderably")], Find("considerably"));
+        // A word read with its full stop, without it; two words on one line, as one, the space between too.
+        var nuance = BoxOf(second, "nuance.");
+        Assert.Equal([BoxOf(second, "greater") with { Right = nuance.Left + 6 * LetterWidth }], Find("greater nuance"));
+        Assert.Empty(found.Place.SentenceWords.BoxesOf(found.Sentence.Length, 4));
+    }
+
+    [Fact]
     public void A_line_whose_boxes_were_read_shorter_stays_in_its_sentence()
     {
         // Text recognition gives a line of the same print shorter boxes now and then (a line of a

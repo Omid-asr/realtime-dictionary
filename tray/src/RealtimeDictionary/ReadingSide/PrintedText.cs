@@ -27,7 +27,68 @@ public sealed record ReadLine(IReadOnlyList<ReadWord> Words);
 public sealed record PointedText(string Word, int WordStart, string Sentence, string Before, string After, PointedPlace Place);
 
 /// <summary>Where a pointed word, its sentence and its paragraph are on the screen: the boxes around what was read of each.</summary>
-public sealed record PointedPlace(TextBox Paragraph, TextBox Sentence, TextBox Word);
+/// <param name="SentenceWords">Where each word of the sentence is, to find a stretch of the sentence on the screen.</param>
+public sealed record PointedPlace(TextBox Paragraph, TextBox Sentence, TextBox Word, SentenceOnScreen SentenceWords);
+
+/// <summary>
+/// Where the words of a sentence read off the screen stand, so that a stretch of the sentence
+/// (an Expression's words, as [start, length] in its text) can be found on the screen again.
+/// </summary>
+public sealed class SentenceOnScreen
+{
+    private readonly IReadOnlyList<DrawnWord> _words;
+
+    internal SentenceOnScreen(IReadOnlyList<DrawnWord> words) => _words = words;
+
+    /// <summary>A word of the sentence: where its text is in the sentence's, and the pieces it was read from, one for each line it is on.</summary>
+    internal sealed record DrawnWord(int Start, int Length, IReadOnlyList<DrawnPiece> Pieces);
+
+    /// <summary>
+    /// A piece of a word, as read on one line: its box, and its line's top and bottom; it holds
+    /// so many of the word's characters, and was read as so many (a hyphen at a line end is read,
+    /// and taken out of the word).
+    /// </summary>
+    internal sealed record DrawnPiece(TextBox Box, double LineTop, double LineBottom, int Holds, int ReadAs);
+
+    /// <summary>
+    /// Where a stretch of the sentence is drawn: one box for each line it is on, across its
+    /// characters and as tall as the line, as a page lights up its text. A stretch that holds
+    /// part of a word read as one (a word with its full stop) gets that part, by its characters.
+    /// None when it is no stretch of the sentence.
+    /// </summary>
+    public IReadOnlyList<TextBox> BoxesOf(int start, int length)
+    {
+        var boxes = new List<TextBox>();
+        if (start < 0 || length <= 0) return boxes;
+        var end = start + length;
+        foreach (var word in _words)
+        {
+            var from = Math.Max(start, word.Start) - word.Start;
+            var to = Math.Min(end, word.Start + word.Length) - word.Start;
+            if (to <= from) continue;
+            // The word's characters as its pieces hold them: mending a misread may have changed its length.
+            var holds = word.Pieces.Sum(p => p.Holds);
+            var scale = word.Length > 0 ? (double)holds / word.Length : 1;
+            var (first, last) = (from * scale, to * scale);
+            var at = 0;
+            foreach (var piece in word.Pieces)
+            {
+                var (a, b) = (Math.Max(first, at), Math.Min(last, at + piece.Holds));
+                if (b > a)
+                {
+                    var across = piece.Box.Width / Math.Max(1, piece.ReadAs);
+                    var box = new TextBox(piece.Box.Left + (a - at) * across, piece.LineTop, piece.Box.Left + (b - at) * across, piece.LineBottom);
+                    // The words of the stretch on one line are lit as one, the spaces between them too.
+                    if (boxes.Count > 0 && boxes[^1] is var before && before.Top == box.Top && before.Bottom == box.Bottom && before.Right <= box.Left)
+                        boxes[^1] = before with { Right = box.Right };
+                    else boxes.Add(box);
+                }
+                at += piece.Holds;
+            }
+        }
+        return boxes;
+    }
+}
 
 /// <summary>
 /// Finds the word under the pointer and its sentence in the lines text recognition read off a
@@ -120,23 +181,27 @@ public static class PrintedText
         var pointed = -1;
         for (var b = 0; b < block.Count; b++)
         {
-            var words = segments[block[b]].Words;
+            var segment = segments[block[b]];
+            var words = segment.Words;
             for (var w = 0; w < words.Count; w++)
             {
                 var read = words[w];
+                var piece = new SentenceOnScreen.DrawnPiece(read.Box, segment.Top, segment.Bottom, read.Text.Length, read.Text.Length);
                 if (w == 0 && tokens.Count > 0 && tokens[^1].EndsInBreak)
                 {
                     var broken = tokens[^1];
                     var joined = broken.Text[..^1] + read.Text;
                     // Mended first, so a misread broken word ("Gen-" "nan") is joined, not kept as two known halves.
-                    if (knows is not null && !Misreads.AllKnown(Misreads.Mend(joined, knows), knows) && Misreads.AllKnown(broken.Text + read.Text, knows))
-                        joined = broken.Text + read.Text;
-                    tokens[^1] = new Token(joined, [.. broken.Boxes, read.Box], EndsInBreak: false);
+                    var keepsHyphen = knows is not null && !Misreads.AllKnown(Misreads.Mend(joined, knows), knows) && Misreads.AllKnown(broken.Text + read.Text, knows);
+                    if (keepsHyphen) joined = broken.Text + read.Text;
+                    // The hyphen at the line end is drawn, though the word read on leaves it out.
+                    var brokenPiece = broken.Pieces[0] with { Holds = broken.Text.Length - (keepsHyphen ? 0 : 1) };
+                    tokens[^1] = new Token(joined, [brokenPiece, piece], EndsInBreak: false);
                 }
                 else
                 {
                     var lastOfLine = w == words.Count - 1 && b < block.Count - 1;
-                    tokens.Add(new Token(read.Text, [read.Box], lastOfLine && BrokenAtLineEnd(read.Text)));
+                    tokens.Add(new Token(read.Text, [piece], lastOfLine && BrokenAtLineEnd(read.Text)));
                 }
                 if (block[b] == hitSegment && w == hitWord) pointed = tokens.Count - 1;
             }
@@ -154,10 +219,12 @@ public static class PrintedText
 
         var sentence = new System.Text.StringBuilder();
         var wordStart = 0;
+        var drawn = new List<SentenceOnScreen.DrawnWord>();
         for (var t = start; t <= end; t++)
         {
             if (t > start) sentence.Append(' ');
             if (t == pointed) wordStart = sentence.Length + word.Index;
+            drawn.Add(new SentenceOnScreen.DrawnWord(sentence.Length, tokens[t].Text.Length, tokens[t].Pieces));
             sentence.Append(tokens[t].Text);
         }
 
@@ -166,7 +233,8 @@ public static class PrintedText
         var place = new PointedPlace(
             TextBox.Around(block.Select(b => new TextBox(segments[b].Left, segments[b].Top, segments[b].Right, segments[b].Bottom))),
             TextBox.Around(tokens[start..(end + 1)].SelectMany(t => t.Boxes)),
-            TextBox.Around(target.Boxes));
+            TextBox.Around(target.Boxes),
+            new SentenceOnScreen(drawn));
         return new PointedText(
             word.Value, wordStart, sentence.ToString(),
             before.Length > ContextLength ? before[^ContextLength..] : before,
@@ -220,8 +288,11 @@ public static class PrintedText
         return !(Abbreviations.Contains(core) || core.Length == 1 && char.IsLetter(core[0]));
     }
 
-    /// <summary>A word of the paragraph as it reads, and the boxes it was read from (two when it was broken at a line end).</summary>
-    private sealed record Token(string Text, IReadOnlyList<TextBox> Boxes, bool EndsInBreak);
+    /// <summary>A word of the paragraph as it reads, and the pieces it was read from (two when it was broken at a line end).</summary>
+    private sealed record Token(string Text, IReadOnlyList<SentenceOnScreen.DrawnPiece> Pieces, bool EndsInBreak)
+    {
+        public IReadOnlyList<TextBox> Boxes { get; } = [.. Pieces.Select(p => p.Box)];
+    }
 
     /// <summary>A stretch of one printed line: its words, and the box around them.</summary>
     private sealed class Segment(IReadOnlyList<ReadWord> words)

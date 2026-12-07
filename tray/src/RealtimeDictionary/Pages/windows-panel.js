@@ -4,7 +4,8 @@
 // the focus from the reading app. The tray app's reading side reads the word off the screen
 // and asks the Meaning Engine itself; it sends this page what to show, as messages, and this
 // page shows it as a page of the extension does (explanation.js), and sends back what the
-// reader clicked, and how big its window should be and where it goes.
+// reader clicked, how big its window should be and where it goes, and what of the sentence to
+// light up over the reading app, as a page lights up its own text.
 //
 // Where it goes is the browser's rule (placePanel, in panel-position.js), in the reading app's
 // window as if it were the browser's: by its right edge when that misses the paragraph clicked
@@ -12,7 +13,8 @@
 // it goes where they left it; the tray app keeps that place, on the screen.
 //
 // From the tray app:
-//   { type: 'open', id, word, language, textSize, look, sinceClickMs, around, tallest }   a Lookup starts
+//   { type: 'open', id, word, sentence, language, textSize, look, sinceClickMs, around, tallest }   a Lookup starts
+//       sentence: the sentence read off the screen, which the places to light up are counted in.
 //       around: for the panel's own place, the part of the reading app's window on its monitor
 //         (width, height) and where the clicked column, sentence and word are in it (boxes), all
 //         in CSS pixels from its top left; null when the panel opens where the reader left one.
@@ -29,6 +31,8 @@
 //   { type: 'retry', id }                           the reader clicked "couldn't explain this"
 //   { type: 'more' | 'another-meaning', id, lookupId }
 //   { type: 'timing', id, lookupId, firstWordsMs, firstViewMs }
+//   { type: 'light-up', id, spans }                 light up these places of the sentence, [start, length] each,
+//                                                   over the reading app, in place of what was lit; none: nothing
 
 /**
  * What the window adds to the extension's panel: it fills the window, which is as big as
@@ -86,10 +90,10 @@ window.chrome.webview.addEventListener('message', (/** @type {MessageEvent} */ {
  * Opens the panel for a Lookup, as the extension's content script does: the pointed word
  * until the answer comes.
  *
- * @param {{ id: number, word: string, language: ExplanationLanguage, textSize: TextSize, look: Look,
+ * @param {{ id: number, word: string, sentence: unknown, language: ExplanationLanguage, textSize: TextSize, look: Look,
  *           sinceClickMs: number, around: unknown, tallest: unknown }} opened
  */
-function openLookup({ id, word, language, textSize, look, sinceClickMs, around, tallest }) {
+function openLookup({ id, word, sentence, language, textSize, look, sinceClickMs, around, tallest }) {
   closeLookup();
   const panel = openPanel({
     word,
@@ -118,6 +122,8 @@ function openLookup({ id, word, language, textSize, look, sinceClickMs, around, 
   const clickedBefore = typeof sinceClickMs === 'number' && Number.isFinite(sinceClickMs) ? sinceClickMs : 0;
   /** @type {WindowsLookup['asked']} */
   const asked = {};
+  /** What of the sentence was asked to be lit up last. @type {[number, number][]} */
+  let lit = [];
   windowsCurrent = {
     id,
     panel,
@@ -130,8 +136,15 @@ function openLookup({ id, word, language, textSize, look, sinceClickMs, around, 
       speak: (spoken) => {
         if (spoken === 'Persian' || spoken === 'English') panel.speak(spoken);
       },
-      // The reading app's text is a picture: nothing is lit up in it.
-      sentence: null,
+      // The reading app's text is a picture: the tray app lights it up from above, over the words it read.
+      sentence: typeof sentence === 'string' ? {
+        text: sentence,
+        lightUp: (spans) => {
+          lit = spans;
+          toTrayApp({ type: 'light-up', id, spans });
+        },
+        lit: () => lit,
+      } : null,
       ask: (what, lookupId, view) => {
         asked[what] = view;
         toTrayApp({ type: what, id, lookupId });
