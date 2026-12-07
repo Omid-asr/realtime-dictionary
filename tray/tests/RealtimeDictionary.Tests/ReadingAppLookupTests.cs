@@ -88,12 +88,18 @@ public class ReadingAppLookupTests
 
         Assert.Equal((HookAnswer.Swallow, HookAnswer.Swallow), (press, release));
         await desktop.ReplyAsync(id: 1);
-        // At this size Windows misreads a letter of the first word ("Heaty"): such misreads go to the model as they are.
+        // At this size Windows may misread the "v" of the first word ("Heaty", "Heat.y"), which
+        // the spell checker can't catch ("Heaty" is a word to it): such misreads go to the model as they are.
         var sent = Marked(AstrakhanSentence, "astrakhan")["Heavy".Length..];
-        Assert.Matches($@"<sentence>He\w\w\w{System.Text.RegularExpressions.Regex.Escape(sent)}</sentence>$", ReadersTurn(tray, 0));
+        Assert.Matches($@"<sentence>Hea(?:vy|ty|t\.y){System.Text.RegularExpressions.Regex.Escape(sent)}</sentence>$", ReadersTurn(tray, 0));
     }
 
-    [ReadsTextFact(Skip = "Ticket 04: Windows reads Acrobat's Times at this size as \"Gennan\" and \"uncoulteous\" (see the ticket).")]
+    /// <summary>
+    /// Windows reads Acrobat's tightly set Times at this size as "Gennan" and "uncoulteous" at
+    /// every enlargement: an "r" touching the next letter. Such a word, unknown to Windows' own
+    /// spell checker, is mended by the confusions text recognition is known to make.
+    /// </summary>
+    [ReadsTextFact]
     public async Task Acrobats_larger_text_is_read_without_misreads()
     {
         await using var tray = await TrayUnderTest.StartAsync(desktop: true);
@@ -350,7 +356,7 @@ public class ReadingAppLookupTests
     }
 
     [ReadsTextFact]
-    public async Task The_panels_timing_is_kept_with_the_Lookup()
+    public async Task The_panels_timing_is_kept_with_the_Lookup_and_counts_in_the_Overviews_average()
     {
         var (tray, desktop, _) = await FoxitOnPage6Async();
         await using var _ = tray;
@@ -362,6 +368,7 @@ public class ReadingAppLookupTests
 
         await WaitUntilAsync(() => tray.Notebook.Rows("lookup")[0]["first_words_ms"] is 1400L);
         Assert.Equal(3100L, tray.Notebook.Rows("lookup")[0]["first_view_ms"]);
+        Assert.Equal(3100, (await tray.OverviewAsync()).GetProperty("averageFirstViewMs").GetInt32());
     }
 
     [Fact]
@@ -394,19 +401,5 @@ public class ReadingAppLookupTests
             if (DateTime.UtcNow > until) throw new TimeoutException("It never happened.");
             await Task.Delay(20);
         }
-    }
-
-    /// <summary>Why a test of the reading side can't run here: no English among Windows' text recognition languages.</summary>
-    private static string? NoEnglishTextRecognition =>
-        TextRecognition.InEnglish() is null ? "Windows here has no English text recognition, which the reading side needs." : null;
-
-    private sealed class ReadsTextFactAttribute : FactAttribute
-    {
-        public ReadsTextFactAttribute() => Skip = NoEnglishTextRecognition;
-    }
-
-    private sealed class ReadsTextTheoryAttribute : TheoryAttribute
-    {
-        public ReadsTextTheoryAttribute() => Skip = NoEnglishTextRecognition;
     }
 }

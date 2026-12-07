@@ -46,18 +46,22 @@ public sealed class TextRecognition
     };
 
     /// <summary>
-    /// The part of a window's picture that is read for a point: the window's full width, and
-    /// <see cref="BandHalfHeight"/> above and below the point, within the picture.
+    /// The part of a window's picture that is read for a point: <see cref="BandHalfHeight"/>
+    /// above and below the point, cut to the point's column of text (<see cref="Columns"/>),
+    /// within the picture.
     /// </summary>
-    public static ScreenRect BandAround(ScreenPicture picture, ScreenPoint point, int scale)
+    public static ScreenRect AreaAround(ScreenPicture picture, ScreenPoint point, int scale)
     {
         var place = picture.Place;
-        // Windows' text recognition takes no picture larger than this across: a very wide window is read around the point.
+        var band = new ScreenRect(
+            place.Left, Math.Max(place.Top, point.Y - BandHalfHeight),
+            place.Right, Math.Min(place.Bottom, point.Y + BandHalfHeight));
+        var column = Columns.Around(picture, point, band);
+        // Windows' text recognition takes no picture larger than this across: a very wide column is read around the point.
         var widest = (int)OcrEngine.MaxImageDimension / scale;
-        var left = place.Width <= widest ? place.Left : Math.Clamp(point.X - widest / 2, place.Left, place.Right - widest);
-        return new ScreenRect(
-            left, Math.Max(place.Top, point.Y - BandHalfHeight),
-            Math.Min(place.Right, left + widest), Math.Min(place.Bottom, point.Y + BandHalfHeight));
+        if (column.Width <= widest) return column;
+        var left = Math.Clamp(point.X - widest / 2, column.Left, column.Right - widest);
+        return column with { Left = left, Right = left + widest };
     }
 
     /// <summary>The lines read in a part of the picture, with their boxes on the screen.</summary>

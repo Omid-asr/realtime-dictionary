@@ -222,7 +222,8 @@ public sealed class TrayServer : IAsyncDisposable
                 ? Path.Combine(options.DataFolder, "reading-side.log")
                 : null;
             return new ReadingSide.ReadingAppLookups(
-                desktop, new ReadingSide.ReadingApps(desktop, options.Clock), text, lookups, settings, notebook, log);
+                desktop, new ReadingSide.ReadingApps(desktop, options.Clock), text, ReadingSide.Spelling.InEnglish(),
+                lookups, settings, notebook, log);
         }
         catch (Exception)
         {

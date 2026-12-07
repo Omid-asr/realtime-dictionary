@@ -34,6 +34,7 @@ public sealed record PointedText(string Word, int WordStart, string Sentence, st
 /// and a word broken by a hyphen at a line end is joined again. The sentence ends at a full stop,
 /// except after abbreviations and initials. A sentence cut by the edge of what was read is taken
 /// as far as it is visible.</item>
+/// <item>With Windows' spell checker, the paragraph's misread words are mended (<see cref="Misreads"/>).</item>
 /// </list>
 /// The text read is English, so these rules are English's.
 /// </summary>
@@ -92,8 +93,12 @@ public static class PrintedText
     /// up: empty space, a picture, a number, a symbol, an address.
     /// </summary>
     /// <param name="lines">What was read, with its boxes on the screen.</param>
-    /// <param name="area">The part of the screen that was read: a sentence may go on past it.</param>
-    public static PointedText? Find(IReadOnlyList<ReadLine> lines, ScreenPoint point, ScreenRect area)
+    /// <param name="knows">
+    /// Whether Windows' spell checker knows a word, when there is one: the paragraph's misread
+    /// words are mended (<see cref="Misreads"/>), and a compound broken at its own hyphen at a
+    /// line end ("well-" "remembered") keeps the hyphen.
+    /// </param>
+    public static PointedText? Find(IReadOnlyList<ReadLine> lines, ScreenPoint point, Func<string, bool>? knows = null)
     {
         var segments = Segments(lines);
         if (Hit(segments, point) is not var (hitSegment, hitWord)) return null;
@@ -111,7 +116,11 @@ public static class PrintedText
                 if (w == 0 && tokens.Count > 0 && tokens[^1].EndsInBreak)
                 {
                     var broken = tokens[^1];
-                    tokens[^1] = new Token(broken.Text[..^1] + read.Text, [.. broken.Boxes, read.Box], EndsInBreak: false);
+                    var joined = broken.Text[..^1] + read.Text;
+                    // Mended first, so a misread broken word ("Gen-" "nan") is joined, not kept as two known halves.
+                    if (knows is not null && !Misreads.AllKnown(Misreads.Mend(joined, knows), knows) && Misreads.AllKnown(broken.Text + read.Text, knows))
+                        joined = broken.Text + read.Text;
+                    tokens[^1] = new Token(joined, [.. broken.Boxes, read.Box], EndsInBreak: false);
                 }
                 else
                 {
@@ -121,6 +130,8 @@ public static class PrintedText
                 if (block[b] == hitSegment && w == hitWord) pointed = tokens.Count - 1;
             }
         }
+        if (knows is not null)
+            for (var t = 0; t < tokens.Count; t++) tokens[t] = tokens[t] with { Text = Misreads.Mend(tokens[t].Text, knows) };
 
         var target = tokens[pointed];
         if (WordIn(target, point) is not { } word) return null;

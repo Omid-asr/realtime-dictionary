@@ -37,6 +37,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     private readonly IDesktop _desktop;
     private readonly ReadingApps _apps;
     private readonly TextRecognition _text;
+    private readonly Spelling? _spelling;
     private readonly LookupRunner _lookups;
     private readonly ReaderSettings _settings;
     private readonly Notebook _notebook;
@@ -57,14 +58,16 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     private readonly Lock _shownLock = new();
     private int _lastId;
 
+    /// <param name="spelling">Windows' spell checker, which mends misread words; null when Windows has none.</param>
     /// <param name="logFile">Where the times of each Lookup are written, for the hands-on test; null for nowhere.</param>
     public ReadingAppLookups(
-        IDesktop desktop, ReadingApps apps, TextRecognition text, LookupRunner lookups, ReaderSettings settings,
+        IDesktop desktop, ReadingApps apps, TextRecognition text, Spelling? spelling, LookupRunner lookups, ReaderSettings settings,
         Notebook notebook, string? logFile)
     {
         _desktop = desktop;
         _apps = apps;
         _text = text;
+        _spelling = spelling;
         _lookups = lookups;
         _settings = settings;
         _notebook = notebook;
@@ -202,13 +205,13 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         var pictureMs = timer.ElapsedMilliseconds;
 
         var scale = TextRecognition.ScaleFor(_textHeights.TryGetValue(press.Window.Window, out var height) ? height : null);
-        var band = TextRecognition.BandAround(picture, press.Point, scale);
-        var lines = await _text.ReadAsync(picture, band, scale);
+        var area = TextRecognition.AreaAround(picture, press.Point, scale);
+        var lines = await _text.ReadAsync(picture, area, scale);
         var readMs = timer.ElapsedMilliseconds - pictureMs;
         if (lines.SelectMany(line => line.Words).Select(word => word.Box.Height).Order().ToList() is { Count: > 0 } heights)
             _textHeights[press.Window.Window] = heights[heights.Count / 2];
 
-        var found = PrintedText.Find(lines, press.Point, band);
+        var found = PrintedText.Find(lines, press.Point, _spelling is { } spelling ? spelling.Knows : null);
         Log($"{press.App}: waited {pictureMs} ms for the picture after the release, read the text ×{scale} in {readMs} ms, {lines.Count} lines, word {found?.Word ?? "(none)"}");
         if (found is null) return;
 
