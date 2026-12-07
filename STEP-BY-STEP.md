@@ -40,7 +40,7 @@ Change `[ ]` to `[x]` as you finish each step.
 **Part E: Milestone 2, the tray app in the Windows reading apps (PDF, EPUB, Kindle, Word)**
 - [x] E1 Settle the remaining decisions (2026-12-07: `.scratch/m2-windows/decisions.md`)
 - [x] E2 Spec + tickets (2026-12-07: `.scratch/m2-windows/spec.md`, 11 tickets in `.scratch/m2-windows/issues/`)
-- [ ] E3 Build tickets (1 of 11 built: 01 on 2026-12-07)
+- [ ] E3 Build tickets (2 of 11 built: 01 and 04 on 2026-12-07)
 - [ ] E4 Test in every reader
 - [ ] E5 Install it for daily use
 - [ ] E6 Retro
