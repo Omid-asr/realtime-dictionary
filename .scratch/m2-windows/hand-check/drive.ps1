@@ -26,7 +26,10 @@ public static class Drive
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
-    [DllImport("user32.dll")] static extern bool EnumWindows(Func<IntPtr, IntPtr, bool> each, IntPtr data);
+    // A delegate type of its own: a generic Func can't be handed to Windows.
+    public delegate bool EachWindow(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EachWindow each, IntPtr data);
+    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
 
     static Drive() { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
@@ -47,7 +50,15 @@ public static class Drive
 
     public static void Button(bool down) { var input = new INPUT { type = 0 }; input.u.mi.dwFlags = down ? LeftDown : LeftUp; Send(input); }
 
-    public static void Key(ushort vk, bool down) { var input = new INPUT { type = 1 }; input.u.ki.wVk = vk; input.u.ki.dwFlags = down ? 0 : KeyUp; Send(input); }
+    /// With its scan code too: without one, Thorium's shortcuts (Ctrl+F11) never fire.
+    public static void Key(ushort vk, bool down)
+    {
+        var input = new INPUT { type = 1 };
+        input.u.ki.wVk = vk;
+        input.u.ki.wScan = (ushort)MapVirtualKey(vk, 0);
+        input.u.ki.dwFlags = down ? 0 : KeyUp;
+        Send(input);
+    }
 
     public static void Click(int x, int y) { MoveTo(x, y); Thread.Sleep(60); Button(true); Thread.Sleep(60); Button(false); }
 
