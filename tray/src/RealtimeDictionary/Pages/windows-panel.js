@@ -26,9 +26,12 @@ const WINDOWS_NO_OTHER_READING = 'NO OTHER READING';
 /**
  * What the window adds to the extension's panel: it fills the window, which is as big as
  * the panel, so the panel's own frame, rounded corners and shadow go; the window has its own.
+ * A reading app is no site, so the panel never offers to turn one off (panel.js offers it
+ * after every answer and notice).
  */
 const WINDOW_PANEL_STYLES = `
   .panel { max-height: 100vh; border-radius: 0; box-shadow: none; }
+  [data-action="turn-off-site"] { display: none !important; }
 `;
 
 /**

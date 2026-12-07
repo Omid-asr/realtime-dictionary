@@ -93,6 +93,24 @@ public class ReadingAppLookupTests
         Assert.Matches($@"<sentence>He\w\w\w{System.Text.RegularExpressions.Regex.Escape(sent)}</sentence>$", ReadersTurn(tray, 0));
     }
 
+    [ReadsTextFact(Skip = "Ticket 04: Windows reads Acrobat's Times at this size as \"Gennan\" and \"uncoulteous\" (see the ticket).")]
+    public async Task Acrobats_larger_text_is_read_without_misreads()
+    {
+        await using var tray = await TrayUnderTest.StartAsync(desktop: true);
+        var desktop = tray.Desktop!;
+        // Acrobat maximized, as Windows places it: its frame 9 pixels past the screen's edges.
+        var place = new ScreenRect(-9, -9, 1929, 1029);
+        desktop.AddWindow("Acrobat.exe", place, FakeDesktop.Picture("acrobat-page-6-larger.png"));
+        await PointerOverAsync(tray, 900, 500);
+        tray.Claude.PlayBack(AstrakhanAnswer);
+
+        // "uncourteous" in "It is the German who is so uncourteous to his verbs."
+        desktop.CtrlClick(place.Left + 1003, place.Top + 289);
+        await desktop.ReplyAsync(id: 1);
+
+        Assert.EndsWith("<sentence>It is the German who is so [[uncourteous]] to his verbs.</sentence>", ReadersTurn(tray, 0));
+    }
+
     [ReadsTextFact]
     public async Task The_panel_opens_beside_the_reading_apps_window_with_the_word_and_is_sent_the_reply_as_it_comes()
     {

@@ -156,6 +156,25 @@ test('what the tray app sends about another Lookup is not shown', async ({ page 
   await expect(panel(page).locator('[data-field="meaning"]')).toBeEmpty();
 });
 
+test('the panel in a reading app never offers to turn off a site, after an answer, a NO EXPLANATION or a notice', async ({ page }) => {
+  const turnOff = panel(page).locator('[data-action="turn-off-site"]');
+  await fromTray(page, OPEN, ...TURNED_DOWN.map(reply));
+  await expect(panel(page).locator('[data-field="saved"]')).not.toBeEmpty();
+  await expect(turnOff).toBeHidden();
+
+  await fromTray(page, { ...OPEN, id: 2 }, ...[
+    { type: 'start', repeat: false, language: 'Persian' },
+    { type: 'line', label: 'NO EXPLANATION', text: 'این واژه در انگلیسی وجود ندارد.' },
+    { type: 'end', saved: false },
+  ].map((event) => ({ type: 'reply', id: 2, event })));
+  await expect(panel(page).locator('[data-field="notice"]')).toHaveText('این واژه در انگلیسی وجود ندارد.');
+  await expect(turnOff).toBeHidden();
+
+  await fromTray(page, { ...OPEN, id: 3 }, { type: 'reply', id: 3, event: { type: 'notice', kind: 'failed' } });
+  await expect(panel(page).locator('[data-field="notice"]')).not.toBeEmpty();
+  await expect(turnOff).toBeHidden();
+});
+
 test('the tray app closes the panel', async ({ page }) => {
   await fromTray(page, OPEN, ...TURNED_DOWN.map(reply));
 

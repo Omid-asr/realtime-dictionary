@@ -33,3 +33,12 @@ For the agent, on the real programs:
 **2026-12-07, from ticket 01's build.** Already there; check it rather than build it again:
 - **A black or empty picture** is replaced by a grab of the screen (`WindowsDesktop.PictureOf`: `PrintWindow`, then `CopyFromScreen` when the picture is all black). Not yet tried on a window that needs it.
 - **Timing:** the panel's page sends the time to the first words and to the whole first view, counted from the release of the click, and it is saved with the Lookup (seam 1 and seam 2 test it). Whether the Overview's average counts Windows Lookups is not checked yet.
+
+**2026-12-07, found trying ticket 01 (the reader, in Acrobat).** At a larger zoom than Acrobat's default (text about 16 px high, maximized window), Windows read "German" as "Gennan" and "uncourteous" as "uncoulteous"; the model got the misread word and answered NO EXPLANATION ("not English, perhaps uncourteous"). The cause is Windows' text recognition on Acrobat's tightly set Times (an "r" touching the next letter), not the code: the same misreads at ×1, ×2, ×3 and ×4, with the British or the American reader, in colour or in grey; a hard black-and-white cut fixed one word and broke another. Foxit's text reads clean. What read right, of the sizes tried (the band of the whole width):
+
+| Picture | Read right at | Misread at |
+|---|---|---|
+| `acrobat-page-6-larger.png` (about 16 px) | ×0.75 ("German", "uncourteous", "written") | ×1 to ×3 ("Gennan"; "uncourteous" also right at ×1.25) |
+| `acrobat-page-6.png` (Acrobat's default, about 10 px) | ×1 and ×1.75 ("Heavy") | ×1.25, ×1.5, ×2 to ×3 ("Heaty"; ×3 is what the rule picks) |
+
+No one size reads both, so the size-by-height rule alone can't fix it. A way that keeps the Explain instructions as they are: when the sentence read has words Windows' own spell checker doesn't know, read its lines again at one or two other sizes and keep the reading with the fewest unknown words (extra time only then). The test `Acrobats_larger_text_is_read_without_misreads` (seam 1, with the picture) is the loop: it is skipped until this is fixed; take the skip off and it goes red.
