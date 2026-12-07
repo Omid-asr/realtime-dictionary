@@ -21,6 +21,9 @@ public sealed class TrayUnderTest : IAsyncDisposable
 
     public FakeClaude Claude { get; } = new();
     public FakeOtherCompanies Others { get; } = new();
+
+    /// <summary>The Windows desktop the reading side works on: null unless the test asked for one.</summary>
+    public FakeDesktop? Desktop { get; private set; }
     public TrayServer Server { get; private set; } = null!;
     private TrayServerOptions _options = null!;
 
@@ -70,9 +73,10 @@ public sealed class TrayUnderTest : IAsyncDisposable
     /// <param name="startCommand">What the app asks Windows to run at sign-in; null for a copy that can't start on its own.</param>
     public static async Task<TrayUnderTest> StartAsync(
         string? apiKey = TestApiKey, IReadOnlyList<int>? ports = null, bool realClaude = false,
-        string? startCommand = TestStartCommand)
+        string? startCommand = TestStartCommand, bool desktop = false)
     {
         var tray = new TrayUnderTest();
+        if (desktop) tray.Desktop = new FakeDesktop();
         if (apiKey is not null) new ApiKeyStore(tray.DataFolder).Save(apiKey);
         tray._options = new TrayServerOptions
         {
@@ -91,6 +95,7 @@ public sealed class TrayUnderTest : IAsyncDisposable
                 Directory.CreateDirectory(tray.SavedFolder);
                 return Task.FromResult(tray.ChooseFile(file));
             },
+            Desktop = tray.Desktop,
         };
         try
         {

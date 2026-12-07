@@ -36,6 +36,14 @@ public sealed record ExplainRequest
     /// <summary>What started the Lookup: ctrl-click, double-click or dictionary-mode.</summary>
     public string Trigger { get; init => field = value ?? ""; } = "";
 
+    /// <summary>
+    /// Where it was read when that was a Windows reading app, not a web page: then the page's
+    /// fields above are empty. Only the tray app's own reading side sets it; the extension's
+    /// door never reads it, so a request from the extension is always of a web page.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public InReadingApp? ReadingApp { get; init; }
+
     /// <summary>The page around the extension isn't trusted, so nothing is acted on unchecked.</summary>
     public bool IsValid =>
         Word is { Length: > 0 }
@@ -43,11 +51,16 @@ public sealed record ExplainRequest
         && WordStart >= 0
         && WordStart <= Sentence.Length - Word.Length
         && string.CompareOrdinal(Sentence, WordStart, Word, 0, Word.Length) == 0
-        && Browsers.Contains(Browser)
         && Triggers.Contains(Trigger)
-        && ReadingSourceAddress.Of(PageUrl) is not null;
+        && (ReadingApp is { } app
+            ? app.Name.Length > 0
+            : Browsers.Contains(Browser) && ReadingSourceAddress.Of(PageUrl) is not null);
 
     /// <summary>The sentence with the pointed word marked [[like this]], as the instructions expect.</summary>
     public string MarkedSentence =>
         $"{Sentence[..WordStart]}[[{Word}]]{Sentence[(WordStart + Word.Length)..]}";
 }
+
+/// <summary>A Windows reading app as where a word was read.</summary>
+/// <param name="Name">The reading app's display name, such as "Foxit": what the Lookup keeps as its reading app.</param>
+public sealed record InReadingApp(string Name);

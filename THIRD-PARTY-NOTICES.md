@@ -16,6 +16,7 @@ The program carries its own .NET, so the .NET parts are inside it too.
 | SQLitePCLRaw (`SQLitePCLRaw.bundle_e_sqlite3`, `SQLitePCLRaw.config.e_sqlite3`, `SQLitePCLRaw.core`, `SQLitePCLRaw.provider.e_sqlite3`) | 3.0.5 | Connect .NET to SQLite | Apache License 2.0 | SourceGear, LLC |
 | SQLite (the `SQLite` package, SourceGear's build) | 3.53.4 | The Notebook's database engine | Public domain | None claimed |
 | WebView2 SDK (`Microsoft.Web.WebView2`) | 1.0.4370.26 | Shows the windows' pages in Windows' own web view | BSD-style licence from Microsoft; its notice lists the parts it includes | Microsoft Corporation |
+| Windows SDK for .NET (`Microsoft.Windows.SDK.NET.dll` and `WinRT.Runtime.dll`, from `Microsoft.Windows.SDK.NET.Ref`) | 10.0.19041.57 | Reads the text of the reading apps' windows with Windows' own text recognition | Microsoft's licence terms for the Windows SDK (https://aka.ms/WinSDKLicenseURL); the .NET tools add these two files to every app that uses Windows' own features | Microsoft Corporation |
 | Vazirmatn font | 33.0.3 | The Persian font of the windows | SIL Open Font License 1.1 | The Vazirmatn Project Authors |
 
 The windows' pages are shown by the Microsoft Edge WebView2 Runtime, which is not shipped with the app: it comes with Windows 11, and on Windows 10 with Microsoft Edge's updates (where it is missing, Microsoft gives it free).

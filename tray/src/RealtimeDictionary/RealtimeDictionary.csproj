@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -24,6 +24,10 @@
     <EmbeddedResource Include="app.ico" LogicalName="RealtimeDictionary.app.ico" />
     <!-- The main window uses the panel's own font file, so the two never drift apart. -->
     <EmbeddedResource Include="..\..\..\extension\src\fonts\Vazirmatn-Variable.woff2" LogicalName="RealtimeDictionary.Pages.fonts.Vazirmatn-Variable.woff2" />
+    <!-- The panel of the Windows reading apps runs the extension's own panel scripts: one copy, never two. -->
+    <EmbeddedResource Include="..\..\..\extension\src\content\panel.js" LogicalName="RealtimeDictionary.Pages.extension.panel.js" />
+    <EmbeddedResource Include="..\..\..\extension\src\content\panel-position.js" LogicalName="RealtimeDictionary.Pages.extension.panel-position.js" />
+    <EmbeddedResource Include="..\..\..\extension\src\content\page-highlight.js" LogicalName="RealtimeDictionary.Pages.extension.page-highlight.js" />
   </ItemGroup>
 
   <!-- The web view package also brings its library for WPF windows, which this app doesn't use and which clashes with Windows Forms. -->

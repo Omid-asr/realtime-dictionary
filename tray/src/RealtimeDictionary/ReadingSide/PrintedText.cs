@@ -1,0 +1,336 @@
+using System.Text.RegularExpressions;
+
+namespace RealtimeDictionary.ReadingSide;
+
+/// <summary>A box on the screen, in the screen's pixels, as text recognition gives it: not whole pixels.</summary>
+public readonly record struct TextBox(double Left, double Top, double Right, double Bottom)
+{
+    public double Width => Right - Left;
+    public double Height => Bottom - Top;
+}
+
+/// <summary>A word as Windows' text recognition read it, with its box on the screen.</summary>
+public sealed record ReadWord(string Text, TextBox Box);
+
+/// <summary>A line as Windows' text recognition read it: its words, left to right.</summary>
+public sealed record ReadLine(IReadOnlyList<ReadWord> Words);
+
+/// <summary>The word under the pointer and its sentence, as read off the screen.</summary>
+/// <param name="WordStart">Where the word starts in the sentence.</param>
+/// <param name="Before">A little of the text before the sentence, in the same paragraph.</param>
+/// <param name="After">A little of the text after it.</param>
+public sealed record PointedText(string Word, int WordStart, string Sentence, string Before, string After);
+
+/// <summary>
+/// Finds the word under the pointer and its sentence in the lines text recognition read off a
+/// window, with the rules the Windows capture test settled:
+/// <list type="bullet">
+/// <item>The word is the one whose box holds the point (or nearly). It follows the extension's
+/// rule: at least one Latin letter; apostrophes and hyphens inside belong to it; letters mixed
+/// with digits count; web and email addresses are skipped.</item>
+/// <item>The sentence is found in the word's paragraph: the lines of its column above and below,
+/// up to a paragraph or heading break (a line pitch more than 1.2 times the usual) or a change
+/// of text size. Pieces of one printed line that text recognition read as two lines are joined,
+/// and a word broken by a hyphen at a line end is joined again. The sentence ends at a full stop,
+/// except after abbreviations and initials. A sentence cut by the edge of what was read is taken
+/// as far as it is visible.</item>
+/// </list>
+/// The text read is English, so these rules are English's.
+/// </summary>
+public static class PrintedText
+{
+    /// <summary>How far, in pixels, a point may be from a word's box and still be on it (across; a line's height counts three times as much).</summary>
+    private const double MostDistance = 40;
+
+    /// <summary>How many lines the paragraph is followed up or down at most.</summary>
+    private const int MostLinesEachWay = 14;
+
+    /// <summary>How much of the text before and after the sentence goes with it, in characters.</summary>
+    private const int ContextLength = 300;
+
+    /// <summary>
+    /// What a full stop doesn't end a sentence after, in capitals or not: the capture test's
+    /// abbreviations, which printed books and papers use ("Fig. 3", "No. 5", "pp. 12", "etc."),
+    /// with the extension's titles (ABBREVIATION_AT_END in find-word.js); and a letter alone, an initial.
+    /// </summary>
+    private static readonly HashSet<string> Abbreviations = new(
+        ["mr", "mrs", "ms", "dr", "prof", "st", "sr", "jr", "gen", "col", "lt", "sgt", "rev", "mt", "vs", "e.g", "i.e",
+         "no", "etc", "fig", "vol", "ch", "pp", "inc", "co"],
+        StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What may close a sentence after its full stop: quotes and brackets.</summary>
+    private const string Closers = "\"'”’)]»";
+
+    /// <summary>What may open a word before an abbreviation: quotes and brackets.</summary>
+    private const string Openers = "\"'“‘([«";
+
+    /// <summary>A word: letters and digits, with apostrophes and hyphens inside it.</summary>
+    private static readonly Regex Word = new(@"[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The shape of a web address or an email address, as the extension knows it (ADDRESS in
+    /// find-word.js): a scheme or "www." first, an "@" before a dot, a name ending in a common
+    /// ending, or a name with a dot and a path after it.
+    /// </summary>
+    private static readonly Regex Address = new(
+        @"^(?:[a-z][a-z0-9+.-]*://\S+"
+        + @"|www\.\S+"
+        + @"|[^\s@]+@[^\s@]+\.[^\s@]+"
+        + @"|(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|co|ir|uk|de|fr|info|app|dev|ai)(?:\.[a-z]{2})?(?:[/:?#]\S*)?"
+        + @"|(?:[a-z0-9-]+\.)+[a-z]{2,}/\S*"
+        + @")$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>What stands around an address in running text: "(see example.com).", "example.com's".</summary>
+    private static readonly Regex AroundAnAddress = new(@"^[(\[<""'“‘«]+|(?:['’]s)?[)\]>""'”’».,;:!?]*$", RegexOptions.CultureInvariant);
+
+    /// <summary>What an address ends at inside a word as read (ENDS_AN_ADDRESS in find-word.js, but for the space).</summary>
+    private static readonly char[] EndsAnAddress = ['—', '–'];
+
+    /// <summary>
+    /// The word at a point and its sentence; null when there is no word there that can be looked
+    /// up: empty space, a picture, a number, a symbol, an address.
+    /// </summary>
+    /// <param name="lines">What was read, with its boxes on the screen.</param>
+    /// <param name="area">The part of the screen that was read: a sentence may go on past it.</param>
+    public static PointedText? Find(IReadOnlyList<ReadLine> lines, ScreenPoint point, ScreenRect area)
+    {
+        var segments = Segments(lines);
+        if (Hit(segments, point) is not var (hitSegment, hitWord)) return null;
+        var block = Block(segments, hitSegment);
+
+        // The paragraph's words in reading order, a word broken by a hyphen at a line end joined again.
+        var tokens = new List<Token>();
+        var pointed = -1;
+        for (var b = 0; b < block.Count; b++)
+        {
+            var words = segments[block[b]].Words;
+            for (var w = 0; w < words.Count; w++)
+            {
+                var read = words[w];
+                if (w == 0 && tokens.Count > 0 && tokens[^1].EndsInBreak)
+                {
+                    var broken = tokens[^1];
+                    tokens[^1] = new Token(broken.Text[..^1] + read.Text, [.. broken.Boxes, read.Box], EndsInBreak: false);
+                }
+                else
+                {
+                    var lastOfLine = w == words.Count - 1 && b < block.Count - 1;
+                    tokens.Add(new Token(read.Text, [read.Box], lastOfLine && BrokenAtLineEnd(read.Text)));
+                }
+                if (block[b] == hitSegment && w == hitWord) pointed = tokens.Count - 1;
+            }
+        }
+
+        var target = tokens[pointed];
+        if (WordIn(target, point) is not { } word) return null;
+
+        var start = pointed;
+        while (start > 0 && !EndsSentence(tokens[start - 1].Text)) start--;
+        var end = pointed;
+        while (end < tokens.Count - 1 && !EndsSentence(tokens[end].Text)) end++;
+
+        var sentence = new System.Text.StringBuilder();
+        var wordStart = 0;
+        for (var t = start; t <= end; t++)
+        {
+            if (t > start) sentence.Append(' ');
+            if (t == pointed) wordStart = sentence.Length + word.Index;
+            sentence.Append(tokens[t].Text);
+        }
+
+        var before = string.Join(' ', tokens.Take(start).Select(t => t.Text));
+        var after = string.Join(' ', tokens.Skip(end + 1).Select(t => t.Text));
+        return new PointedText(
+            word.Value, wordStart, sentence.ToString(),
+            before.Length > ContextLength ? before[^ContextLength..] : before,
+            after.Length > ContextLength ? after[..ContextLength] : after);
+    }
+
+    /// <summary>
+    /// The word of a token that the point is on: a token can hold more than a word ("Eglow,Eglonitz—here"),
+    /// and the point's place across the token tells which. Null when it is no word to look up.
+    /// </summary>
+    private static Match? WordIn(Token token, ScreenPoint point)
+    {
+        var words = Word.Matches(token.Text);
+        if (words.Count == 0) return null;
+        // Where across the token the point is, as a character of it: on the token's own line, when it was joined.
+        var box = token.Boxes.FirstOrDefault(b => point.Y >= b.Top - 3 && point.Y <= b.Bottom + 3, token.Boxes[0]);
+        var share = box.Width > 0 ? Math.Clamp((point.X - box.Left) / box.Width, 0, 1) : 0.5;
+        var firstBox = token.Boxes[0] == box;
+        var at = firstBox ? (int)(share * token.Text.Length) : token.Text.Length - 1;
+        var word = words.MinBy(w => at < w.Index ? w.Index - at : at >= w.Index + w.Length ? at - (w.Index + w.Length - 1) : 0)!;
+        return word.Value.Any(IsLatinLetter) && !IsInAddress(token.Text, word) ? word : null;
+    }
+
+    /// <summary>
+    /// Whether a word is part of an address, as the extension tells (isInAddress in find-word.js):
+    /// the address runs to a space, which already parts what was read into words, or to a dash
+    /// with no spaces around it ("see—example.com").
+    /// </summary>
+    private static bool IsInAddress(string text, Match word)
+    {
+        var start = text.LastIndexOfAny(EndsAnAddress, word.Index) + 1;
+        var end = text.IndexOfAny(EndsAnAddress, word.Index + word.Length);
+        return Address.IsMatch(AroundAnAddress.Replace(text[start..(end < 0 ? text.Length : end)], ""));
+    }
+
+    private static bool IsLatinLetter(char c) =>
+        char.IsLetter(c) && (c <= 'ɏ' || c is >= 'Ḁ' and <= 'ỿ' || c is >= 'Ａ' and <= 'ｚ');
+
+    /// <summary>Whether a word at a line's end was broken there: a letter, then a hyphen.</summary>
+    private static bool BrokenAtLineEnd(string text) =>
+        text.Length >= 2 && text[^1] == '-' && char.IsLetter(text[^2]);
+
+    /// <summary>Whether a word ends its sentence: a full stop, a question or an exclamation mark, but not after an abbreviation or an initial.</summary>
+    private static bool EndsSentence(string text)
+    {
+        var bare = text.TrimEnd(Closers.ToCharArray());
+        if (bare.Length == 0 || bare[^1] is not ('.' or '!' or '?')) return false;
+        if (bare[^1] != '.') return true;
+        var core = bare[..^1].TrimStart(Openers.ToCharArray());
+        return !(Abbreviations.Contains(core) || core.Length == 1 && char.IsLetter(core[0]));
+    }
+
+    /// <summary>A word of the paragraph as it reads, and the boxes it was read from (two when it was broken at a line end).</summary>
+    private sealed record Token(string Text, IReadOnlyList<TextBox> Boxes, bool EndsInBreak);
+
+    /// <summary>A stretch of one printed line: its words, and the box around them.</summary>
+    private sealed class Segment(IReadOnlyList<ReadWord> words)
+    {
+        public IReadOnlyList<ReadWord> Words { get; } = words;
+        public double Left { get; } = words.Min(w => w.Box.Left);
+        public double Top { get; } = words.Min(w => w.Box.Top);
+        public double Right { get; } = words.Max(w => w.Box.Right);
+        public double Bottom { get; } = words.Max(w => w.Box.Bottom);
+        public double Height => Bottom - Top;
+
+        /// <summary>The usual height of its words.</summary>
+        public double WordHeight { get; } = Median(words.Select(w => w.Box.Height));
+
+        /// <summary>Its tallest word: about the font's full height. A median misjudges a line of one short word ("days.").</summary>
+        public double FullHeight { get; } = words.Max(w => w.Box.Height);
+    }
+
+    /// <summary>
+    /// The lines cut where a gap as wide as between two columns parts them, then the pieces of one
+    /// printed line that text recognition read as two lines joined again.
+    /// </summary>
+    private static List<Segment> Segments(IReadOnlyList<ReadLine> lines)
+    {
+        var segments = new List<Segment>();
+        foreach (var line in lines)
+        {
+            if (line.Words.Count == 0) continue;
+            var height = Median(line.Words.Select(w => w.Box.Height));
+            var current = new List<ReadWord> { line.Words[0] };
+            for (var i = 1; i < line.Words.Count; i++)
+            {
+                if (line.Words[i].Box.Left - line.Words[i - 1].Box.Right > ColumnGap(height))
+                {
+                    segments.Add(new Segment(current));
+                    current = [];
+                }
+                current.Add(line.Words[i]);
+            }
+            segments.Add(new Segment(current));
+        }
+
+        for (var joined = true; joined;)
+        {
+            joined = false;
+            foreach (var a in segments)
+            {
+                foreach (var b in segments)
+                {
+                    if (a == b) continue;
+                    var overlap = Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top);
+                    var gap = b.Left - a.Right;
+                    if (overlap > 0.5 * Math.Min(a.Height, b.Height) && gap >= -2 && gap <= ColumnGap(Math.Min(a.WordHeight, b.WordHeight)))
+                    {
+                        segments.Remove(a);
+                        segments.Remove(b);
+                        segments.Add(new Segment([.. a.Words.Concat(b.Words).OrderBy(w => w.Box.Left)]));
+                        joined = true;
+                        break;
+                    }
+                }
+                if (joined) break;
+            }
+        }
+        return segments;
+    }
+
+    /// <summary>The gap between two words that parts two columns, for text of this height.</summary>
+    private static double ColumnGap(double height) => Math.Max(2.5 * height, 25);
+
+    /// <summary>The segment and the word in it nearest the point, if one is near enough.</summary>
+    private static (int Segment, int Word)? Hit(List<Segment> segments, ScreenPoint point)
+    {
+        (int, int)? best = null;
+        var bestDistance = double.MaxValue;
+        for (var s = 0; s < segments.Count; s++)
+        {
+            for (var w = 0; w < segments[s].Words.Count; w++)
+            {
+                var box = segments[s].Words[w].Box;
+                var dx = box.Left - 3 <= point.X && point.X <= box.Right + 3 ? 0 : Math.Min(Math.Abs(point.X - box.Left), Math.Abs(point.X - box.Right));
+                var dy = box.Top - 3 <= point.Y && point.Y <= box.Bottom + 3 ? 0 : Math.Min(Math.Abs(point.Y - box.Top), Math.Abs(point.Y - box.Bottom));
+                var distance = dx + 3 * dy;
+                if (distance < bestDistance) (best, bestDistance) = ((s, w), distance);
+            }
+        }
+        return bestDistance <= MostDistance ? best : null;
+    }
+
+    /// <summary>How much two segments overlap across, as a share of the narrower one.</summary>
+    private static double Across(Segment a, Segment b) =>
+        (Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left)) / Math.Max(1, Math.Min(a.Right - a.Left, b.Right - b.Left));
+
+    /// <summary>
+    /// The lines of the pointed segment's paragraph, top to bottom: followed up and down its
+    /// column, to a paragraph or heading break (a line pitch clearly larger than the column's
+    /// usual one) or a line of another text size (a toolbar, a caption, a page header).
+    /// </summary>
+    private static List<int> Block(List<Segment> segments, int pointed)
+    {
+        var target = segments[pointed];
+        var lineHeight = target.Height;
+        var block = new List<int> { pointed };
+        var column = segments.Where(s => Across(s, target) > 0.3).OrderBy(s => s.Top).ToList();
+        var pitches = column.Zip(column.Skip(1), (a, b) => b.Top - a.Top).Where(p => p > 0.6 * lineHeight && p < 3 * lineHeight).ToList();
+        var pitch = pitches.Count > 0 ? Median(pitches) : 1.5 * lineHeight;
+        bool OtherSize(Segment s) => Math.Abs(s.FullHeight - target.FullHeight) > 0.3 * target.FullHeight;
+
+        foreach (var up in new[] { true, false })
+        {
+            var current = target;
+            for (var step = 0; step < MostLinesEachWay; step++)
+            {
+                var candidates = Enumerable.Range(0, segments.Count)
+                    .Where(i => !block.Contains(i) && Across(segments[i], target) > 0.3
+                        && (up ? segments[i].Bottom <= current.Top + lineHeight * 0.3 : segments[i].Top >= current.Bottom - lineHeight * 0.3))
+                    .ToList();
+                if (candidates.Count == 0) break;
+                var next = up ? candidates.MaxBy(i => segments[i].Bottom) : candidates.MinBy(i => segments[i].Top);
+                var line = segments[next];
+                var gap = up ? current.Top - line.Bottom : line.Top - current.Bottom;
+                var pitchHere = up ? current.Top - line.Top : line.Top - current.Top;
+                if (gap > 2.2 * lineHeight || pitchHere > 1.2 * pitch || OtherSize(line)) break;
+                if (up) block.Insert(0, next);
+                else block.Add(next);
+                current = line;
+            }
+        }
+        return block;
+    }
+
+    private static double Median(IEnumerable<double> values)
+    {
+        var sorted = values.Order().ToList();
+        if (sorted.Count == 0) return 0;
+        var middle = sorted.Count / 2;
+        return sorted.Count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+    }
+}

@@ -58,6 +58,10 @@ internal static class Program
 
         TrayApp? trayApp = null;
         TrayServer server;
+        // The window thread's own control: the reading side's panel window is made and used on this thread.
+        using var windowThread = new Control();
+        windowThread.CreateControl();
+        using var desktop = new ReadingSide.WindowsDesktop(windowThread);
         try
         {
             // Started off the window thread, so it never waits on the window's message loop.
@@ -69,6 +73,7 @@ internal static class Program
                 OnExitAsked = () => trayApp?.ExitFromAnyThread(),
                 OnOpenMainWindow = section => trayApp?.OpenMainWindowFromAnyThread(section),
                 ChooseFileToSave = file => trayApp?.ChooseFileFromAnyThread(file) ?? Task.FromResult<string?>(null),
+                Desktop = desktop,
             })).GetAwaiter().GetResult();
         }
         catch (IOException e)
@@ -76,6 +81,7 @@ internal static class Program
             MessageBox.Show(e.Message, "Realtime Dictionary", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
+        if (server.ReadingApps is not null) desktop.StartPanel(server, copy.DataFolder);
 
         using (trayApp = new TrayApp(server, copy.DataFolder, showWindow, exit))
         {

@@ -269,11 +269,13 @@ let persianFont = null;
  * Gives the page's fonts the Persian font from the extension's own files. A font named
  * inside the panel's isolated styles is not loaded by the browser, so it is added here,
  * read as bytes: a page that allows no fonts from outside still gets it. Until it is
- * there, and if it can't be read, Persian shows in Tahoma.
+ * there, and if it can't be read, Persian shows in Tahoma. The tray app's panel window,
+ * which runs this script outside the extension, serves the same file beside its page.
  */
 function loadPersianFont() {
   persianFont ??= (async () => {
-    const file = await fetch(chrome.runtime.getURL(PERSIAN_FONT_FILE));
+    const inExtension = typeof chrome !== 'undefined' && typeof chrome.runtime?.getURL === 'function';
+    const file = await fetch(inExtension ? chrome.runtime.getURL(PERSIAN_FONT_FILE) : PERSIAN_FONT_FILE);
     if (!file.ok) throw new Error('The font file is missing.');
     const font = new FontFace(PERSIAN_FONT, await file.arrayBuffer(), { weight: '100 900' });
     document.fonts.add(await font.load());

@@ -1,9 +1,9 @@
 namespace RealtimeDictionary;
 
 /// <summary>
-/// What the extension reports once an answer is on show: how long the reader waited,
-/// from the click, for the first words and for the whole first view. Only the extension
-/// sees both ends.
+/// What the extension, or the reading apps' panel, reports once an answer is on show: how
+/// long the reader waited, from the click, for the first words and for the whole first view.
+/// Only the page that shows the answer sees both ends.
 /// </summary>
 public sealed record TimingReport(Guid? LookupId, int? FirstWordsMs, int? FirstViewMs)
 {

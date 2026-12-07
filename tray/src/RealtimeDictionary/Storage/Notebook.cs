@@ -19,8 +19,11 @@ public sealed record NewLookup
     public required string SentText { get; init; }
     public required Explanation Explanation { get; init; }
 
-    /// <summary>The page's address, as <see cref="ReadingSourceAddress.Of"/> gives it.</summary>
-    public required string PageAddress { get; init; }
+    /// <summary>
+    /// The page's address, as <see cref="ReadingSourceAddress.Of"/> gives it; null for a
+    /// Lookup that goes to General, such as one in a reading app that gave no title.
+    /// </summary>
+    public required string? PageAddress { get; init; }
 
     public required string PageTitle { get; init; }
     public required string Website { get; init; }
@@ -1211,6 +1214,7 @@ public sealed partial class Notebook : IDisposable
     /// </summary>
     private string ReadingSourceFor(NewLookup lookup)
     {
+        if (lookup.PageAddress is null) return Text(GeneralId);
         (string, object?)[] page =
         [
             ("$id", NewId()), ("$now", Now()), ("$device", _device),

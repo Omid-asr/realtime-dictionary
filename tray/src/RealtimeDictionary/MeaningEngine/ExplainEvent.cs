@@ -94,4 +94,11 @@ public sealed record ExplainEvent
     /// <summary>The end of an answer that is not saved; a name's is remembered by an id.</summary>
     public static ExplainEvent EndNotSaved(Guid? rememberedAs) => new() { Type = "end", Saved = false, LookupId = rememberedAs };
     public static ExplainEvent Notice(string kind) => new() { Type = "notice", Kind = kind };
+
+    /// <summary>A reply that is one notice and nothing else: to what is asked while the app is paused, of a site turned off, or of a Lookup no longer there.</summary>
+    public static async IAsyncEnumerable<ExplainEvent> NoticeReply(string kind)
+    {
+        yield return Notice(kind);
+        await Task.CompletedTask;
+    }
 }

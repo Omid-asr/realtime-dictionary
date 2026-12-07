@@ -26,3 +26,10 @@ For the agent, on the real programs:
 - [ ] Dragged, then a new Lookup opens where it was left; "Put the panel back" returns it.
 - [ ] Esc closes the panel and the reading app doesn't react; Esc with no panel leaves full screen in Thorium as usual.
 - [ ] Alt+Tab to another program closes the panel.
+
+## Comments
+
+**2026-12-07, from ticket 01's build.** Some of this ticket is already there; check it rather than build it again:
+- **Links:** the panel's page sends `more`, `another-meaning` and `retry`, and the reading side streams the replies back (`link-reply`), with Pause checked first. Tested in seam 1 (More while paused) and seam 2 (More and its Example). Not done: the hand check, and seam 2 for Another meaning and try again.
+- **Look:** the panel takes Windows' light or dark setting for apps (`IDesktop.AppsAreDark`). Its own words and size already follow the Explanation Language and the text size.
+- **To do here:** `Pages/windows-panel.js` repeats `main.js`'s handling of a reply's events (the NO EXPLANATION and NO OTHER READING lines, the end with its links, the Another meaning states). The code review of ticket 01 flagged it against the spec's "not built twice". When the notices are added here, share that handling with `main.js` (one script both pages load) instead of adding to the copy.

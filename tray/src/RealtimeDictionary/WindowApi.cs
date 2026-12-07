@@ -71,6 +71,13 @@ internal sealed class WindowApi(
             ["windows.js"] = ("windows.js", "text/javascript; charset=utf-8"),
             // The panel's own font file, built into the app from the extension's folder.
             ["fonts/Vazirmatn-Variable.woff2"] = ("fonts.Vazirmatn-Variable.woff2", "font/woff2"),
+            // The panel of the Windows reading apps: the extension's own panel scripts, built
+            // into the app from the extension's folder, and what holds them in the panel window.
+            ["panel"] = ("panel.html", "text/html; charset=utf-8"),
+            ["windows-panel.js"] = ("windows-panel.js", "text/javascript; charset=utf-8"),
+            ["panel.js"] = ("extension.panel.js", "text/javascript; charset=utf-8"),
+            ["panel-position.js"] = ("extension.panel-position.js", "text/javascript; charset=utf-8"),
+            ["page-highlight.js"] = ("extension.page-highlight.js", "text/javascript; charset=utf-8"),
         };
 
     /// <summary>How many Lookups a page of the Notebook's list holds.</summary>

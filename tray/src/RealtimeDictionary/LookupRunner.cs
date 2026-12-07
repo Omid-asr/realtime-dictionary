@@ -395,19 +395,28 @@ public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices ch
 
     private static NewLookup NewLookupFrom(ExplainRequest request, LookupKey key, Explanation explanation)
     {
-        var address = ReadingSourceAddress.Of(request.PageUrl)!;
-        return new NewLookup
+        var lookup = new NewLookup
         {
             Key = key,
             PointedWord = request.Word,
             Sentence = request.Sentence.Trim(),
             SentText = Engine.SentTextFor(request, key.ExplanationLanguage),
             Explanation = explanation,
+            PageAddress = null,
+            PageTitle = "",
+            Website = "",
+            ReadingApp = request.ReadingApp?.Name ?? request.Browser,
+            StartedBy = request.Trigger,
+        };
+        // A reading app's Lookup goes to General: its title is not taken yet.
+        if (request.ReadingApp is not null) return lookup;
+
+        var address = ReadingSourceAddress.Of(request.PageUrl)!;
+        return lookup with
+        {
             PageAddress = address,
             PageTitle = Shortened(request.PageTitle.Trim(), 300),
             Website = Shortened(request.Site.Trim() is { Length: > 0 } site ? site : new Uri(address).Host, 255),
-            ReadingApp = request.Browser,
-            StartedBy = request.Trigger,
         };
 
         static string Shortened(string text, int length) => text.Length > length ? text[..length] : text;

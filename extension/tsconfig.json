@@ -12,5 +12,5 @@
     "types": ["chrome", "node"],
     "skipLibCheck": true
   },
-  "include": ["src/**/*.js", "tests/**/*.js", "playwright.config.js"]
+  "include": ["src/**/*.js", "tests/**/*.js", "playwright.config.js", "../tray/src/RealtimeDictionary/Pages/windows-panel.js"]
 }

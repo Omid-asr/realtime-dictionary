@@ -27,3 +27,9 @@ For the agent, on the real programs:
 - [ ] A sentence across a page break: what is taken, written into this ticket.
 - [ ] Whether the panel covers the Kindle app's own selection menu after a double-click, written into this ticket (the double-click trigger comes in ticket 07; a plain double-click shows the menu).
 - [ ] A second monitor, if one is at hand; otherwise left for the reader at step E4.
+
+## Comments
+
+**2026-12-07, from ticket 01's build.** Already there; check it rather than build it again:
+- **A black or empty picture** is replaced by a grab of the screen (`WindowsDesktop.PictureOf`: `PrintWindow`, then `CopyFromScreen` when the picture is all black). Not yet tried on a window that needs it.
+- **Timing:** the panel's page sends the time to the first words and to the whole first view, counted from the release of the click, and it is saved with the Lookup (seam 1 and seam 2 test it). Whether the Overview's average counts Windows Lookups is not checked yet.

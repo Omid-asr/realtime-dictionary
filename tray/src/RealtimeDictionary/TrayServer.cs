@@ -59,6 +59,13 @@ public sealed record TrayServerOptions
     /// themselves.
     /// </summary>
     public Func<FileToSave, Task<string?>>? ChooseFileToSave { get; init; }
+
+    /// <summary>
+    /// The Windows desktop the reading side hooks into, reads windows from and shows its panel
+    /// on. Null for no reading side: Lookups come only from the extension. The app puts
+    /// Windows' own here; the tests put a fake desktop.
+    /// </summary>
+    public ReadingSide.IDesktop? Desktop { get; init; }
 }
 
 /// <summary>A file the app is about to save, as the reader is asked where.</summary>
@@ -111,7 +118,7 @@ public sealed class TrayServer : IAsyncDisposable
     private readonly LookupRunner _lookups;
 
     private TrayServer(WebApplication app, HttpClient claudeHttp, HttpClient othersHttp, Notebook notebook, LookupRunner lookups,
-        ReaderSettings settings, ModelAccess access, int port, string windowSecret)
+        ReaderSettings settings, ModelAccess access, int port, string windowSecret, ReadingSide.ReadingAppLookups? readingApps)
     {
         _app = app;
         _claudeHttp = claudeHttp;
@@ -122,9 +129,16 @@ public sealed class TrayServer : IAsyncDisposable
         Access = access;
         Port = port;
         WindowSecret = windowSecret;
+        ReadingApps = readingApps;
     }
 
     public int Port { get; }
+
+    /// <summary>
+    /// Lookups in the Windows reading apps; null without a desktop to hook into, or when
+    /// Windows has no English text recognition.
+    /// </summary>
+    public ReadingSide.ReadingAppLookups? ReadingApps { get; }
 
     /// <summary>
     /// The reader's settings for reading: what the tray menu and the windows show and change, and
@@ -169,7 +183,8 @@ public sealed class TrayServer : IAsyncDisposable
                 try
                 {
                     await app.StartAsync();
-                    return new TrayServer(app, claudeHttp, othersHttp, notebook, lookups, settings, access, port, windowSecret);
+                    return new TrayServer(app, claudeHttp, othersHttp, notebook, lookups, settings, access, port, windowSecret,
+                        StartReadingSide(options, notebook, lookups, settings));
                 }
                 catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException)
                 {
@@ -188,6 +203,31 @@ public sealed class TrayServer : IAsyncDisposable
             claudeHttp.Dispose();
             othersHttp.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Starts Lookups in the Windows reading apps, when there is a desktop to hook into and
+    /// Windows can read English text. Its log of times, for the hands-on test, is kept only
+    /// when RTD_READING_LOG is 1.
+    /// </summary>
+    private static ReadingSide.ReadingAppLookups? StartReadingSide(
+        TrayServerOptions options, Notebook notebook, LookupRunner lookups, ReaderSettings settings)
+    {
+        if (options.Desktop is not { } desktop) return null;
+        try
+        {
+            if (ReadingSide.TextRecognition.InEnglish() is not { } text) return null;
+            var log = Environment.GetEnvironmentVariable("RTD_READING_LOG") == "1"
+                ? Path.Combine(options.DataFolder, "reading-side.log")
+                : null;
+            return new ReadingSide.ReadingAppLookups(
+                desktop, new ReadingSide.ReadingApps(desktop, options.Clock), text, lookups, settings, notebook, log);
+        }
+        catch (Exception)
+        {
+            // Windows refused the hooks, or its text recognition: the reading apps go without, the web pages don't.
+            return null;
         }
     }
 
@@ -259,7 +299,7 @@ public sealed class TrayServer : IAsyncDisposable
 
             // A page whose copy of the settings is older than the reader's Pause, or than the site's turning off.
             await StreamAsync(context, settings.WhyNothingStarts(request.PageUrl) is { } why
-                ? NoticeReply(why)
+                ? ExplainEvent.NoticeReply(why)
                 : lookups.ExplainAsync(request, context.RequestAborted));
         });
 
@@ -272,7 +312,7 @@ public sealed class TrayServer : IAsyncDisposable
             }
 
             await StreamAsync(context, settings.WhyNothingStarts(request.PageUrl) is { } why
-                ? NoticeReply(why)
+                ? ExplainEvent.NoticeReply(why)
                 : lookups.TranslateAsync(request, context.RequestAborted));
         });
 
@@ -290,13 +330,6 @@ public sealed class TrayServer : IAsyncDisposable
         return app;
     }
 
-    /// <summary>The reply to anything asked while the app is paused, or of a site turned off: one notice, and nothing done.</summary>
-    private static async IAsyncEnumerable<ExplainEvent> NoticeReply(string kind)
-    {
-        yield return ExplainEvent.Notice(kind);
-        await Task.CompletedTask;
-    }
-
     /// <summary>
     /// Answers a request about one saved Lookup: 400 when it names no Lookup, one notice
     /// while the app is paused or the page's site is off, 404 when no such Lookup is saved,
@@ -312,7 +345,7 @@ public sealed class TrayServer : IAsyncDisposable
         }
         if (settings.WhyNothingStarts(request.Site) is { } why)
         {
-            await StreamAsync(context, NoticeReply(why));
+            await StreamAsync(context, ExplainEvent.NoticeReply(why));
             return;
         }
         if (answer(lookupId, context.RequestAborted) is not { } reply)
@@ -364,6 +397,8 @@ public sealed class TrayServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        // The hooks go first: from then on, the mouse and the keyboard go straight to the programs.
+        if (ReadingApps is not null) await ReadingApps.DisposeAsync();
         await _app.DisposeAsync();
         await _lookups.DisposeAsync();
         await Access.DisposeAsync();
