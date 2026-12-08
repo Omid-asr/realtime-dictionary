@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 First Lookup in a PDF reader.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] **Double-click** (when the reader turned it on): a double-click on a word in a reading app starts a Lookup of that word, and the reading app still gets both clicks and selects the word. The app grabs the window at the first click and reads it only if a second click follows within the system's double-click time and distance, so the selection colour never spoils the reading.
 - [x] **Dictionary Mode** (when on): after the pointer moves and then rests about 0.7 s on a word over a reading app that is on (in front or not), a Lookup starts. Nothing on empty space, not again on the same word, never while the pointer is over the panel.
@@ -17,9 +17,11 @@
 
 For the agent, on the real programs:
 
-- [ ] Double-click in Foxit on blue-selected text: the right word (the capture test's 8 of 8 after the first-click grab).
-- [ ] Dictionary Mode in Thorium: a rest on a word opens the panel; a rest on the margin doesn't.
-- [ ] Ctrl twice in Acrobat: the notice by the pointer, and Dictionary Mode flipped in the small window too.
+- [x] Double-click in Foxit on blue-selected text: the right word (the capture test's 8 of 8 after the first-click grab).
+- [x] Dictionary Mode in Thorium: a rest on a word opens the panel; a rest on the margin doesn't.
+- [x] Ctrl twice in Acrobat: the notice by the pointer, and Dictionary Mode flipped in the small window too.
+
+*Checked on the real programs, in a trial copy on a copy of the reader's Notebook. See the comment of the hand checks. The Kindle app's own card, checked too, goes on in [ticket 13](13-the-kindle-apps-own-card-after-a-double-click.md).*
 
 ## Comments
 
@@ -51,3 +53,38 @@ Review: the standards reviewer found a timer exception that would end the app (n
 Left as they are: `NoticeWindow` repeats the layered-window code of the highlight's window. Where the notice stands on the screen is not under the seam (the hand check sees it). That the picture is read only after the second click is seen by the tests only as the Lookup being of the first click's picture.
 
 **Left: the hand checklist**, on the real programs, while the reader is at the PC, as tickets 06 and 12 did: a trial copy (`tray/install.ps1 -TrialDataFolder`) on a copy of the reader's Notebook, with `RTD_READING_LOG=1`, driven with `hand-check/drive.ps1`. Also check where a card lands next to the Kindle app's Dictionary card after a double-click (the comment above).
+
+**2026-12-08, second session: the hand checks. The checklist passed; the Kindle app's card, checked too, showed two problems, now ticket 13.** A trial copy of commit 598494a on a copy of the reader's Notebook (27 Lookups, version 8: the reader's copy was updated at 13:54, after ticket 06's hand checks, as its `backup-before-version-8` folder shows), with `RTD_READING_LOG=1`; the reader's copy was stopped meanwhile. The screen is one monitor of 3440×1440 at 150%. Double-click was turned on, and Dictionary Mode on and off, in the trial copy's main window through its debugging port (`hand-check/window.cjs`), except where Ctrl twice did it.
+
+- **Double-click in Foxit.** The same Foxit as in ticket 12, running since 08:33 and stretched ×1.5. The test book was in a tab of its own, on page 6, at Foxit's 150%.
+  - Eleven double-clicks, each read the word under the pointer: "Hercules" (explained as "a Hercules"), "halfway", "vizard" ("vizard mask"), "cheekbones", "resolution", "that", "man", "matter" ("a matter of the most extreme importance"), "Bohemian" and "beryl".
+  - The ninth was on "matter" again, still selected in blue by Foxit and lit by the highlight. It was read right, and was a repeat, with no call to the model.
+  - So 11 of 11, against the capture test's 5 of 8 before the first-click grab. "man" and "Bohemian", misread then ("mafi", "Bohemiå"), came right, and every sentence was read without a misread.
+  - Both clicks reached Foxit every time: it selected the word and showed its own small toolbar over it.
+  - The picture took 240–288 ms at the first press (stretched), and the Lookup waited 0–89 ms for it after the second.
+- **Dictionary Mode in Thorium.** The test book's EPUB, in a window of 1581×1194.
+  - After the pointer moved, a rest opened the panel on "Obviously", "malignant" and "parallel" (explained as "almost parallel"), each lit over its word.
+  - A rest on the left margin, the right margin, or the blank under the text read no word there and started nothing.
+  - A rest a few pixels further along "Obviously", just looked up, read it again but started nothing.
+  - A rest on the panel itself started nothing.
+- **Ctrl twice in Acrobat.** The test book, on page 1.
+  - Two taps of Ctrl turned Dictionary Mode on. «حالت دیکشنری روشن شد» showed just under the pointer. It was gone by the next grab, 3 s later (it shows for 1.8 s).
+  - The small window by the clock, opened from the trial copy's icon, showed Dictionary Mode on.
+  - Two more taps turned it off. «حالت دیکشنری خاموش شد» showed by the pointer, and the small window and the main window both showed it off.
+  - Each flip was saved as the `dictionary-mode` setting.
+- **The Kindle app's Dictionary card** (the comment of 2026-12-07), on the reader's own book, with its pictures kept on this PC and deleted after. The panel's saved place was forgotten first ("Put the panel back").
+  - "capable", low on the page: the panel opened at the window's top right, clear of the Kindle app's menu and card.
+  - "permissions", at the top of a column: the panel opened by the sentence, over half the Kindle app's menu and most of its card. The word was read as "Issions": the card of the double-click before still covered "perm" in the first click's picture.
+  - Both are in [ticket 13](13-the-kindle-apps-own-card-after-a-double-click.md), for triage, with the details.
+
+What was saved, read back from the trial Notebook: 14 new Lookups (10 by double-click in Foxit, 3 by Dictionary Mode in Thorium, 1 by double-click in the Kindle app), each with its trigger in `started_by`, its reading app, its Reading Source, and the Expression lit at the right place in its sentence (`highlight_spans`). There was 1 repeat, and 15 calls to the model.
+
+**Seen once, not again.** In Thorium, the pointer was sent up across the open panel with no button pressed, and the panel moved with it, from about the third of the six moves. Its place was then saved as `reading-apps-panel-place`. The same moves over a new panel a few minutes later left it where it was. A drag needs the left button pressed on the panel, which the script never sent, so a press from outside the script (the reader's mouse or touchpad) is the likely cause. The reading log records no presses, so it can't tell. The wrong place was saved only in the trial copy's Notebook, which is gone. Nothing was changed.
+
+Put back:
+- Thorium, Acrobat and the Kindle app weren't running before, and are closed.
+- In Foxit, only the test book's tab was closed. Foxit is minimized again, with the reader's own PDF in front.
+- The reader's copy runs again, started in the background as at sign-in. Its Notebook is as it was (version 8, 27 Lookups).
+- The trial copy, its folder and the screen grabs are gone.
+
+Checks: no code changed in this session, so the tests weren't run again. At the end of the first session, `dotnet test tray` passed: 779, plus 1 skipped by design.
