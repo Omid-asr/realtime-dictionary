@@ -4,7 +4,7 @@
 
 **Blocked by:** none.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] **The picture covers the window as the reader sees it.** When Windows stretches a window, its picture is stretched by the same factor before it is read. The click point, the words' boxes and the highlight then share the same screen pixels, as they do for the other apps.
 - [x] A window Windows doesn't stretch is read as now, with nothing more done.
@@ -14,8 +14,10 @@
 
 For the agent, on the real programs (a trial copy, `RTD_READING_LOG=1`, `hand-check/drive.ps1`):
 
-- [ ] Foxit stretched at this PC's scaling: the word under the pointer is the one explained, and the highlight sits on it.
-- [ ] Acrobat, unstretched, still reads the word under the pointer.
+- [x] Foxit stretched at this PC's scaling: the word under the pointer is the one explained, and the highlight sits on it.
+- [x] Acrobat, unstretched, still reads the word under the pointer.
+
+*Checked on the real programs, in a trial copy on a copy of the reader's Notebook. See the comment of the hand checks.*
 
 ## Comments
 
@@ -60,3 +62,18 @@ Review: the spec reviewer found nothing missing. The standards reviewer's points
 Left as they are: the resampling in `AsSeen` and the enlargement in `TextRecognition.ReadAsync` look alike, but they do different jobs. The test spells out the marked sentence, as `ScreenReadingTests` does, because `Marked` is private to `ReadingAppLookupTests`.
 
 **Left: the hand checklist**, on the real programs, while the reader is at the PC. Do it as ticket 05 did: a trial copy (`tray/install.ps1 -TrialDataFolder`) on a copy of the reader's Notebook, with `RTD_READING_LOG=1`, driven with `hand-check/drive.ps1`. Foxit has been running since 08:33. It is still at 96 dpi on the 144-dpi screen (`GetAwarenessFromDpiAwarenessContext` 1), so it is stretched already, with no need for `__COMPAT_LAYER`. It is minimized, with the reader's own PDF in front: open the test book in a tab of its own, and close only that tab after.
+
+**2026-12-08, same session: the hand checks, all passed.** A trial copy of commit 861f1d3 on a copy of the reader's Notebook (26 Lookups), with `RTD_READING_LOG=1`; the reader's copy was stopped meanwhile. The screen is one monitor of 3440×1440 at 150%.
+
+- **Foxit, stretched.** The same Foxit as in ticket 05, running since 08:33: at 96 dpi on the 144-dpi screen, aware of the system's scaling only. The test book opened in a tab of its own, on page 6, at Foxit's 150% zoom.
+  - A Ctrl+click on "astrakhan", top middle of the page, explained "astrakhan". The highlight covered the whole word and nothing else.
+  - A Ctrl+click on "gentleman", lower right, about 1,000 pixels across and 550 down from the first, explained "gentleman", lit over the word. Before the fix, a click this far from the window's corner was the worst case.
+  - The log said `stretched ×1.5` both times. The picture took 211 and 193 ms at the press, and the Lookup waited 96 and 95 ms for it after the release. The text was read at ×1 (the stretched text is tall enough), in 239 and 167 ms. Both sentences were read without a misread.
+- **Acrobat, not stretched** (144 dpi; no "stretched" in the log). The test book on page 6, at Acrobat's own zoom: small print, read ×3.
+  - A Ctrl+click on "astrakhan" explained "astrakhan", lit over the word. The picture took 124 ms, and the Lookup waited 25 ms for it after the release.
+  - Two earlier clicks read "His" and "of": each was the word under the pointer then. Acrobat put up its AI Assistant bar just before the first, which moved the page down. The second came from my own aim, a few pixels left of "astrakhan". The highlight sat on the word each time.
+  - The small print was misread in places ("vcith" for "with", "IVith" for "with", and a broken letter in "thrown"), as ticket 05 saw: ticket 04's ground, to watch at E4. The Foxit sentences had none.
+
+What the Lookups saved, read back from the trial Notebook: each with its reading app (Foxit or Acrobat) and the Expression lit at the right place in its sentence (`highlight_spans`).
+
+Put back: Acrobat wasn't running before, and is closed. In Foxit, only the test book's tab was closed, and Foxit is minimized again, with the reader's own PDF in front. The reader's copy runs again. The trial copy, its folder and the screen grabs are gone.
