@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 First Lookup in a PDF reader.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] **Titles:** Acrobat, Foxit (its active tab), Thorium and Word from the window title, without the app's own part; the Kindle app through UI Automation (the book's Document element). Each is the book's name, not the program's.
 - [x] **Untried reading apps** (and programs the reader adds later): the window title only where it plainly has the shape "<title> - <app>" (the part after the last " - " matches the program's name). Otherwise the Lookup goes to General.
@@ -21,9 +21,11 @@
 
 For the agent, on the real programs and in the main window (a hidden browser, on a copy of the reader's Notebook):
 
-- [ ] The test book opened in Acrobat and Foxit: Lookups in both under one Reading Source named by its title.
-- [ ] A Kindle book and a Thorium book under their titles; a Word document under its name.
-- [ ] General's rows show the reading app's name.
+- [x] The test book opened in Acrobat and Foxit: Lookups in both under one Reading Source named by its title.
+- [x] A Kindle book and a Thorium book under their titles; a Word document under its name.
+- [x] General's rows show the reading app's name.
+
+*Checked on the real programs, and in the trial copy's own main window (the same engine as a hidden browser) on a copy of the reader's Notebook. See the second session's comment.*
 
 ## Comments
 
@@ -76,3 +78,39 @@ Checks: `dotnet test tray` passed: 693, plus 1 skipped by design. New: `BookTitl
   - a Word document under its name, and Word's real window titles;
   - the time the Kindle app's UI Automation takes, cold and warm.
 - Then the Notebook window, in a hidden browser on that copy: «بر اساس منبع» shows each book under its own heading, and General's rows show «Kindle», «Foxit».
+
+**2026-12-08, second session: the hand checks, all passed.** A trial copy of commit cb22b9a on a copy of the reader's Notebook, with `RTD_READING_LOG=1`. The copy was at version 7 and held 26 Lookups, all from Chrome. The screen is one monitor of 3440×1440 at 150%. What each Lookup saved was read back from the trial Notebook.
+
+The real window titles, and what each Lookup was saved under:
+- **Acrobat:** "The Adventures of Sherlock Holmes | Project Gutenberg - Adobe Acrobat Reader (64-bit)". That is the PDF's own title, not its file name.
+- **Foxit:** the same title, then " - Foxit PDF Reader". Six of the reader's own PDFs were open in other tabs, and the title was the active tab's. The Acrobat and Foxit Lookups are in one Reading Source, "The Adventures of Sherlock Holmes | Project Gutenberg". Each keeps its own reading app.
+- **Thorium:** "Thorium - The Adventures of Sherlock Holmes". The EPUB's title has no "| Project Gutenberg", so it is a Reading Source of its own. That is the spec's rule: titles are compared as they are written. A reader who reads one book as a PDF and as an EPUB can move the Lookups by hand.
+- **The Kindle app:** the reader's own book, by its full title through UI Automation. The title is long and holds a dash (–). Both Kindle Lookups were saved in that one Reading Source. Asking took 104 ms the first time and 14 ms the second, far under the 2-second wait.
+- **Word:** a document made from the test book's first story (kept on this PC only, now deleted). Its window title was "A Scandal in Bohemia  -  Compatibility Mode - Word", with two spaces each side of Word's mark, and it was saved as "A Scandal in Bohemia". A document of the reader's, already open, had " - " in its own name ("<name> - <more> - Word"); its window title gives the whole name. No Lookup was made in it. Both shapes are now rows of `BookTitlesTests`. Word's other marks (Read-Only, Protected View, AutoRecovered, Repaired) were not seen in the real Word; their rows stay as written.
+- **General:** Thorium's library window is titled "Thorium" only. A Ctrl+click on "Resume" there went to General, with Thorium as its reading app. This was the one window of a tried app that gives no title; Foxit and the Kindle app named their books every time. The page shows any app's name the same way.
+- Asking the title took 0–7 ms in the four apps that give it in their window title.
+
+The Notebook's file: the trial copy brought it from version 7 to 8. All 26 earlier Lookups are still there (33 after the check). The four books' Reading Sources have title keys, no website and no address. The web pages and General have no key.
+
+The Notebook window, the trial copy's own main window, maximized:
+- «تازه‌ترین»: each row shows its Reading Source. The General row shows «عمومی · Thorium · امروز».
+- «بر اساس منبع»: each book is under a heading with its title alone. The Kindle book's long title wraps onto two lines. The PDF's heading holds both the Foxit and the Acrobat Lookups. Under «عمومی», the row starts with «Thorium · امروز». The web pages follow under their websites, as before.
+
+The log now also says how long the title took: `<app>: title asked at the press in N ms` (`ReadingAppLookups.AskTitle`).
+
+Found, not this ticket's:
+- **Foxit read the wrong word: new ticket 12.** Foxit had been started at 100%, so Windows stretches it ×1.5 on this 150% screen. Its picture comes out at two thirds of the window's size. A Ctrl+click on "astrakhan" explained "From", three lines lower. The title was right.
+- **Acrobat at its default zoom misread two words** of the sentence: "curb" as "cub", "sharp" as "shall)". The pointed word, "hoofs", was right. This is reading small text (ticket 04's ground). Worth watching at E4.
+
+The apps were put back:
+- Acrobat, Thorium and the Kindle app were not running before, and are closed again. The Kindle app is back on the book's cover.
+- In Foxit, only the test book's tab was closed, and Foxit is minimized again. The reader's own tabs were not touched.
+- In Word, only the test document was closed.
+
+The reader's copy runs again. The trial copy, its folder, the test document and the screen grabs are gone.
+
+The review of this session found no breach of a standard. The spec reviewer asked for plainer evidence, which is now above: Foxit's other tabs, the Kindle Lookups saved, Word's marks not seen, and General shown with Thorium only. Two things were left as judgement calls:
+- `AskTitle` times its work the way `TakePicture` does: two uses, with different bodies.
+- The log line itself stays. It times the app's own path, not a separate script's, which is what E4 needs.
+
+Checks: `dotnet test tray` passed: 695, plus 1 skipped by design (2 new rows in `BookTitlesTests`). The extension did not change.

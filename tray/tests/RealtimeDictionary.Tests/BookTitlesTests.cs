@@ -73,6 +73,9 @@ public class BookTitlesTests
     [InlineData("WINWORD.EXE", "Chapter 3 - Word", "Chapter 3")]
     [InlineData("WINWORD.EXE", "Old thesis [Compatibility Mode] - Word", "Old thesis")]
     [InlineData("WINWORD.EXE", "Letter from the bank - Read-Only - Word", "Letter from the bank")]
+    // As the real Word wrote them (hand check, 2026-12-08): its mark between two spaces, and a name that holds " - " itself.
+    [InlineData("WINWORD.EXE", "A Scandal in Bohemia  -  Compatibility Mode - Word", "A Scandal in Bohemia")]
+    [InlineData("WINWORD.EXE", "Field notes - Chapter 2 draft - Word", "Field notes - Chapter 2 draft")]
     [InlineData("WINWORD.EXE", "Word", null)]
     // The Kindle app's window title is only "Kindle": its book's title comes through UI Automation.
     [InlineData("Kindle.exe", "Kindle", null)]

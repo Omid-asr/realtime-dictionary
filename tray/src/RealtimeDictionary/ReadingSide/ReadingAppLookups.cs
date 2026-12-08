@@ -181,8 +181,17 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         // What is lit goes before the picture is taken, which is taken at once, beside the worker: a reading still under way for an earlier Lookup doesn't hold it up.
         _highlight.NewLookupComes();
         return new Press(
-            clicked, app, point, Task.Run(() => TakePicture(clicked.Window, app.Name)), Task.Run(() => BookTitles.Of(_desktop, clicked.Window, app)),
+            clicked, app, point, Task.Run(() => TakePicture(clicked.Window, app.Name)), Task.Run(() => AskTitle(clicked.Window, app)),
             _highlight.TextMoves);
+    }
+
+    /// <summary>The title of the book or document in a reading app's window at a press; null when it gives none.</summary>
+    private string? AskTitle(nint window, ReadingApp app)
+    {
+        var asking = Stopwatch.StartNew();
+        var title = BookTitles.Of(_desktop, window, app);
+        Log($"{app.Name}: title asked at the press in {asking.ElapsedMilliseconds} ms");
+        return title;
     }
 
     /// <summary>The window under a point; a process not known yet, or not lately, is looked at off this thread.</summary>
