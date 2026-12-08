@@ -101,6 +101,16 @@ public class ReadingAppListTests
         Assert.Equal([("EXCEL.EXE", "Microsoft Excel"), ("notepad.exe", "notepad")], open);
     }
 
+    [Theory]
+    [InlineData("EXCEL.EXE", "Microsoft Excel", "Microsoft Office", "Microsoft Excel")]
+    [InlineData("Notepad.exe", "Notepad.exe", "Notepad", "Notepad")]   // Windows 11's Notepad, as seen in ticket 06's hand check
+    [InlineData("tool.exe", "TOOL.EXE", null, "tool")]
+    [InlineData("tool.exe", " ", "", "tool")]
+    [InlineData("tool.exe", null, " Tool Maker ", "Tool Maker")]
+    public void An_open_program_is_named_by_its_description_unless_that_is_only_its_file_name_else_its_product_else_its_file(
+        string programFile, string? description, string? productName, string name) =>
+        Assert.Equal(name, OpenProgram.NameFrom(programFile, description, productName));
+
     [ReadsTextFact]
     public async Task A_program_added_from_those_open_is_last_on_the_list_and_its_Ctrl_click_is_a_Lookup_saved_with_its_name()
     {

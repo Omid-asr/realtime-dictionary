@@ -210,14 +210,14 @@ public sealed class FakeDesktop : IDesktop
 
     public bool RunsAsAdministrator(int processId) => Find(w => w.ProcessId == processId)?.AsAdministrator ?? false;
 
-    /// <summary>The names programs give themselves, by their program files; one not here is named by its file, without ".exe".</summary>
+    /// <summary>The descriptions programs give themselves in their files, by their program files; each is named as <see cref="OpenProgram.NameFrom"/> says.</summary>
     public ConcurrentDictionary<string, string> ProgramNames { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<OpenProgram> ProgramsWithWindows()
     {
         lock (_windows)
             return [.. _windows.Where(w => !w.AsAdministrator).DistinctBy(w => w.ProgramFile.ToLowerInvariant())
-                .Select(w => new OpenProgram(w.ProgramFile, ProgramNames.GetValueOrDefault(w.ProgramFile) ?? Path.GetFileNameWithoutExtension(w.ProgramFile)))];
+                .Select(w => new OpenProgram(w.ProgramFile, OpenProgram.NameFrom(w.ProgramFile, ProgramNames.GetValueOrDefault(w.ProgramFile), null)))];
     }
 
     public ScreenRect? PlaceOf(nint window) => Find(w => w.Handle == window)?.Place;

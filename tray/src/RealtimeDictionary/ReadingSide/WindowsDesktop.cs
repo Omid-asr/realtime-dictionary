@@ -413,7 +413,7 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
             // One run as administrator is never offered: the app could neither read its windows nor act in them.
             if (RunsAsAdministrator((int)processId)) continue;
             if (ProgramFileOf((int)processId) is not { } path || Path.GetFileName(path) is not { Length: > 0 } file || programs.ContainsKey(file)) continue;
-            programs[file] = new OpenProgram(file, NameOf(path) ?? Path.GetFileNameWithoutExtension(file));
+            programs[file] = new OpenProgram(file, NameOf(path));
         }
         return [.. programs.Values];
     }
@@ -435,17 +435,18 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
         return GetWindow(window, Owner) == 0 || (style & AppWindow) != 0;
     }
 
-    /// <summary>The name a program gives itself in its file (its description, else its product's name); null when it gives none or can't be read.</summary>
-    private static string? NameOf(string path)
+    /// <summary>The name a program gives itself in its file (<see cref="OpenProgram.NameFrom"/>); its file's name without ".exe" when the file can't be read.</summary>
+    private static string NameOf(string path)
     {
+        var file = Path.GetFileName(path);
         try
         {
             var about = System.Diagnostics.FileVersionInfo.GetVersionInfo(path);
-            return new[] { about.FileDescription, about.ProductName }.Select(name => name?.Trim()).FirstOrDefault(name => !string.IsNullOrEmpty(name));
+            return OpenProgram.NameFrom(file, about.FileDescription, about.ProductName);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return null;
+            return OpenProgram.NameFrom(file, null, null);
         }
     }
 

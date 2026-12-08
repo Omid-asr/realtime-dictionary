@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 First Lookup in a PDF reader; 02 The panel in the reading apps.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] **The ready list** comes with the app: the five tried reading apps (Acrobat, both programs; Foxit; the Kindle app; Thorium; Word) and the untried PDF and ebook readers the spec names, each by its program file (confirmed in this ticket) and a display name. PowerPoint, Excel and Outlook are not on it.
 - [x] **The section "Reading apps"** («برنامه‌های خواندن») in the main window's side list, after "Sites turned off": the tried ones, then the untried ones, then the ones the reader added, each with a switch, on unless turned off.
@@ -22,9 +22,11 @@
 
 For the agent, in the main window (a hidden browser, on a copy of the reader's Notebook) and on the real programs:
 
-- [ ] The section in Persian and in English, the three groups, the switches, "Add a program" with the programs open now.
-- [ ] Foxit turned off from the panel: a Ctrl+click in Foxit then reaches Foxit; turned on again in the main window, Lookups work again.
-- [ ] Notepad added by hand: a Lookup works in it; removed, it is left alone.
+- [x] The section in Persian and in English, the three groups, the switches, "Add a program" with the programs open now.
+- [x] Foxit turned off from the panel: a Ctrl+click in Foxit then reaches Foxit; turned on again in the main window, Lookups work again.
+- [x] Notepad added by hand: a Lookup works in it; removed, it is left alone.
+
+*Checked on the real programs, in a trial copy on a copy of the reader's Notebook. See the comment of the hand checks.*
 
 ## Comments
 
@@ -80,3 +82,66 @@ Review: the spec reviewer found the model call didn't ask the switch (added, wit
 Left as they are: `WindowApi`'s long constructor, and a section named in three places (`SECTIONS`, `WindowApi.Sections`, the side list), as before this ticket.
 
 **Left: the hand checklist**, on the real programs, while the reader is at the PC. Do it as ticket 12 did: a trial copy (`tray/install.ps1 -TrialDataFolder`) on a copy of the reader's Notebook, with `RTD_READING_LOG=1`, driven with `hand-check/drive.ps1`. The main window's section can be seen in the trial copy's own window, or in a hidden browser with its window secret.
+
+**2026-12-08, second session: the hand checks, all passed.** A trial copy of commit 78cbeb1, on a copy of the reader's Notebook (version 7, 26 Lookups), with `RTD_READING_LOG=1`. The reader's copy was stopped meanwhile. The screen is one monitor of 3440×1440 at 150%.
+
+How the main window was checked: its window secret lives only in the app's memory, so no hidden browser could open it. The trial copy was started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9339`. Then `hand-check/window.cjs` (new) read, clicked and pictured its own window through that port, with no mouse. Only a trial copy may be started so: the port lets any program on the PC into its pages. The panel was clicked with the mouse, as a reader would.
+
+**The section, in Persian:**
+- «برنامه‌های خواندن», its line, then «امتحان‌شده» (Acrobat, Foxit, Kindle, Thorium, Word) and «امتحان‌نشده» with its line (the twelve), in the ready list's order. Each row shows its program files and a switch, all on.
+- Then «+ افزودن برنامه», and the line on the panel's «در این برنامه خاموش شود».
+- The Lookup section's Ctrl+click line ends «در برنامه‌های خواندن ویندوز هم کار می‌کند.»
+
+**"Add a program" offered the eight programs with a window open,** among them Excel, Outlook, Notepad and Explorer, each with its program file. Left out, as meant:
+- the trial copy itself;
+- Chrome (running);
+- Word and Foxit (on the list);
+- Calculator, whose window is the Store frame's (`ApplicationFrameHost.exe`).
+
+Edge ran in the background with no window, so this says nothing of Edge's rule; seam 1's test covers it.
+
+Windows 11's Notepad is a Store package, but its window is its own (`Notepad.exe`, not in the Store frame), so it can be added.
+
+**Adding Notepad:**
+- «افزوده‌ی شما» came third, with Notepad's switch and ✕, and the box closed.
+- Saved as the `reading-apps` setting of this device: `{"off":[],"added":[{"programFile":"Notepad.exe","name":"Notepad.exe"}]}`. No new table.
+
+**In English:** "Reading apps", "Tried", "Not tried" with its line, and "Added by you" with Notepad. Then "Which program?" with Cancel, and "Another way: … “Turn off in this program” …". Notepad was no longer offered once on the list.
+
+**Notepad, added:**
+- A text file at Notepad's own 100%. Ctrl+clicks explained "she" (the pointer was at its end) and "predominates", each lit over its word.
+- The panel's last line was «در این برنامه خاموش شود».
+- Notepad's caret didn't move: the clicks were swallowed.
+- Read ×2 in 387 and 281 ms.
+- Each was saved with the reading app "Notepad.exe", the name Notepad was added under (see the fix below), in the Reading Source "notepad-test.txt": the window title without " - Notepad".
+
+**Notepad, removed** with its ✕: the setting became `{"off":[],"added":[]}`, and the keyboard went back to «+ افزودن برنامه». A Ctrl+click at the same place reached Notepad. Its caret moved to column 118, the end of that "she". No panel, and no line in the log.
+
+**Foxit:** the same Foxit as in ticket 12, running since 08:33 and stretched ×1.5. The test book was in a tab of its own, on page 6.
+- On: a Ctrl+click explained "astrakhan", lit over the word.
+- Once the answer ended, a click on «در این برنامه خاموش شود» closed the panel.
+- The setting became `{"off":["foxitpdfreader.exe"],"added":[]}`, and the main window's Foxit switch showed off.
+
+**Foxit, off:**
+- A Ctrl+click on the page: no panel, and no line in the log.
+- A Ctrl+click on another of Foxit's tabs switched Foxit to that tab, so the click reached Foxit.
+
+**Foxit, turned on again** with its switch in the main window: the setting became `{"off":[],"added":[]}`, and the next Ctrl+click explained "nobleman", lit over the word, at once.
+
+The trial Notebook ended at version 8 with 30 Lookups: the four new ones, and none while Foxit was off or after Notepad was removed. Each has its reading app ("Notepad.exe" twice, Foxit twice) and its Expression lit at the right place (`highlight_spans`).
+
+**Found and fixed: Notepad's name.** "Add a program" offered Notepad as "Notepad.exe", and that name was saved and shown on its row. Windows 11's Notepad gives "Notepad.exe" as its file description (its product name is "Notepad").
+- `OpenProgram.NameFrom` now passes over a description that is only the program's file name, and takes the product's name. `WindowsDesktop` uses it, and so does the tests' `FakeDesktop`.
+- The test rows are in `ReadingAppListTests`, one with Notepad's own values, read from its file on this PC.
+- It was not checked again in the real app: the trial copy was built before the fix.
+- A program added before this keeps the name it was saved with.
+
+**Put back:**
+- Notepad wasn't running before. Only the test file's tab was closed, then Notepad. Its other tab, a file of the reader's that Notepad brought back from its own last session, was not touched.
+- In Foxit, only the test book's tab was closed; the reader's PDF is in front again, and Foxit is minimized.
+- The reader's copy runs again. Its Notebook is as it was (version 7, 26 Lookups).
+- The trial copy, its folder, the test text and the screen grabs are gone.
+
+Checks: `dotnet test tray` passed: 728, plus 1 skipped by design. The build has no warnings. The extension did not change.
+
+The review of this session found no breach of a standard. Taken: `NameOf` takes the path alone; the fake desktop names programs through `NameFrom`; the test's name says the new rule; `window.cjs` loads `@playwright/test` (the extension's own dependency, not the package under it), refuses a wrong command, and warns against the reader's own copy. The spec reviewer asked for plainer evidence, which is now above: the name the Notepad Lookups were saved with, the settings after removing Notepad and turning Foxit on, Edge, and the fix not seen live. Left as it is: `NameFrom` gives a name, not an `OpenProgram`; its two callers build one each.

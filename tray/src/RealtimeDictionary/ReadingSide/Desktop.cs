@@ -100,7 +100,20 @@ public interface IHookListener
 public readonly record struct DesktopWindow(nint Window, int ProcessId);
 
 /// <summary>A program with a window open: the name of its program file, and the name it gives itself, such as "Notepad".</summary>
-public readonly record struct OpenProgram(string ProgramFile, string Name);
+public readonly record struct OpenProgram(string ProgramFile, string Name)
+{
+    /// <summary>
+    /// The name a program gives itself in its file: its description, else its product's name,
+    /// else its file's name without ".exe". A description that is only the file's name says no
+    /// more than the file does (Windows 11's Notepad describes itself as "Notepad.exe"), so the
+    /// product's name is taken then.
+    /// </summary>
+    public static string NameFrom(string programFile, string? description, string? productName) =>
+        new[] { description, productName }
+            .Select(name => name?.Trim())
+            .FirstOrDefault(name => !string.IsNullOrEmpty(name) && !string.Equals(name, programFile, StringComparison.OrdinalIgnoreCase))
+        ?? Path.GetFileNameWithoutExtension(programFile);
+}
 
 /// <summary>
 /// A picture of a window, and where on the screen it was. Its pixels cover that place: one to one
