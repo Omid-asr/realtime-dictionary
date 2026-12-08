@@ -214,8 +214,11 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         var taking = Stopwatch.StartNew();
         try
         {
-            if (_desktop.PlaceOf(window) is not { } place || _desktop.PictureOf(window) is not { } picture) return null;
-            Log($"{app}: picture taken at the press in {taking.ElapsedMilliseconds} ms");
+            if (_desktop.PlaceOf(window) is not { } place || _desktop.PictureOf(window) is not { } drawn) return null;
+            var stretch = drawn.Stretch;
+            // The click, the words' boxes and the highlight all count in the screen's pixels.
+            var picture = drawn.AsSeen();
+            Log($"{app}: picture taken at the press in {taking.ElapsedMilliseconds} ms{(stretch == 1 ? "" : $", stretched ×{stretch:0.##}")}");
             return new Taken(picture, place);
         }
         catch (Exception e)

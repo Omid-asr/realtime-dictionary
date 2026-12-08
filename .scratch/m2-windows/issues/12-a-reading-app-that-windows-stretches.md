@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] **The picture covers the window as the reader sees it.** When Windows stretches a window, its picture is stretched by the same factor before it is read. The click point, the words' boxes and the highlight then share the same screen pixels, as they do for the other apps.
-- [ ] A window Windows doesn't stretch is read as now, with nothing more done.
-- [ ] **Seam 1:** a fake desktop whose window is stretched by 1.5 (its picture comes back at two thirds of its place). The word under the pointer is the one read, and the highlight's place is over it.
+- [x] **The picture covers the window as the reader sees it.** When Windows stretches a window, its picture is stretched by the same factor before it is read. The click point, the words' boxes and the highlight then share the same screen pixels, as they do for the other apps.
+- [x] A window Windows doesn't stretch is read as now, with nothing more done.
+- [x] **Seam 1:** a fake desktop whose window is stretched by 1.5 (its picture comes back at two thirds of its place). The word under the pointer is the one read, and the highlight's place is over it.
 
 ## Hand checklist
 
@@ -36,3 +36,27 @@ To make a stretched Foxit on demand in the hand check, without changing any sett
 Programs added later (ticket 06) may be unaware of scaling too, so this covers them as well.
 
 Story 29's second monitor is ticket 04's: it was checked in a fixture, and the real one is left for E4. A program that knows only one scaling is also stretched on a second monitor with another scaling, so this ticket covers that case too.
+
+**2026-12-08, first session: built, all but the hand checks (committed).**
+
+What changed:
+- `WindowsDesktop.PictureOf` draws the window into a bitmap of the window's own size: its place divided by `StretchOf`, which is the monitor's dpi over the window's (`GetDpiForMonitor(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI)` / `GetDpiForWindow`). For a window that isn't stretched that is its place, as before. The `CopyFromScreen` fallback still fills a bitmap of the place, one to one.
+- `IDesktop.PictureOf` now gives a stretched window at its program's own size. `ScreenPicture.AsSeen()` stretches it to its place (high-quality bicubic), or shrinks it, for a window Windows shrinks. A picture already the size of its place is given back as it is. `AsSeen` gives up the picture it is called on: it is disposed when a new one is made, or when making it fails.
+- `ReadingAppLookups.TakePicture` calls `AsSeen` before anything is read, so the click, the words' boxes and the highlight all count in screen pixels, as for the other apps. It is the only caller of `PictureOf`.
+- The log line `<app>: picture taken at the press in N ms` ends with `, stretched ×1.5` for a stretched window. It shows the picture's own stretch: a stretched window that fell back to `CopyFromScreen` would not show it, so the hand check reads Foxit's dpi from Windows as well.
+- Stretching a whole window of 3440×1440 from two thirds of that took about 90 ms here (GDI+, measured outside the app). Only stretched windows pay it. It is done in the picture's own task at the press, so most of it falls before the release. Look at "waited N ms for the picture after the release" in the hand check.
+
+The test (seam 1): `StretchedReadingAppTests`. Foxit's page 6 at its own size, on a fake desktop whose window is 1.5 times as large, on a screen at 150%. A Ctrl+click on "astrakhan" sends its sentence with "astrakhan" marked. The highlight is one box over the click, within 8 pixels of the box lit in the unstretched window, times 1.5. Before the fix, the test timed out: no word was read, as the click fell below the bottom of the picture.
+
+Checks: `dotnet test tray` passed: 696, plus 1 skipped by design. The build has no warnings. The extension wasn't changed, so `npm test` wasn't run.
+
+Review: the spec reviewer found nothing missing. The standards reviewer's points were taken:
+- a picture leaked if `AsSeen` failed;
+- the docs now say a window may also be shrunk;
+- `using` in `Desktop.cs` in place of full names;
+- `ScreenPicture.Stretch` in place of the sum in `TakePicture`;
+- the test's name in the glossary's words, with a helper like `At` in `ReadingAppHighlightTests`.
+
+Left as they are: the resampling in `AsSeen` and the enlargement in `TextRecognition.ReadAsync` look alike, but they do different jobs. The test spells out the marked sentence, as `ScreenReadingTests` does, because `Marked` is private to `ReadingAppLookupTests`.
+
+**Left: the hand checklist**, on the real programs, while the reader is at the PC. Do it as ticket 05 did: a trial copy (`tray/install.ps1 -TrialDataFolder`) on a copy of the reader's Notebook, with `RTD_READING_LOG=1`, driven with `hand-check/drive.ps1`. Foxit has been running since 08:33. It is still at 96 dpi on the 144-dpi screen (`GetAwarenessFromDpiAwarenessContext` 1), so it is stretched already, with no need for `__COMPAT_LAYER`. It is minimized, with the reader's own PDF in front: open the test book in a tab of its own, and close only that tab after.

@@ -1,3 +1,7 @@
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+
 namespace RealtimeDictionary.ReadingSide;
 
 /// <summary>A point on the screen, in the screen's own pixels (the app is aware of each monitor's scaling).</summary>
@@ -95,11 +99,55 @@ public interface IHookListener
 /// <param name="Window">The window's handle: the top-level window, not a part of it.</param>
 public readonly record struct DesktopWindow(nint Window, int ProcessId);
 
-/// <summary>A picture of a window, and where on the screen it was. Its pixels map one to one onto the screen's.</summary>
-public sealed class ScreenPicture(System.Drawing.Bitmap pixels, ScreenRect place) : IDisposable
+/// <summary>
+/// A picture of a window, and where on the screen it was. Its pixels cover that place: one to one
+/// with the screen's, or, for a window Windows stretches to the display scaling, as its program
+/// drew it at its own size (see <see cref="AsSeen"/>).
+/// </summary>
+public sealed class ScreenPicture(Bitmap pixels, ScreenRect place) : IDisposable
 {
-    public System.Drawing.Bitmap Pixels { get; } = pixels;
+    public Bitmap Pixels { get; } = pixels;
     public ScreenRect Place { get; } = place;
+
+    /// <summary>How much Windows stretched the window this picture is of: 1 for one shown at its own size, 1.5 for one stretched from 100% to 150%.</summary>
+    public double Stretch => (double)Place.Width / Pixels.Width;
+
+    /// <summary>
+    /// The window as the reader sees it, its pixels one to one with the screen's. A program that
+    /// knows no scaling, or only the one it started with, draws itself at its own size, and Windows
+    /// stretches that to its place on a screen of another scaling (or shrinks it, on a screen of
+    /// less): its picture is stretched or shrunk the same way. Any other picture is given back as
+    /// it is. This picture is given up for the one given back: when that is a new one, or when
+    /// making it fails, this one is disposed.
+    /// </summary>
+    public ScreenPicture AsSeen()
+    {
+        if (Pixels.Width == Place.Width && Pixels.Height == Place.Height) return this;
+        try
+        {
+            var seen = new Bitmap(Place.Width, Place.Height, PixelFormat.Format32bppArgb);
+            try
+            {
+                using var drawing = Graphics.FromImage(seen);
+                using var edges = new ImageAttributes();
+                drawing.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                drawing.PixelOffsetMode = PixelOffsetMode.Half;
+                // The edges' own pixels are drawn past them, not a dark fringe of nothing.
+                edges.SetWrapMode(WrapMode.TileFlipXY);
+                drawing.DrawImage(Pixels, new Rectangle(0, 0, seen.Width, seen.Height), 0, 0, Pixels.Width, Pixels.Height, GraphicsUnit.Pixel, edges);
+                return new ScreenPicture(seen, Place);
+            }
+            catch
+            {
+                seen.Dispose();
+                throw;
+            }
+        }
+        finally
+        {
+            Dispose();
+        }
+    }
 
     public void Dispose() => Pixels.Dispose();
 }
@@ -158,7 +206,8 @@ public interface IDesktop
 
     /// <summary>
     /// A picture of a window as it is drawn now, with what other windows cover of it left out;
-    /// null when it is gone or can't be drawn.
+    /// null when it is gone or can't be drawn. A window Windows stretches to the display scaling
+    /// (or shrinks) comes as its program drew it, at its own size: not the size of its place.
     /// </summary>
     ScreenPicture? PictureOf(nint window);
 

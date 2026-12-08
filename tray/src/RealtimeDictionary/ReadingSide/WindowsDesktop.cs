@@ -369,7 +369,10 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     {
         if (!GetWindowRect(window, out var rect) || rect.Right <= rect.Left || rect.Bottom <= rect.Top) return null;
         var place = new ScreenRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
-        var pixels = new Bitmap(place.Width, place.Height, PixelFormat.Format32bppArgb);
+        // A window Windows stretches draws itself at its own size, smaller than its place.
+        var stretch = StretchOf(window);
+        var ownSize = new Size(Math.Max(1, (int)Math.Round(place.Width / stretch)), Math.Max(1, (int)Math.Round(place.Height / stretch)));
+        var pixels = new Bitmap(ownSize.Width, ownSize.Height, PixelFormat.Format32bppArgb);
         try
         {
             bool drawn;
@@ -380,19 +383,42 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
                 drawn = PrintWindow(window, context, FullContent);
                 drawing.ReleaseHdc(context);
             }
-            if (!drawn || IsBlank(pixels))
-            {
-                // A window that can't draw itself into a picture: what the screen shows of it.
-                using var drawing = Graphics.FromImage(pixels);
-                drawing.CopyFromScreen(place.Left, place.Top, 0, 0, new Size(place.Width, place.Height));
-            }
-            return new ScreenPicture(pixels, place);
+            if (drawn && !IsBlank(pixels)) return new ScreenPicture(pixels, place);
         }
         catch
         {
             pixels.Dispose();
             throw;
         }
+        pixels.Dispose();
+
+        // A window that can't draw itself into a picture: what the screen shows of it, one to one.
+        var shown = new Bitmap(place.Width, place.Height, PixelFormat.Format32bppArgb);
+        try
+        {
+            using var drawing = Graphics.FromImage(shown);
+            drawing.CopyFromScreen(place.Left, place.Top, 0, 0, new Size(place.Width, place.Height));
+            return new ScreenPicture(shown, place);
+        }
+        catch
+        {
+            shown.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// How much Windows stretches a window on the screen it is on: the monitor's scaling over the
+    /// window's own. 1 for a program aware of each monitor's scaling; 1.5 for one that knows no
+    /// scaling (96 dpi) on a screen at 150%, or that knows only the 100% it started with.
+    /// </summary>
+    private static double StretchOf(nint window)
+    {
+        const uint Nearest = 2;   // MONITOR_DEFAULTTONEAREST: the monitor most of the window is on
+        var own = GetDpiForWindow(window);
+        var monitor = MonitorFromWindow(window, Nearest);
+        if (own == 0 || monitor == 0 || GetDpiForMonitor(monitor, 0, out var dpi, out _) != 0 || dpi == 0) return 1;
+        return (double)dpi / own;
     }
 
     /// <summary>Whether a picture came back all one colour of black or nothing, as a window that can't be drawn gives.</summary>
@@ -567,4 +593,10 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
 
     [DllImport("shcore.dll")]
     private static extern int GetDpiForMonitor(nint monitor, int type, out uint dpiX, out uint dpiY);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint window);
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromWindow(nint window, uint flags);
 }

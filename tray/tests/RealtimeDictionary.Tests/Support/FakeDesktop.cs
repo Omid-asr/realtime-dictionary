@@ -41,7 +41,12 @@ public sealed class FakeDesktop : IDesktop
 
     public bool AppsAreDark { get; set; }
 
-    /// <summary>A window of a program, at a place on the screen, showing a fixture picture (its pixels from the window's top left).</summary>
+    /// <summary>
+    /// A window of a program, at a place on the screen, showing a fixture picture (its pixels from
+    /// the window's top left). A place of another size than the picture is a window Windows
+    /// stretches (or shrinks) to fill it: its picture comes back at the program's own size, as
+    /// Windows gives it.
+    /// </summary>
     /// <param name="processId">The process of another window, for a second window of the same program; by default a process of its own.</param>
     /// <param name="title">The window's title; null for none.</param>
     /// <param name="documentName">The name UI Automation gives the window's Document element; null when it has none.</param>
