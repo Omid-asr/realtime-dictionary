@@ -355,6 +355,16 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
         return GetWindowRect(window, out var rect) ? new ScreenRect(rect.Left, rect.Top, rect.Right, rect.Bottom) : null;
     }
 
+    public string? WindowTitleOf(nint window)
+    {
+        // What Windows keeps of the title: the window's program is never asked, so a program that hangs can't hold this up.
+        var title = new StringBuilder(1024);
+        var length = InternalGetWindowText(window, title, title.Capacity);
+        return length > 0 ? title.ToString(0, length) : null;
+    }
+
+    public string? DocumentNameOf(nint window) => DocumentNames.Of(window);
+
     public ScreenPicture? PictureOf(nint window)
     {
         if (!GetWindowRect(window, out var rect) || rect.Right <= rect.Left || rect.Bottom <= rect.Top) return null;
@@ -539,6 +549,9 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(nint window, out NativeRect rect);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int InternalGetWindowText(nint window, StringBuilder text, int maxCount);
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(nint window, int attribute, out NativeRect value, int size);

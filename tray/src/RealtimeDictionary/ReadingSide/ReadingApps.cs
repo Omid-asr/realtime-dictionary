@@ -2,6 +2,11 @@ using System.Collections.Concurrent;
 
 namespace RealtimeDictionary.ReadingSide;
 
+/// <summary>A Windows reading app, as the reading side knows it.</summary>
+/// <param name="Name">The name the reader sees, such as "Foxit", which a Lookup keeps as its reading app.</param>
+/// <param name="ProgramFile">The name of its program file, such as "FoxitPDFReader.exe".</param>
+public sealed record ReadingApp(string Name, string ProgramFile);
+
 /// <summary>
 /// The Windows reading apps the dictionary works in, known by their program files, and which
 /// running process is one. The hooks' thread asks only what is already known; finding out
@@ -29,13 +34,13 @@ public sealed class ReadingApps(IDesktop desktop, TimeProvider clock)
     /// </summary>
     private static readonly TimeSpan Trusted = TimeSpan.FromMinutes(1);
 
-    private readonly ConcurrentDictionary<int, (string? App, DateTimeOffset FoundAt)> _byProcess = new();
+    private readonly ConcurrentDictionary<int, (ReadingApp? App, DateTimeOffset FoundAt)> _byProcess = new();
 
     /// <summary>
     /// The reading app a process is, as far as it is known now: null when it is no reading
     /// app, or isn't known yet (it is let alone until it is). Never waits.
     /// </summary>
-    public string? Of(int processId) => _byProcess.TryGetValue(processId, out var known) ? known.App : null;
+    public ReadingApp? Of(int processId) => _byProcess.TryGetValue(processId, out var known) ? known.App : null;
 
     /// <summary>Whether a process should be looked at (again): it isn't known, or what is known is old.</summary>
     public bool NeedsLook(int processId) =>
@@ -44,8 +49,8 @@ public sealed class ReadingApps(IDesktop desktop, TimeProvider clock)
     /// <summary>Finds out which reading app a process is, if any. It may take a moment: never on the hooks' thread.</summary>
     public void Look(int processId)
     {
-        var programFile = desktop.ProgramFileOf(processId);
-        var app = programFile is not null && Tried.TryGetValue(Path.GetFileName(programFile), out var name) ? name : null;
+        var programFile = Path.GetFileName(desktop.ProgramFileOf(processId));
+        var app = programFile is not null && Tried.TryGetValue(programFile, out var name) ? new ReadingApp(name, programFile) : null;
         _byProcess[processId] = (app, clock.GetUtcNow());
     }
 }

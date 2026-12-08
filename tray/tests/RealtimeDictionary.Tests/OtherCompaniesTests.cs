@@ -762,7 +762,7 @@ public class OtherCompaniesTests
 
         await tray.StartAgainAsync();
 
-        Assert.Equal(7L, tray.Notebook.Version);
+        Assert.Equal(8L, tray.Notebook.Version);   // brought up to the newest version, through 7
         Assert.Equal("Anthropic", Assert.Single(tray.Notebook.Rows("answer"))["company"]);
         Assert.Equal("Anthropic", Assert.Single(tray.Notebook.Rows("more"))["company"]);
         Assert.All(tray.Notebook.Rows("model_call"), call => Assert.Equal("Anthropic", call["company"]));

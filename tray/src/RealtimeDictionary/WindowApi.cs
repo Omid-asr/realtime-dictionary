@@ -374,6 +374,7 @@ internal sealed class WindowApi(
         ["known"] = row.Known,
         ["flagged"] = row.Flagged,
         ["flagNote"] = row.FlagNote,
+        ["readingApp"] = row.ReadingApp,
         ["group"] = row.Group,
     };
 

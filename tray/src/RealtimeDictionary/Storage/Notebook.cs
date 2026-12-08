@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using RealtimeDictionary.MeaningEngine;
 
@@ -26,6 +27,13 @@ public sealed record NewLookup
     public required string? PageAddress { get; init; }
 
     public required string PageTitle { get; init; }
+
+    /// <summary>
+    /// For a Lookup in a reading app, the title of the book or document it was read in: its
+    /// Reading Source is the one of that title. Null for a web page, and for a reading app
+    /// that gave no title, whose Lookup goes to General.
+    /// </summary>
+    public string? BookTitle { get; init; }
     public required string Website { get; init; }
     public required string ReadingApp { get; init; }
     public required string StartedBy { get; init; }
@@ -127,13 +135,18 @@ public sealed record NotebookQuery(
 /// <param name="Known">Whether its Expression is marked Known («بلدم»).</param>
 /// <param name="Flagged">Whether the reader Flagged its answer («جواب خوب نبود»).</param>
 /// <param name="FlagNote">The short note the reader wrote with the Flag, if any.</param>
+/// <param name="ReadingApp">
+/// Where it was read: the Windows reading app's name, such as "Kindle", or the browser's
+/// ("Chrome", "Edge"). The Notebook shows it beside each Lookup in General.
+/// </param>
 /// <param name="Group">
 /// The group the row is in, the same for every row of it: its Reading Source when the list
 /// is by Reading Source, its Expression when it is A–Z, none when it is newest first.
 /// </param>
 public sealed record NotebookRow(
     Guid LookupId, string Expression, string Sentence, IReadOnlyList<(int Start, int Length)> Bold, string Short,
-    SourceShown Source, string CreatedAt, int Seen, bool Known, bool Flagged, string? FlagNote, string? Group = null);
+    SourceShown Source, string CreatedAt, int Seen, bool Known, bool Flagged, string? FlagNote, string ReadingApp,
+    string? Group = null);
 
 /// <summary>A Reading Source as the Notebook offers it to move Lookups to, with how many Lookups it holds.</summary>
 public sealed record SourceWithCount(SourceShown Source, int Lookups);
@@ -382,6 +395,26 @@ public sealed partial class Notebook : IDisposable
         PRAGMA user_version = 7;
         """;
 
+    /// <summary>
+    /// Added on 2026-12-08 to files of version 7: a book's identity, its title as the Notebook
+    /// compares titles (<see cref="TitleKey"/>), so one book read in two reading apps is one
+    /// Reading Source. None for a web page, whose address is its identity, and for General. A
+    /// Reading Source the reader named before gets the key of its name, so a book of that title
+    /// joins it; where two had one name, the first one still there.
+    /// </summary>
+    private const string TitleKeyColumn = """
+        ALTER TABLE reading_source ADD COLUMN title_key TEXT;
+        CREATE UNIQUE INDEX reading_source_by_title_key ON reading_source (title_key);
+        UPDATE reading_source SET title_key = rtd_title_key(name)
+         WHERE address IS NULL AND id <> $general
+           AND rowid = (SELECT named.rowid FROM reading_source named
+                         WHERE named.address IS NULL AND named.id <> $general
+                           AND rtd_title_key(named.name) = rtd_title_key(reading_source.name)
+                         ORDER BY named.deleted, named.created_at, named.rowid LIMIT 1);
+
+        PRAGMA user_version = 8;
+        """;
+
     /// <summary>Whether the Expression of Lookup "l" is marked Known.</summary>
     private const string IsKnown = """
         EXISTS (SELECT 1 FROM known k WHERE k.dictionary_form = rtd_form_key(l.dictionary_form) AND k.deleted = 0)
@@ -424,6 +457,7 @@ public sealed partial class Notebook : IDisposable
             if ((long)Scalar("PRAGMA user_version")! == 4) Run(KnownTable);
             if ((long)Scalar("PRAGMA user_version")! == 5) Run(SiteOffTable);
             if ((long)Scalar("PRAGMA user_version")! == 6) Run(CompanyColumns);
+            if ((long)Scalar("PRAGMA user_version")! == 7) Run(TitleKeyColumn, ("$general", Text(GeneralId)));
             _device = (string?)Scalar("SELECT id FROM this_device") ?? NewId();
             Run("INSERT OR IGNORE INTO this_device (id, created_at) VALUES ($id, $now)", ("$id", _device), ("$now", Now()));
             Run("""
@@ -787,6 +821,7 @@ public sealed partial class Notebook : IDisposable
     private void AddFunctions()
     {
         _file.CreateFunction<string, string>("rtd_form_key", FormKey, isDeterministic: true);
+        _file.CreateFunction<string, string>("rtd_title_key", TitleKey, isDeterministic: true);
         _file.CreateFunction<string, string>("rtd_a_to_z", AToZ, isDeterministic: true);
         _file.CreateFunction<string, string, string, string, string, bool>("rtd_finds", NotebookSearch.Finds, isDeterministic: true);
         _file.CreateFunction<string, bool>("rtd_is_name", lines => ExplanationFrom(lines).IsName, isDeterministic: true);
@@ -797,6 +832,15 @@ public sealed partial class Notebook : IDisposable
     /// ends, in lower case, with one kind of quote and apostrophe.
     /// </summary>
     internal static string FormKey(string dictionaryForm) => SentenceText.UniformQuotes(dictionaryForm.Trim()).ToLowerInvariant();
+
+    /// <summary>
+    /// A book's title as the Notebook compares it, its identity across reading apps: without
+    /// spaces at its ends, each run of spaces one, in lower case, with one kind of quote and apostrophe.
+    /// </summary>
+    internal static string TitleKey(string title) => Spaces().Replace(SentenceText.UniformQuotes(title.Trim()), " ").ToLowerInvariant();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
 
     /// <summary>
     /// An Expression's place from A to Z: its dictionary form in lower case and without
@@ -851,10 +895,10 @@ public sealed partial class Notebook : IDisposable
         l.id, l.dictionary_form, l.sentence, l.shown_part, l.highlight_spans, a.lines,
         s.id, s.name, s.website, l.created_at,
         (SELECT COUNT(*) FROM repeat r WHERE r.lookup_id = l.id AND r.deleted = 0),
-        {IsKnown}, l.flagged, l.flag_note
+        {IsKnown}, l.flagged, l.flag_note, l.reading_app
         """;
 
-    private const int RowColumnCount = 14;
+    private const int RowColumnCount = 15;
 
     private static NotebookRow RowFrom(SqliteDataReader row)
     {
@@ -867,7 +911,8 @@ public sealed partial class Notebook : IDisposable
             answer.Line("EQUIVALENTS") is { Length: > 0 } equivalents ? equivalents : answer.Line("MEANING"),
             new(source, row.GetString(7), row.IsDBNull(8) ? null : row.GetString(8), source == GeneralId),
             row.GetString(9), 1 + row.GetInt32(10),
-            Known: row.GetBoolean(11), Flagged: row.GetBoolean(12), FlagNote: row.IsDBNull(13) ? null : row.GetString(13));
+            Known: row.GetBoolean(11), Flagged: row.GetBoolean(12), FlagNote: row.IsDBNull(13) ? null : row.GetString(13),
+            ReadingApp: row.GetString(14));
     }
 
     // What the reader does with saved Lookups in the Notebook. Nothing is ever removed from the
@@ -963,7 +1008,8 @@ public sealed partial class Notebook : IDisposable
     }
 
     /// <summary>
-    /// Gives a Reading Source the name the reader chose; later Lookups on its page keep it.
+    /// Gives a Reading Source the name the reader chose; later Lookups on its page, or in its
+    /// book (by the title it is known by), keep it.
     /// False when there is no such Reading Source, or it is General, whose name the app gives.
     /// </summary>
     public bool RenameSource(Guid sourceId, string name)
@@ -987,8 +1033,7 @@ public sealed partial class Notebook : IDisposable
         lock (_oneAtATime)
         {
             if (Scalar("SELECT 1 FROM reading_source WHERE id = $id AND deleted = 0", ("$id", Text(sourceId))) is null
-                || Scalar("SELECT 1 FROM lookup WHERE id IN (SELECT value FROM json_each($ids)) AND deleted = 0",
-                    ("$ids", IdsAsJson(lookupIds))) is null)
+                || !AnySaved(lookupIds))
                 return null;
             return MoveTo(lookupIds, Text(sourceId));
         }
@@ -996,26 +1041,44 @@ public sealed partial class Notebook : IDisposable
 
     /// <summary>
     /// Moves these Lookups to a new Reading Source with the name the reader gave it, such as
-    /// a book read in an app that gives no title. Gives back the new Reading Source's id and
-    /// how many Lookups were moved to it; when none was, no Reading Source is made.
+    /// a book read in an app that gives no title. It is a book's Reading Source: a later Lookup
+    /// in a book of that title joins it. When a Reading Source already holds that title, the
+    /// Lookups go to it instead (one deleted comes back), as to any Reading Source there is, and
+    /// no second one is made. Gives back the Reading Source's id and how many Lookups were moved
+    /// to it (those already there are not); null when none of the Lookups is saved, or none was
+    /// moved to a new Reading Source, which is then not made.
     /// </summary>
     public (Guid? SourceId, int Moved) MoveToNewSource(IReadOnlyCollection<Guid> lookupIds, string name)
     {
+        name = name.Trim();
         lock (_oneAtATime)
         {
             using var all = _file.BeginTransaction();
+            if (Scalar("SELECT id FROM reading_source WHERE title_key = $key", ("$key", TitleKey(name))) is string held)
+            {
+                if (!AnySaved(lookupIds)) return (null, 0);
+                Run("UPDATE reading_source SET deleted = 0, name = $name, changed_at = $now WHERE id = $id AND deleted = 1",
+                    ("$id", held), ("$name", name), ("$now", Now()));
+                var movedThere = MoveTo(lookupIds, held);
+                all.Commit();
+                return (Guid.Parse(held), movedThere);
+            }
             var id = NewId();
             // Not a web page: it has no address, and no website.
             Run("""
-                INSERT INTO reading_source (id, created_at, changed_at, device_id, name)
-                VALUES ($id, $now, $now, $device, $name)
-                """, ("$id", id), ("$now", Now()), ("$device", _device), ("$name", name.Trim()));
+                INSERT INTO reading_source (id, created_at, changed_at, device_id, name, title_key)
+                VALUES ($id, $now, $now, $device, $name, $key)
+                """, ("$id", id), ("$now", Now()), ("$device", _device), ("$name", name), ("$key", TitleKey(name)));
             var moved = MoveTo(lookupIds, id);
             if (moved == 0) return (null, 0);   // the transaction ends unfinished, and nothing stays
             all.Commit();
             return (Guid.Parse(id), moved);
         }
     }
+
+    /// <summary>Whether any of these Lookups is saved and not deleted.</summary>
+    private bool AnySaved(IReadOnlyCollection<Guid> lookupIds) =>
+        Scalar("SELECT 1 FROM lookup WHERE id IN (SELECT value FROM json_each($ids)) AND deleted = 0", ("$ids", IdsAsJson(lookupIds))) is not null;
 
     private int MoveTo(IReadOnlyCollection<Guid> lookupIds, string sourceId)
     {
@@ -1208,13 +1271,40 @@ public sealed partial class Notebook : IDisposable
         ("$company", company), ("$model", model), ("$effort", effort), ("$rejected", isRejected ? 1 : 0));
 
     /// <summary>
+    /// The id of the Lookup's Reading Source: its web page's, its book's, or General when its
+    /// reading app gave no title.
+    /// </summary>
+    private string ReadingSourceFor(NewLookup lookup)
+    {
+        if (lookup.PageAddress is not null) return PageSourceFor(lookup);
+        return lookup.BookTitle is { Length: > 0 } title ? BookSourceFor(title) : Text(GeneralId);
+    }
+
+    /// <summary>
+    /// The id of the book's Reading Source, by its title, made now when this is the first
+    /// Lookup in a book of that title, in whichever reading app. A book whose Reading Source the
+    /// reader deleted gets it back, under the title, holding only the Lookups made from now on;
+    /// one the reader renamed keeps its name.
+    /// </summary>
+    private string BookSourceFor(string title)
+    {
+        (string, object?)[] book = [("$id", NewId()), ("$now", Now()), ("$device", _device), ("$name", title), ("$key", TitleKey(title))];
+        // Not a web page: it has no address, and no website.
+        Run("""
+            INSERT OR IGNORE INTO reading_source (id, created_at, changed_at, device_id, name, title_key)
+            VALUES ($id, $now, $now, $device, $name, $key)
+            """, book);
+        Run("UPDATE reading_source SET deleted = 0, name = $name, changed_at = $now WHERE title_key = $key AND deleted = 1", book);
+        return (string)Scalar("SELECT id FROM reading_source WHERE title_key = $key", book)!;
+    }
+
+    /// <summary>
     /// The id of the page's Reading Source, made now when this is the first Lookup on the
     /// page. A page whose Reading Source the reader deleted gets it back, under the page's
     /// name, holding only the Lookups made from now on.
     /// </summary>
-    private string ReadingSourceFor(NewLookup lookup)
+    private string PageSourceFor(NewLookup lookup)
     {
-        if (lookup.PageAddress is null) return Text(GeneralId);
         (string, object?)[] page =
         [
             ("$id", NewId()), ("$now", Now()), ("$device", _device),

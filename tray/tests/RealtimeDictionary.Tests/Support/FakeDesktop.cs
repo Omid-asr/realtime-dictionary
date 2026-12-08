@@ -43,11 +43,26 @@ public sealed class FakeDesktop : IDesktop
 
     /// <summary>A window of a program, at a place on the screen, showing a fixture picture (its pixels from the window's top left).</summary>
     /// <param name="processId">The process of another window, for a second window of the same program; by default a process of its own.</param>
-    public FakeWindow AddWindow(string programFile, ScreenRect place, string? picture = null, int? processId = null)
+    /// <param name="title">The window's title; null for none.</param>
+    /// <param name="documentName">The name UI Automation gives the window's Document element; null when it has none.</param>
+    public FakeWindow AddWindow(
+        string programFile, ScreenRect place, string? picture = null, int? processId = null, string? title = null, string? documentName = null)
     {
-        var window = new FakeWindow(_nextHandle++, processId ?? _nextProcess++, programFile, place, picture);
+        var window = new FakeWindow(_nextHandle++, processId ?? _nextProcess++, programFile, place, picture)
+        {
+            Title = title,
+            DocumentName = documentName,
+        };
         lock (_windows) _windows.Insert(0, window);   // the newest window is in front
         return window;
+    }
+
+    /// <summary>A window's title changes, as Foxit's does when the reader goes to another tab.</summary>
+    public FakeWindow Retitled(FakeWindow window, string? title)
+    {
+        var retitled = window with { Title = title };
+        lock (_windows) _windows[_windows.FindIndex(w => w.Handle == window.Handle)] = retitled;
+        return retitled;
     }
 
     /// <summary>A window comes to the front, as when the reader clicks it or switches to it.</summary>
@@ -184,6 +199,10 @@ public sealed class FakeDesktop : IDesktop
 
     public ScreenRect? PlaceOf(nint window) => Find(w => w.Handle == window)?.Place;
 
+    public string? WindowTitleOf(nint window) => Find(w => w.Handle == window)?.Title;
+
+    public string? DocumentNameOf(nint window) => Find(w => w.Handle == window)?.DocumentName;
+
     public ScreenPicture? PictureOf(nint window)
     {
         Interlocked.Increment(ref _picturesTaken);
@@ -216,4 +235,11 @@ public sealed class FakeDesktop : IDesktop
 }
 
 /// <summary>A program's window on the fake desktop.</summary>
-public sealed record FakeWindow(nint Handle, int ProcessId, string ProgramFile, ScreenRect Place, string? Picture);
+public sealed record FakeWindow(nint Handle, int ProcessId, string ProgramFile, ScreenRect Place, string? Picture)
+{
+    /// <summary>The window's title, as its title bar and the taskbar show it; null for none.</summary>
+    public string? Title { get; init; }
+
+    /// <summary>The name of the first Document element UI Automation finds in the window; null when it finds none.</summary>
+    public string? DocumentName { get; init; }
+}

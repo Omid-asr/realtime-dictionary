@@ -408,8 +408,9 @@ public sealed class LookupRunner(Engine engine, Notebook notebook, AppChoices ch
             ReadingApp = request.ReadingApp?.Name ?? request.Browser,
             StartedBy = request.Trigger,
         };
-        // A reading app's Lookup goes to General: its title is not taken yet.
-        if (request.ReadingApp is not null) return lookup;
+        // A reading app's Lookup goes to its book's Reading Source, or to General when the app gave no title.
+        if (request.ReadingApp is { } app)
+            return lookup with { BookTitle = app.Title?.Trim() is { Length: > 0 } title ? Shortened(title, Notebook.SourceNameLength) : null };
 
         var address = ReadingSourceAddress.Of(request.PageUrl)!;
         return lookup with

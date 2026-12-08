@@ -144,6 +144,19 @@ public interface IDesktop
     ScreenRect? PlaceOf(nint window);
 
     /// <summary>
+    /// A window's title, as its title bar and the taskbar show it; null when it is gone or has
+    /// none. Read from what Windows keeps, without asking the window's program.
+    /// </summary>
+    string? WindowTitleOf(nint window);
+
+    /// <summary>
+    /// The name of the first Document element UI Automation finds in a window, such as the book
+    /// the Kindle app shows; null when it finds none. It asks the window's program, which may
+    /// take a moment, so it is never asked on the hooks' thread.
+    /// </summary>
+    string? DocumentNameOf(nint window);
+
+    /// <summary>
     /// A picture of a window as it is drawn now, with what other windows cover of it left out;
     /// null when it is gone or can't be drawn.
     /// </summary>

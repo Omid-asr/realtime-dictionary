@@ -2,7 +2,9 @@
 // first, by Reading Source or A–Z, with one search box and one filter at a time. The tray
 // app sends the list a page at a time; the next page comes when the end of the list scrolls
 // into view. A click on a row opens its Explanation as the panel showed it. Nothing here
-// links back to the page that was read: a website's name is plain text.
+// links back to the page that was read: a website's name is plain text. A book or document
+// read in a Windows reading app is its own Reading Source, named by its title alone; a
+// Lookup in General shows beside it the reading app it was read in.
 //
 // The reader also acts on what is saved: «بلدم» on a row takes its Expression off the main
 // list, «جواب خوب نبود» Flags its answer with a short note, and Lookups can be moved to
@@ -17,7 +19,7 @@
  * @typedef {{ id: string, name: string, website: string | null, general: boolean }} SourceShown
  * @typedef {{ id: string, expression: string, sentence: string, bold: [number, number][], short: string,
  *   source: SourceShown, createdAt: string, seen: number, form: string, known: boolean, flagged: boolean,
- *   flagNote: string | null, group: string | null }} NotebookRow
+ *   flagNote: string | null, readingApp: string, group: string | null }} NotebookRow
  * @typedef {NotebookRow & { language: string, answer: Record<string, string>, kind: string,
  *   more: { lines: Record<string, string>, exampleMarks: [number, number][] } | null }} LookupInFull
  * @typedef {SourceShown & { lookups: number }} SourceOffered
@@ -263,6 +265,8 @@ const notebookSection = (() => {
     /** @type {(Node | string)[]} */
     const parts = [];
     if (order !== "source") parts.push(...sourceParts(row.source));
+    // General holds the Lookups of every reading app that gave no title: each says which.
+    if (row.source.general) parts.push(bidi(row.readingApp));
     parts.push(when(row.createdAt));
     if (row.seen > 1) parts.push(t("{n} بار دیده‌شده", { n: row.seen }));
     parts.forEach((part, at) => meta.append(...(at ? [" · ", part] : [part])));
@@ -296,7 +300,7 @@ const notebookSection = (() => {
     return button;
   }
 
-  /** The Reading Source as the row names it: «عمومی», or the page's name and its website, as plain text. */
+  /** The Reading Source as the row names it: «عمومی», a book's title, or the page's name and its website, as plain text. */
   function sourceParts(/** @type {SourceShown} */ source) {
     if (source.general) return [GENERAL];
     const parts = [bidi(source.name)];

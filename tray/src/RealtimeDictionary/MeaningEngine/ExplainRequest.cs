@@ -63,4 +63,5 @@ public sealed record ExplainRequest
 
 /// <summary>A Windows reading app as where a word was read.</summary>
 /// <param name="Name">The reading app's display name, such as "Foxit": what the Lookup keeps as its reading app.</param>
-public sealed record InReadingApp(string Name);
+/// <param name="Title">The title of the book or document it showed, which names the Lookup's Reading Source; null when it gave none.</param>
+public sealed record InReadingApp(string Name, string? Title);

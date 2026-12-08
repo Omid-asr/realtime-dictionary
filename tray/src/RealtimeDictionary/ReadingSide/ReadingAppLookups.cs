@@ -34,6 +34,13 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     /// <summary>The trigger a Ctrl+click is saved with, as on web pages.</summary>
     private const string CtrlClick = "ctrl-click";
 
+    /// <summary>
+    /// How long a Lookup waits for its reading app to name its book once its word is read. The
+    /// title is asked at the press, so it is nearly always there by then; a reading app that
+    /// doesn't answer in time gives no title, and the Lookup goes to General.
+    /// </summary>
+    private static readonly TimeSpan TitleWait = TimeSpan.FromSeconds(2);
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly IDesktop _desktop;
@@ -93,8 +100,9 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
 
     /// <summary>A swallowed press of Ctrl with the left button, waiting for its release.</summary>
     /// <param name="Picture">The window's picture, taken at the press.</param>
+    /// <param name="BookTitle">The title of the book or document in the window, asked at the press; null when it gives none.</param>
     /// <param name="TextMoves">How many times the text had moved by the press (<see cref="ReadingHighlight.TextMoves"/>).</param>
-    private sealed record Press(DesktopWindow Window, string App, ScreenPoint Point, Task<Taken?> Picture, long TextMoves);
+    private sealed record Press(DesktopWindow Window, ReadingApp App, ScreenPoint Point, Task<Taken?> Picture, Task<string?> BookTitle, long TextMoves);
 
     /// <summary>A window's picture, and where the window stood as it was taken.</summary>
     private sealed record Taken(ScreenPicture Picture, ScreenRect WindowPlace) : IDisposable
@@ -172,7 +180,9 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             return null;
         // What is lit goes before the picture is taken, which is taken at once, beside the worker: a reading still under way for an earlier Lookup doesn't hold it up.
         _highlight.NewLookupComes();
-        return new Press(clicked, app, point, Task.Run(() => TakePicture(clicked.Window, app)), _highlight.TextMoves);
+        return new Press(
+            clicked, app, point, Task.Run(() => TakePicture(clicked.Window, app.Name)), Task.Run(() => BookTitles.Of(_desktop, clicked.Window, app)),
+            _highlight.TextMoves);
     }
 
     /// <summary>The window under a point; a process not known yet, or not lately, is looked at off this thread.</summary>
@@ -269,7 +279,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             _textHeights[press.Window.Window] = heights[heights.Count / 2];
 
         var found = PrintedText.Find(lines, press.Point, _spelling is { } spelling ? spelling.Knows : null);
-        Log($"{press.App}: waited {pictureMs} ms for the picture after the release, read the text ×{scale} in {readMs} ms, {lines.Count} lines, word {found?.Word ?? "(none)"}");
+        Log($"{press.App.Name}: waited {pictureMs} ms for the picture after the release, read the text ×{scale} in {readMs} ms, {lines.Count} lines, word {found?.Word ?? "(none)"}");
         if (found is null) return false;
 
         var request = new ExplainRequest
@@ -280,7 +290,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             Before = found.Before,
             After = found.After,
             Trigger = CtrlClick,
-            ReadingApp = new InReadingApp(press.App),
+            ReadingApp = new InReadingApp(press.App.Name, await BookTitleAsync(press)),
         };
         if (!request.IsValid) return false;
         // The paragraph's column: as wide as the clicked column of text, which runs between the
@@ -289,6 +299,22 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         var column = paragraph with { Left = Math.Min(paragraph.Left, textColumn.Left), Right = Math.Max(paragraph.Right, textColumn.Right) };
         var clicked = new ClickedText(column, found.Place.Sentence, found.Place.Word);
         return Show(request, press.Window, clicked, new SentenceAsRead(found.Place.SentenceWords, taken.WindowPlace, press.TextMoves), clickedAt);
+    }
+
+    /// <summary>The title of the book or document a press was in, as soon as its reading app gives it; null when it gives none in time.</summary>
+    private async Task<string?> BookTitleAsync(Press press)
+    {
+        try
+        {
+            var title = await press.BookTitle.WaitAsync(TitleWait);
+            Log($"{press.App.Name}: title {title ?? "(none: General)"}");
+            return title;
+        }
+        catch (Exception e)
+        {
+            Log($"{press.App.Name}: no title: {e.GetType().Name}: {e.Message}");
+            return null;
+        }
     }
 
     /// <summary>Opens the panel for a Lookup, in place of what it showed, and shows its reply as it comes; false when its window is gone.</summary>

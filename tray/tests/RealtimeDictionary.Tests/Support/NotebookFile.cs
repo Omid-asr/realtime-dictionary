@@ -12,10 +12,21 @@ public sealed class NotebookFile(string dataFolder)
     public string Path { get; } = System.IO.Path.Combine(dataFolder, "notebook.db");
 
     /// <summary>
-    /// SQL that takes a file of version 7 back to version 6, as the app of ticket 17 left it:
+    /// SQL that takes a file of version 8 back to version 7, as the app of Milestone 2's
+    /// ticket 04 left it: without a book's title key. A test that goes further back starts with it.
+    /// </summary>
+    public const string BackToVersion7 = """
+        DROP INDEX reading_source_by_title_key;
+        ALTER TABLE reading_source DROP COLUMN title_key;
+        PRAGMA user_version = 7;
+        """;
+
+    /// <summary>
+    /// SQL that takes a file of version 8 back to version 6, as the app of ticket 17 left it:
     /// without the company columns. A test that goes further back starts with it.
     /// </summary>
-    public const string BackToVersion6 = """
+    public const string BackToVersion6 = BackToVersion7 + """
+
         ALTER TABLE answer DROP COLUMN company;
         ALTER TABLE more DROP COLUMN company;
         ALTER TABLE model_call DROP COLUMN company;
