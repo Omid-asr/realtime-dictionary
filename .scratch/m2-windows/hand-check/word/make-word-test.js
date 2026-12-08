@@ -31,7 +31,8 @@ try {
     table.Cell(2, 2).Range.Text = "Not social, then? No, distinctly professional.";
     sel.EndKey(6);
     sel.TypeParagraph();
-    sel.TypeText("“Your morning letters, if I remember right, were from a fish-monger and a tide-waiter.” “Yes, my correspondence has certainly the charm of variety,” he answered, smiling.");
+    // The curly quotes as escapes: cscript reads a script in the PC's ANSI code page, not UTF-8.
+    sel.TypeText("\u201CYour morning letters, if I remember right, were from a fish-monger and a tide-waiter.\u201D \u201CYes, my correspondence has certainly the charm of variety,\u201D he answered, smiling.");
     doc.SaveAs2(out, 16);
     doc.Close(0);
     WScript.Echo("made " + out);

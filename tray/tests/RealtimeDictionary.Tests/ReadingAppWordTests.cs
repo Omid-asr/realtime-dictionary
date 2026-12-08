@@ -93,6 +93,42 @@ public class ReadingAppWordTests
         Assert.EndsWith($"<sentence>{Marked(sentence, word)}</sentence>", ReadersTurn(tray, 0));
     }
 
+    /// <summary>A double-click, when on, takes Word's own text too. The window shows no picture, so none is read.</summary>
+    [ReadsTextFact]
+    public async Task A_double_click_on_a_word_in_Word_looks_it_up_in_Words_own_text()
+    {
+        var (tray, desktop, document) = await WordAsync();
+        await using var _ = tray;
+        tray.Server.Settings.Switches.Set(doubleClick: true);
+        tray.Claude.PlayBack(AnswerFor("termination", "termination", "termination"));
+
+        var at = document.On("termination", 4);
+        var answers = desktop.DoubleClick(at.X, at.Y);
+        await desktop.ReplyAsync(id: 1);
+
+        Assert.All(answers, answer => Assert.Equal(HookAnswer.LetThrough, answer));
+        Assert.EndsWith($"<sentence>{Marked(Termination, "termination")}</sentence>", ReadersTurn(tray, 0));
+        Assert.Equal("double-click", Assert.Single(tray.Notebook.Rows("lookup"))["started_by"]);
+    }
+
+    /// <summary>A rest on a word in Dictionary Mode takes Word's own text too.</summary>
+    [ReadsTextFact]
+    public async Task A_rest_on_a_word_in_Word_in_Dictionary_Mode_looks_it_up_in_Words_own_text()
+    {
+        var (tray, desktop, document) = await WordAsync();
+        await using var _ = tray;
+        tray.Server.Settings.Switches.Set(dictionaryMode: true);
+        tray.Claude.PlayBack(AnswerFor("termination", "termination", "termination"));
+
+        var at = document.On("termination", 4);
+        desktop.MoveTo(at.X, at.Y);
+        tray.Clock.Advance(TimeSpan.FromMilliseconds(700));
+        await desktop.ReplyAsync(id: 1);
+
+        Assert.EndsWith($"<sentence>{Marked(Termination, "termination")}</sentence>", ReadersTurn(tray, 0));
+        Assert.Equal("dictionary-mode", Assert.Single(tray.Notebook.Rows("lookup"))["started_by"]);
+    }
+
     [ReadsTextFact]
     public async Task A_Ctrl_click_on_a_word_in_a_link_looks_it_up_and_the_link_does_not_open_nor_Word_select_its_sentence()
     {

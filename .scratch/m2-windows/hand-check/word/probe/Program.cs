@@ -12,9 +12,12 @@ var documentTexts = typeof(TextAtPoint).Assembly.GetType("RealtimeDictionary.Rea
 var textAt = documentTexts.GetMethod("TextAt")!;
 var selectionAt = documentTexts.GetMethod("SelectionAt")!;
 
-var document = AutomationElement.FromHandle(window).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, "_WwG"));
+// The document's own window, _WwF > _WwB > _WwG: a search of the whole tree for it can come back empty.
+var documentWindow = FindWindowEx(FindWindowEx(FindWindowEx(window, 0, "_WwF", null), 0, "_WwB", null), 0, "_WwG", null);
+if (documentWindow == 0) { Console.Error.WriteLine("No document window (_WwF > _WwB > _WwG) in that window: is it Word's?"); return 1; }
+var document = AutomationElement.FromHandle(documentWindow);
 var pattern = (TextPattern)document.GetCurrentPattern(TextPattern.Pattern);
-static string Show(string s) => s.Replace("\r", "\r").Replace("\a", "\a").Replace("\v", "\v");
+static string Show(string s) => s.Replace("\r", "\\r").Replace("\a", "\\a").Replace("\v", "\\v");
 
 foreach (var arg in args.Skip(1))
 {
@@ -60,8 +63,10 @@ foreach (var arg in args.Skip(1))
     var selection = (DocumentSelection?)selectionAt.Invoke(null, [window, point]);
     Console.WriteLine($"   selection: {(selection is null ? "none" : $"'{Show(selection.Text)}' holds the point: {selection.HoldsPoint}")}");
 }
+return 0;
 
 [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(nint value);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern nint FindWindowEx(nint parent, nint after, string? className, string? title);
 
 sealed class TextSentencePlacesProbe(WordInParagraph found, IParagraphPlaces places)
 {

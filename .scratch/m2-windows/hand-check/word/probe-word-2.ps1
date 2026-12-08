@@ -9,8 +9,12 @@ function Show([string]$s) { ($s -replace "`r", '\r' -replace "`n", '\n' -replace
 function Rects($range) { ($range.GetBoundingRectangles() | ForEach-Object { '[{0:0},{1:0} {2:0}x{3:0}]' -f $_.X, $_.Y, $_.Width, $_.Height }) -join ' ' }
 
 $window = $A::FromHandle([IntPtr]$Handle)
-$cond = New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, '_WwG')
-$document = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+Add-Type -Namespace Probe -Name Win -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);'
+# The document's own window, _WwF > _WwB > _WwG: a search of the whole tree for it can come back empty.
+$documentWindow = [IntPtr]$Handle
+foreach ($class in '_WwF', '_WwB', '_WwG') { $documentWindow = [Probe.Win]::FindWindowEx($documentWindow, [IntPtr]::Zero, $class, [NullString]::Value) }
+if ($documentWindow -eq [IntPtr]::Zero) { throw "No document window (_WwF > _WwB > _WwG) in window $Handle" }
+$document = $A::FromHandle($documentWindow)
 $text = $document.GetCurrentPattern($TP::Pattern)
 "document at $($document.Current.BoundingRectangle)"
 

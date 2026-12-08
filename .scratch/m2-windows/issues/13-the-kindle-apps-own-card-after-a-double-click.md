@@ -30,3 +30,7 @@ For 1:
 For 2:
 - Take the picture at the second press instead of the first. By then, the Kindle app has closed its card, and it selects the word only at the second click. Foxit's blue selection, the reason for the first click's picture, also comes at the second click, so that picture may be clean too. But the capture test read its picture 150 ms after the second press, and a picture at the second press itself was never tried. Both need checking in the real apps: how fast the Kindle app's card goes, and whether Foxit has drawn its selection by then.
 - Leave it. It needs a word half under the Kindle app's card, which the reader can see is covered.
+
+## Comments
+
+**2026-12-08, from ticket 08's hand checks in Word.** A panel opened by the sentence can also cover the reader's next word. For "jezail", in a table cell, the panel opened as a card by its sentence, while the panels for the other words opened at the right edge. The card covered the paragraph above, with its link. The next Ctrl+click, on the link, landed on the panel and started nothing, as it should; with the panel closed, the link worked. Ticket 02's rule keeps the clicked paragraph clear, not the ones around it. Why the right edge wasn't taken for the table cell wasn't looked into.
