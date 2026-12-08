@@ -116,7 +116,7 @@ public static class PrintedText
     private const int MostLinesEachWay = 14;
 
     /// <summary>How much of the text before and after the sentence goes with it, in characters.</summary>
-    private const int ContextLength = 300;
+    internal const int ContextLength = 300;
 
     /// <summary>How many characters a line needs for the width of its characters to tell its text size.</summary>
     private const int LeastCharactersToJudge = 4;
@@ -138,7 +138,7 @@ public static class PrintedText
     private const string Openers = "\"'“‘([«";
 
     /// <summary>A word: letters and digits, with apostrophes and hyphens inside it.</summary>
-    private static readonly Regex Word = new(@"[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*", RegexOptions.CultureInvariant);
+    internal static readonly Regex Word = new(@"[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// The shape of a web address or an email address, as the extension knows it (ADDRESS in
@@ -264,14 +264,14 @@ public static class PrintedText
     /// the address runs to a space, which already parts what was read into words, or to a dash
     /// with no spaces around it ("see—example.com").
     /// </summary>
-    private static bool IsInAddress(string text, Match word)
+    internal static bool IsInAddress(string text, Match word)
     {
         var start = text.LastIndexOfAny(EndsAnAddress, word.Index) + 1;
         var end = text.IndexOfAny(EndsAnAddress, word.Index + word.Length);
         return Address.IsMatch(AroundAnAddress.Replace(text[start..(end < 0 ? text.Length : end)], ""));
     }
 
-    private static bool IsLatinLetter(char c) =>
+    internal static bool IsLatinLetter(char c) =>
         char.IsLetter(c) && (c <= 'ɏ' || c is >= 'Ḁ' and <= 'ỿ' || c is >= 'Ａ' and <= 'ｚ');
 
     /// <summary>Whether a word at a line's end was broken there: a letter, then a hyphen.</summary>

@@ -180,10 +180,35 @@ public sealed class ScreenPicture(Bitmap pixels, ScreenRect place) : IDisposable
 }
 
 /// <summary>
-/// The one outer edge of the reading side: every call it makes into Windows. The app has one
-/// that calls Windows itself (<see cref="WindowsDesktop"/>); the tests put a fake desktop in
-/// its place, which plays the hooks' events, says which window is where, serves fixture
-/// pictures, and records what the panel is sent.
+/// The text under a point of a window, as UI Automation's text pattern of the document there
+/// gives it (Word's): the paragraph under the point, and which of its characters is there.
+/// </summary>
+/// <param name="Paragraph">The paragraph's text, as the program gives it: Word ends it with "\r", and a table cell's with "\a".</param>
+/// <param name="At">Where in the paragraph's text the character under the point is.</param>
+/// <param name="Places">Finds the paragraph's stretches on the screen.</param>
+public sealed record TextAtPoint(string Paragraph, int At, IParagraphPlaces Places);
+
+/// <summary>Where the stretches of a paragraph are drawn, as the program that shows it says.</summary>
+public interface IParagraphPlaces
+{
+    /// <summary>
+    /// Where a stretch of the paragraph's text is drawn now: a rectangle for each line it is on;
+    /// none when it isn't drawn on the screen (scrolled away) or the paragraph is gone. It asks
+    /// the window's program, which may take a moment: never on the hooks' thread, nor on a
+    /// thread with windows.
+    /// </summary>
+    IReadOnlyList<ScreenRect> PlacesOf(int start, int length);
+}
+
+/// <summary>What is selected in the document a window shows, and whether the character under a point is selected.</summary>
+public sealed record DocumentSelection(string Text, bool HoldsPoint);
+
+/// <summary>
+/// The one outer edge of the reading side: every call it makes into Windows, those of what it
+/// gives back too (a paragraph's places, <see cref="IParagraphPlaces"/>). The app has one that
+/// calls Windows itself (<see cref="WindowsDesktop"/>); the tests put a fake desktop in its
+/// place, which plays the hooks' events, says which window is where, serves fixture pictures,
+/// answers for Word's text, and records what the panel is sent.
 /// </summary>
 public interface IDesktop
 {
@@ -244,6 +269,24 @@ public interface IDesktop
     /// take a moment, so it is never asked on the hooks' thread.
     /// </summary>
     string? DocumentNameOf(nint window);
+
+    /// <summary>
+    /// The text under a point of a window, as UI Automation's text pattern gives it, of the
+    /// document shown there (Word's); null when there is none: no such document is shown there,
+    /// or what is under the point is no text of it (a picture, the margin, a text box the
+    /// document doesn't give). It asks the window's program, which may take a moment, so it is
+    /// never asked on the hooks' thread. It never takes the focus, nor changes what is selected.
+    /// </summary>
+    TextAtPoint? DocumentTextAt(nint window, ScreenPoint point);
+
+    /// <summary>
+    /// What is selected in the document shown at a point of a window, as UI Automation's text
+    /// pattern gives it (Word's selection, with no copy), and whether the character under the
+    /// point is in it; null when nothing is selected, or no such document is shown there. It
+    /// asks the window's program, which may take a moment, so it is never asked on the hooks'
+    /// thread. It never takes the focus, nor changes what is selected.
+    /// </summary>
+    DocumentSelection? DocumentSelectionAt(nint window, ScreenPoint point);
 
     /// <summary>
     /// A picture of a window as it is drawn now, with what other windows cover of it left out;

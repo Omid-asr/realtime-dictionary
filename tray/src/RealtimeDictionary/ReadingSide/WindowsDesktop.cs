@@ -490,6 +490,10 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
 
     public string? DocumentNameOf(nint window) => DocumentNames.Of(window);
 
+    public TextAtPoint? DocumentTextAt(nint window, ScreenPoint point) => DocumentTexts.TextAt(window, point);
+
+    public DocumentSelection? DocumentSelectionAt(nint window, ScreenPoint point) => DocumentTexts.SelectionAt(window, point);
+
     public ScreenPicture? PictureOf(nint window)
     {
         if (!GetWindowRect(window, out var rect) || rect.Right <= rect.Left || rect.Bottom <= rect.Top) return null;

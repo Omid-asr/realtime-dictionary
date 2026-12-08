@@ -58,15 +58,17 @@ public sealed class FakeDesktop(TimeProvider clock) : IDesktop
     /// <param name="title">The window's title; null for none.</param>
     /// <param name="documentName">The name UI Automation gives the window's Document element; null when it has none.</param>
     /// <param name="asAdministrator">Whether its program runs as administrator, with more rights than the app.</param>
+    /// <param name="document">The document it shows, as UI Automation's text pattern gives it (Word's); null for none.</param>
     public FakeWindow AddWindow(
         string programFile, ScreenRect place, string? picture = null, int? processId = null, string? title = null, string? documentName = null,
-        bool asAdministrator = false)
+        bool asAdministrator = false, FakeDocument? document = null)
     {
         var window = new FakeWindow(_nextHandle++, processId ?? _nextProcess++, programFile, place, picture)
         {
             Title = title,
             DocumentName = documentName,
             AsAdministrator = asAdministrator,
+            Document = document,
         };
         lock (_windows) _windows.Insert(0, window);   // the newest window is in front
         return window;
@@ -128,7 +130,10 @@ public sealed class FakeDesktop(TimeProvider clock) : IDesktop
 
     public HookAnswer Mouse(MouseAction action, int x, int y)
     {
-        var answer = Listener.OnMouse(new MouseEvent(action, new ScreenPoint(x, y), Now));
+        var point = new ScreenPoint(x, y);
+        var answer = Listener.OnMouse(new MouseEvent(action, point, Now));
+        // Word gets a Ctrl+click the hooks let through: it opens a link there, and selects the sentence.
+        if (answer == HookAnswer.LetThrough && action == MouseAction.LeftDown && IsKeyDown(0x11)) Find(w => w.Place.Contains(point))?.Document?.CtrlClicked(point);
         // Windows counts a button down or up, as a key, once the hooks have let it through.
         if (answer == HookAnswer.LetThrough && ButtonOf(action) is { } button)
             lock (_keysDown)
@@ -269,6 +274,18 @@ public sealed class FakeDesktop(TimeProvider clock) : IDesktop
 
     public string? DocumentNameOf(nint window) => Find(w => w.Handle == window)?.DocumentName;
 
+    /// <summary>How many times the text under a point was asked of a window's document.</summary>
+    public int DocumentTextsAsked => _documentTextsAsked;
+    private int _documentTextsAsked;
+
+    public TextAtPoint? DocumentTextAt(nint window, ScreenPoint point)
+    {
+        Interlocked.Increment(ref _documentTextsAsked);
+        return Find(w => w.Handle == window)?.Document?.TextAt(point);
+    }
+
+    public DocumentSelection? DocumentSelectionAt(nint window, ScreenPoint point) => Find(w => w.Handle == window)?.Document?.SelectionAt(point);
+
     public ScreenPicture? PictureOf(nint window)
     {
         Interlocked.Increment(ref _picturesTaken);
@@ -316,4 +333,7 @@ public sealed record FakeWindow(nint Handle, int ProcessId, string ProgramFile, 
 
     /// <summary>Whether its program runs as administrator, with more rights than the app.</summary>
     public bool AsAdministrator { get; init; }
+
+    /// <summary>The document it shows, as UI Automation's text pattern gives it (Word's); null for none.</summary>
+    public FakeDocument? Document { get; init; }
 }

@@ -9,11 +9,12 @@ namespace RealtimeDictionary.ReadingSide;
 /// <summary>
 /// Lookups in the Windows reading apps: hears the mouse and the keyboard through the
 /// desktop's hooks, swallows a Ctrl+click over a reading app (its press and its release, so
-/// the app never sees it), reads the word and its sentence off a picture of the app's window,
-/// and shows the Lookup in the panel window while the Meaning Engine writes it, its Expression
-/// lit up over the words it was read from. When the reader has turned them on, a double-click on
-/// a word starts its Lookup too, and reaches the reading app all the same; and in Dictionary Mode
-/// the pointer resting on a word does. Ctrl pressed twice while a reading app is in front turns
+/// the app never sees it: no link opens, and Word selects no sentence), takes the word and its
+/// sentence from Word's own text, or, elsewhere and where Word gives none, reads them off a
+/// picture of the app's window, and shows the Lookup in the panel window while the Meaning
+/// Engine writes it, its Expression lit up over the words it was read from. When the reader has
+/// turned them on, a double-click on a word starts its Lookup too, and reaches the reading app
+/// all the same; and in Dictionary Mode the pointer resting on a word does. Ctrl pressed twice while a reading app is in front turns
 /// Dictionary Mode on or off, with a notice by the pointer. Everything else reaches the programs
 /// as it would without the dictionary.
 /// </summary>
@@ -66,6 +67,12 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     /// doesn't answer in time gives no title, and the Lookup goes to General.
     /// </summary>
     private static readonly TimeSpan TitleWait = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// How long a Lookup in Word waits for Word to give its text at the point, asked at the
+    /// press: Word gives it in a few milliseconds; one busy for longer has its window's picture read.
+    /// </summary>
+    private static readonly TimeSpan TextWait = TimeSpan.FromSeconds(1);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -160,8 +167,9 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
 
     /// <summary>A point in a reading app's window to look a word up at, with the window's picture on its way.</summary>
     /// <param name="Picture">The window's picture, taken as the reader pointed there.</param>
+    /// <param name="Text">In Word, its text at the point, asked as the reader pointed there; null elsewhere.</param>
     /// <param name="TextMoves">How many times the text had moved by then (<see cref="ReadingHighlight.TextMoves"/>).</param>
-    private sealed record Spot(DesktopWindow Window, ReadingApp App, ScreenPoint Point, Task<Taken?> Picture, long TextMoves);
+    private sealed record Spot(DesktopWindow Window, ReadingApp App, ScreenPoint Point, Task<Taken?> Picture, Task<TextAtPoint?>? Text, long TextMoves);
 
     /// <summary>A swallowed press of Ctrl with the left button, waiting for its release.</summary>
     /// <param name="BookTitle">The title of the book or document in the window, asked at the press; null when it gives none.</param>
@@ -410,9 +418,31 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         if (!now.DoubleClick || now.Paused) LetGo(Interlocked.Exchange(ref _firstClick, null));
     }
 
-    /// <summary>A point in a reading app's window, its picture taken at once, beside the worker.</summary>
+    /// <summary>A point in a reading app's window, its picture taken at once, beside the worker, and in Word its text asked there.</summary>
     private Spot SpotAt(DesktopWindow window, ReadingApp app, ScreenPoint point) =>
-        new(window, app, point, Task.Run(() => TakePicture(window.Window, app.Name)), _highlight.TextMoves);
+        new(window, app, point, Task.Run(() => TakePicture(window.Window, app.Name)),
+            GivesItsText(app) ? Task.Run(() => AskText(window.Window, point, app.Name)) : null,
+            _highlight.TextMoves);
+
+    /// <summary>Whether a reading app gives its text through UI Automation: Word.</summary>
+    private static bool GivesItsText(ReadingApp app) => app.ProgramFile.Equals("WINWORD.EXE", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The text of a reading app's document at a point, as its program gives it; null when it gives none there.</summary>
+    private TextAtPoint? AskText(nint window, ScreenPoint point, string app)
+    {
+        var asking = Stopwatch.StartNew();
+        try
+        {
+            var text = _desktop.DocumentTextAt(window, point);
+            Log($"{app}: text asked at the press in {asking.ElapsedMilliseconds} ms{(text is null ? ": none there" : "")}");
+            return text;
+        }
+        catch (Exception e)
+        {
+            Log($"{app}: no text: {e.GetType().Name}: {e.Message}");
+            return null;
+        }
+    }
 
     /// <summary>A spot's picture is let go, once it is taken: no Lookup reads it.</summary>
     private void LetGo(Spot? spot)
@@ -560,53 +590,117 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         }
     }
 
-    /// <summary>The Lookup at a spot; false when it starts none. A rest in Dictionary Mode starts none on the word of the last Lookup.</summary>
+    /// <summary>The word pointed at and its sentence, as read in a reading app's window, and where they are on the screen.</summary>
+    /// <param name="Clicked">Where its word, sentence and column are on the screen.</param>
+    /// <param name="Read">Where the words of its sentence are, to light up its Expression.</param>
+    private sealed record Pointed(string Word, int WordStart, string Sentence, string Before, string After, ClickedText Clicked, SentenceAsRead Read);
+
+    /// <summary>
+    /// The Lookup at a spot; false when it starts none. In Word, the word and its sentence are
+    /// Word's own text; where Word gives none (a picture), and in the other reading apps, they
+    /// are read off the window's picture. A rest in Dictionary Mode starts none on the word of
+    /// the last Lookup.
+    /// </summary>
     private async Task<bool> TryLookUpAsync(Spot spot, Func<Task<string?>> bookTitle, Trigger trigger, long clickedAt)
     {
-        var timer = Stopwatch.StartNew();
+        var waiting = Stopwatch.StartNew();
         using var taken = await spot.Picture;
-        if (taken is null) return false;
-        var picture = taken.Picture;
-        var pictureMs = timer.ElapsedMilliseconds;
-
-        var (area, scale, textColumn) = TextRecognition.AreaAround(
-            picture, spot.Point, _textHeights.TryGetValue(spot.Window.Window, out var height) ? height : null);
-        var lines = await _text.ReadAsync(picture, area, scale);
-        var readMs = timer.ElapsedMilliseconds - pictureMs;
-        if (lines.SelectMany(line => line.Words).Select(word => word.Box.Height).Order().ToList() is { Count: > 0 } heights)
-            _textHeights[spot.Window.Window] = heights[heights.Count / 2];
-
-        var found = PrintedText.Find(lines, spot.Point, _spelling is { } spelling ? spelling.Knows : null);
-        Log($"{spot.App.Name}, {trigger}: waited {pictureMs} ms for the picture, read the text ×{scale} in {readMs} ms, {lines.Count} lines, word {found?.Word ?? "(none)"}");
-        var word = found is null ? null : new WordOnScreen(spot.Window.Window, found.Place.Word, spot.TextMoves);
+        Log($"{spot.App.Name}, {trigger}: waited {waiting.ElapsedMilliseconds} ms for the picture");
+        var pointed = await TextAtAsync(spot) is { } text ? FindInText(spot, text, taken) : await ReadPictureAsync(spot, taken, trigger);
+        var word = pointed is null ? null : new WordOnScreen(spot.Window.Window, pointed.Clicked.Word, spot.TextMoves);
         if (trigger == Trigger.DictionaryMode)
         {
             if (word is not null && _lookedUpLast?.IsSameAs(word) == true) return false;
             // A rest on empty space or on another word: the last word may be looked up again after it.
             _lookedUpLast = null;
         }
-        if (found is null || word is null) return false;
+        if (pointed is null || word is null) return false;
 
         var request = new ExplainRequest
         {
-            Word = found.Word,
-            WordStart = found.WordStart,
-            Sentence = found.Sentence,
-            Before = found.Before,
-            After = found.After,
+            Word = pointed.Word,
+            WordStart = pointed.WordStart,
+            Sentence = pointed.Sentence,
+            Before = pointed.Before,
+            After = pointed.After,
             Trigger = SavedAs(trigger),
             ReadingApp = new InReadingApp(spot.App.Name, await BookTitleAsync(spot.App, bookTitle())),
         };
         if (!request.IsValid || !StillStarts(trigger)) return false;
-        // The paragraph's column: as wide as the clicked column of text, which runs between the
-        // page's gutters, so a short paragraph's column is the page's.
-        var paragraph = found.Place.Paragraph;
-        var column = paragraph with { Left = Math.Min(paragraph.Left, textColumn.Left), Right = Math.Max(paragraph.Right, textColumn.Right) };
-        var clicked = new ClickedText(column, found.Place.Sentence, found.Place.Word);
-        if (!Show(request, spot.Window, spot.App, clicked, new SentenceAsRead(found.Place.SentenceWords, taken.WindowPlace, spot.TextMoves), clickedAt))
-            return false;
+        if (!Show(request, spot.Window, spot.App, pointed.Clicked, pointed.Read, clickedAt)) return false;
         _lookedUpLast = word;
         return true;
+    }
+
+    /// <summary>The text of the document at a spot, when its reading app gives it there (Word) in time; null when it gives none.</summary>
+    private async Task<TextAtPoint?> TextAtAsync(Spot spot)
+    {
+        if (spot.Text is null) return null;
+        try
+        {
+            return await spot.Text.WaitAsync(TextWait);
+        }
+        catch (TimeoutException)
+        {
+            Log($"{spot.App.Name}: no text in time: the screen is read");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The word at a spot and its sentence in the document's own text there; null when the point
+    /// is on no word of it (a space, a full stop, a number): nothing is looked up.
+    /// </summary>
+    /// <param name="taken">The window's picture, which says how wide the clicked column of text is; null when Windows gave none.</param>
+    private Pointed? FindInText(Spot spot, TextAtPoint text, Taken? taken)
+    {
+        var found = ParagraphText.Find(text.Paragraph, text.At);
+        Log($"{spot.App.Name}: word {found?.Word ?? "(none)"} in the document's own text");
+        if (found is null || (taken?.WindowPlace ?? _desktop.PlaceOf(spot.Window.Window)) is not { } windowPlace) return null;
+        var places = new DocumentSentencePlaces(found, text.Places);
+        var pointBox = new TextBox(spot.Point.X, spot.Point.Y, spot.Point.X, spot.Point.Y);
+        var wordBox = Around(places.PlacesOf(found.WordStart, found.Word.Length)) ?? pointBox;
+        var sentenceBox = Around(places.PlacesOf(0, found.Sentence.Length)) ?? wordBox;
+        var paragraph = Around(text.Places.PlacesOf(0, text.Paragraph.Length)) ?? sentenceBox;
+        // As wide as the clicked column of text, as on the screen read, so a heading's column is the page's.
+        var column = taken is null ? paragraph : Widened(paragraph, TextRecognition.AreaAround(taken.Picture, spot.Point, null).Column);
+        return new Pointed(
+            found.Word, found.WordStart, found.Sentence, found.Before, found.After, new ClickedText(column, sentenceBox, wordBox),
+            new SentenceAsRead(places, windowPlace, spot.TextMoves));
+    }
+
+    /// <summary>The box around these places; null for none.</summary>
+    private static TextBox? Around(IReadOnlyList<ScreenRect> places) =>
+        places.Count == 0 ? null : TextBox.Around(places.Select(p => new TextBox(p.Left, p.Top, p.Right, p.Bottom)));
+
+    /// <summary>A paragraph's box, as wide as the column of text it was clicked in.</summary>
+    private static TextBox Widened(TextBox paragraph, ScreenRect column) =>
+        paragraph with { Left = Math.Min(paragraph.Left, column.Left), Right = Math.Max(paragraph.Right, column.Right) };
+
+    /// <summary>
+    /// The word at a spot and its sentence, read off the window's picture; null when there is no
+    /// word there (empty space, a picture), or Windows gave no picture.
+    /// </summary>
+    private async Task<Pointed?> ReadPictureAsync(Spot spot, Taken? taken, Trigger trigger)
+    {
+        if (taken is null) return null;
+        var timer = Stopwatch.StartNew();
+        var picture = taken.Picture;
+        var (area, scale, textColumn) = TextRecognition.AreaAround(
+            picture, spot.Point, _textHeights.TryGetValue(spot.Window.Window, out var height) ? height : null);
+        var lines = await _text.ReadAsync(picture, area, scale);
+        if (lines.SelectMany(line => line.Words).Select(word => word.Box.Height).Order().ToList() is { Count: > 0 } heights)
+            _textHeights[spot.Window.Window] = heights[heights.Count / 2];
+
+        var found = PrintedText.Find(lines, spot.Point, _spelling is { } spelling ? spelling.Knows : null);
+        Log($"{spot.App.Name}, {trigger}: read the text ×{scale} in {timer.ElapsedMilliseconds} ms, {lines.Count} lines, word {found?.Word ?? "(none)"}");
+        if (found is null) return null;
+        // The paragraph's column: as wide as the clicked column of text, which runs between the
+        // page's gutters, so a short paragraph's column is the page's.
+        var clicked = new ClickedText(Widened(found.Place.Paragraph, textColumn), found.Place.Sentence, found.Place.Word);
+        return new Pointed(
+            found.Word, found.WordStart, found.Sentence, found.Before, found.After, clicked,
+            new SentenceAsRead(new PictureSentencePlaces(found.Place.SentenceWords), taken.WindowPlace, spot.TextMoves));
     }
 
     /// <summary>The title of the book or document a Lookup was in, as soon as its reading app gives it; null when it gives none in time.</summary>
@@ -737,7 +831,13 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
                 _ = RelayAsync(shown, "link-reply", said.Type, reply ?? ExplainEvent.NoticeReply(ExplainEvent.Failed));
                 break;
             case "light-up" when said.Spans is { } spans:
-                _highlight.LightUp(shown.Id, spans);
+                // Where Word's words are is asked of Word: on the worker, never on the panel's thread, which has windows.
+                if (shown.Read.Places.AsksTheReadingApp) HandOver(() =>
+                {
+                    _highlight.LightUp(shown.Id, spans);
+                    return Task.CompletedTask;
+                });
+                else _highlight.LightUp(shown.Id, spans);
                 break;
             // "Turn off in this program": its reading app is turned off for this PC, which closes the panel.
             case "turn-off":
