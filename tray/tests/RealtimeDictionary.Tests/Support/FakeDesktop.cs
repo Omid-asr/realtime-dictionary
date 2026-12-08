@@ -59,9 +59,10 @@ public sealed class FakeDesktop(TimeProvider clock) : IDesktop
     /// <param name="documentName">The name UI Automation gives the window's Document element; null when it has none.</param>
     /// <param name="asAdministrator">Whether its program runs as administrator, with more rights than the app.</param>
     /// <param name="document">The document it shows, as UI Automation's text pattern gives it (Word's); null for none.</param>
+    /// <param name="copies">What a Ctrl+C in it puts on the clipboard; null when its program copies nothing (a locked PDF).</param>
     public FakeWindow AddWindow(
         string programFile, ScreenRect place, string? picture = null, int? processId = null, string? title = null, string? documentName = null,
-        bool asAdministrator = false, FakeDocument? document = null)
+        bool asAdministrator = false, FakeDocument? document = null, ClipboardContents? copies = null)
     {
         var window = new FakeWindow(_nextHandle++, processId ?? _nextProcess++, programFile, place, picture)
         {
@@ -69,6 +70,7 @@ public sealed class FakeDesktop(TimeProvider clock) : IDesktop
             DocumentName = documentName,
             AsAdministrator = asAdministrator,
             Document = document,
+            Copies = copies,
         };
         lock (_windows) _windows.Insert(0, window);   // the newest window is in front
         return window;
@@ -203,6 +205,19 @@ public sealed class FakeDesktop(TimeProvider clock) : IDesktop
     public (HookAnswer Press, HookAnswer Release) Click(int x, int y) =>
         (Mouse(MouseAction.LeftDown, x, y), Mouse(MouseAction.LeftUp, x, y));
 
+    /// <summary>
+    /// The reader selects text by dragging: the left button pressed at one point, the pointer
+    /// moved to another, and the button let go there.
+    /// </summary>
+    public void Drag(int fromX, int fromY, int toX, int toY)
+    {
+        MoveTo(fromX, fromY);
+        Mouse(MouseAction.LeftDown, fromX, fromY);
+        Mouse(MouseAction.Move, (fromX + toX) / 2, (fromY + toY) / 2);
+        Mouse(MouseAction.Move, toX, toY);
+        Mouse(MouseAction.LeftUp, toX, toY);
+    }
+
     /// <summary>A double-click: two plain clicks at a point, at once; what the hooks answered to each press and release.</summary>
     public HookAnswer[] DoubleClick(int x, int y)
     {
@@ -300,6 +315,83 @@ public sealed class FakeDesktop(TimeProvider clock) : IDesktop
         lock (_windows) return _windows.FirstOrDefault(matches);
     }
 
+    private readonly Lock _clipboardLock = new();
+    private ClipboardContents _clipboard = ClipboardContents.Nothing;
+    private uint _clipboardSequence = 1;
+
+    /// <summary>What the clipboard holds now.</summary>
+    public ClipboardContents Clipboard
+    {
+        get
+        {
+            lock (_clipboardLock) return _clipboard;
+        }
+    }
+
+    /// <summary>Every entry the clipboard history (Win+V) got, in order: each change of the clipboard but those marked to stay out of it.</summary>
+    public ConcurrentQueue<ClipboardContents> ClipboardHistory { get; } = new();
+
+    /// <summary>Every Ctrl+C the app sent, by the window in front then.</summary>
+    public ConcurrentQueue<nint> CopiesSent { get; } = new();
+
+    /// <summary>How many times the app put the clipboard back.</summary>
+    public int ClipboardPutBack => _clipboardPutBack;
+    private int _clipboardPutBack;
+
+    /// <summary>Every window the app brought to the front, in order.</summary>
+    public ConcurrentQueue<nint> BroughtToFront { get; } = new();
+
+    /// <summary>The reader copies something in a program of their own: it goes on the clipboard, and into its history.</summary>
+    public void CopiedByTheReader(ClipboardContents contents) => ClipboardChanges(contents, intoHistory: true);
+
+    private void ClipboardChanges(ClipboardContents contents, bool intoHistory)
+    {
+        lock (_clipboardLock)
+        {
+            _clipboard = contents;
+            _clipboardSequence++;
+            if (intoHistory) ClipboardHistory.Enqueue(contents);
+        }
+    }
+
+    public uint ClipboardSequence
+    {
+        get
+        {
+            lock (_clipboardLock) return _clipboardSequence;
+        }
+    }
+
+    public ClipboardContents? ReadClipboard() => Clipboard;
+
+    /// <summary>Puts the clipboard back, marked to stay out of the history: it gets no entry there.</summary>
+    public bool PutBackClipboard(ClipboardContents contents)
+    {
+        ClipboardChanges(contents, intoHistory: false);
+        Interlocked.Increment(ref _clipboardPutBack);
+        return true;
+    }
+
+    public bool BringToFront(nint window)
+    {
+        if (Find(w => w.Handle == window) is not { } brought) return false;
+        BroughtToFront.Enqueue(window);
+        ComesToTheFront(brought);
+        return true;
+    }
+
+    /// <summary>
+    /// Ctrl+C reaches the window in front: its program copies, as a Ctrl+C of the reader's own
+    /// would, unless a key the reader still holds makes it another shortcut (Ctrl+Shift+C).
+    /// </summary>
+    public void SendCopy()
+    {
+        if (WindowInFront() is not { } front) return;
+        CopiesSent.Enqueue(front.Window);
+        if (new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(IsKeyDown)) return;
+        if (Find(w => w.Handle == front.Window)?.Copies is { } copied) ClipboardChanges(copied, intoHistory: true);
+    }
+
     public void PutPanel(ScreenRect place) => _panel = new StrongBox<ScreenRect>(place);
 
     public void HidePanel() => _panel = null;
@@ -336,4 +428,7 @@ public sealed record FakeWindow(nint Handle, int ProcessId, string ProgramFile, 
 
     /// <summary>The document it shows, as UI Automation's text pattern gives it (Word's); null for none.</summary>
     public FakeDocument? Document { get; init; }
+
+    /// <summary>What a Ctrl+C in it puts on the clipboard; null when its program copies nothing (a locked PDF).</summary>
+    public ClipboardContents? Copies { get; init; }
 }

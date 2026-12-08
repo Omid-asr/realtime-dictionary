@@ -1,11 +1,12 @@
 // @ts-check
 // The panel of the Windows reading apps: the extension's own panel (panel.js, with its look,
 // its wording in both languages and its font) in a window of the tray app's that never takes
-// the focus from the reading app. The tray app's reading side reads the word off the screen
-// and asks the Meaning Engine itself; it sends this page what to show, as messages, and this
-// page shows it as a page of the extension does (explanation.js), and sends back what the
-// reader clicked, how big its window should be and where it goes, and what of the sentence to
-// light up over the reading app, as a page lights up its own text.
+// the focus from the reading app. The tray app's reading side reads the word off the screen,
+// or gets the text the reader selected, and asks the Meaning Engine itself; it sends this page
+// what to show, as messages, and this page shows it as a page of the extension does (a Lookup
+// as explanation.js shows it, a Translation as the content script does), and sends back what
+// the reader clicked, how big its window should be and where it goes, and what of the sentence
+// to light up over the reading app, as a page lights up its own text.
 //
 // Where it goes is the browser's rule (placePanel, in panel-position.js), in the reading app's
 // window as if it were the browser's: by its right edge when that misses the paragraph clicked
@@ -13,13 +14,15 @@
 // it goes where they left it; the tray app keeps that place, on the screen.
 //
 // From the tray app:
-//   { type: 'open', id, word, sentence, language, textSize, look, sinceClickMs, around, tallest }   a Lookup starts
-//       sentence: the sentence read off the screen, which the places to light up are counted in.
+//   { type: 'open', id, translation, word, sentence, language, textSize, look, sinceClickMs, around, tallest }
+//                                                   a Lookup starts, or with translation true, a Translation
+//       word, sentence: the word pointed at, and the sentence read off the screen, which the places to light
+//         up are counted in; null for a Translation, which lights nothing up.
 //       around: for the panel's own place, the part of the reading app's window on its monitor
 //         (width, height) and where the clicked column, sentence and word are in it (boxes), all
 //         in CSS pixels from its top left; null when the panel opens where the reader left one.
 //       tallest: how tall, in CSS pixels, a panel the reader has placed may grow.
-//   { type: 'reply', id, event }                    an event of its Explain reply, as the local API streams it
+//   { type: 'reply', id, event }                    an event of its Explain or Translate reply, as the local API streams it
 //   { type: 'link-reply', id, what, event }         an event of the reply to More or Another meaning
 //   { type: 'placed', id }                          the reader dragged the panel, and left it where it is
 //   { type: 'close', id }                           the panel is closed
@@ -28,10 +31,10 @@
 //                                                   place, where it goes in the reading app's window; CSS pixels
 //   { type: 'drag', id }                            the reader pressed on the panel where it is no button
 //   { type: 'close', id }                           the reader clicked ✕
-//   { type: 'retry', id }                           the reader clicked "couldn't explain this"
+//   { type: 'retry', id }                           the reader clicked "couldn't explain this" ("couldn't translate this")
 //   { type: 'turn-off', id }                        the reader clicked "Turn off in this program"
 //   { type: 'more' | 'another-meaning', id, lookupId }
-//   { type: 'timing', id, lookupId, firstWordsMs, firstViewMs }
+//   { type: 'timing', id, lookupId, firstWordsMs, firstViewMs }   a Lookup's only
 //   { type: 'light-up', id, spans }                 light up these places of the sentence, [start, length] each,
 //                                                   over the reading app, in place of what was lit; none: nothing
 
@@ -50,8 +53,8 @@ const WINDOW_PANEL_STYLES = `
  */
 
 /**
- * The Lookup on show: its panel, its id from the tray app, what reads its reply and what
- * its links asked for, and how it finds its place.
+ * The Lookup or Translation on show: its panel, its id from the tray app, what reads its
+ * reply and what its links asked for, and how it finds its place.
  * @typedef {{
  *   id: number, panel: ReturnType<typeof openPanel>, read: (event: any) => void,
  *   asked: Partial<Record<'more' | 'another-meaning', LinkReplyView>>,
@@ -72,12 +75,12 @@ function toTrayApp(message) {
 window.chrome.webview.addEventListener('message', (/** @type {MessageEvent} */ { data }) => {
   if (!data || typeof data !== 'object') return;
   if (data.type === 'open') {
-    openLookup(data);
+    openShown(data);
   } else {
     const shown = windowsCurrent;
-    // What is sent about a Lookup no longer on show is not shown.
+    // What is sent about a Lookup or Translation no longer on show is not shown.
     if (!shown || shown.id !== data.id) return;
-    if (data.type === 'close') closeLookup();
+    if (data.type === 'close') closeShown();
     else if (data.type === 'reply') {
       shown.read(data.event);
       // As on a web page, once the answer has ended (a notice offers it of itself).
@@ -90,16 +93,18 @@ window.chrome.webview.addEventListener('message', (/** @type {MessageEvent} */ {
 });
 
 /**
- * Opens the panel for a Lookup, as the extension's content script does: the pointed word
- * until the answer comes.
+ * Opens the panel for a Lookup or a Translation, as the extension's content script does: the
+ * pointed word, or "translating", until the answer comes.
  *
- * @param {{ id: number, word: string, sentence: unknown, language: ExplanationLanguage, textSize: TextSize, look: Look,
- *           sinceClickMs: number, around: unknown, tallest: unknown }} opened
+ * @param {{ id: number, translation: unknown, word: string | null, sentence: unknown, language: ExplanationLanguage,
+ *           textSize: TextSize, look: Look, sinceClickMs: number, around: unknown, tallest: unknown }} opened
  */
-function openLookup({ id, word, sentence, language, textSize, look, sinceClickMs, around, tallest }) {
-  closeLookup();
+function openShown({ id, translation, word, sentence, language, textSize, look, sinceClickMs, around, tallest }) {
+  closeShown();
+  const translating = translation === true;
   const panel = openPanel({
-    word,
+    word: translating ? '' : word ?? '',
+    translation: translating,
     look,
     // The window is as big as the panel: the panel stands at its top left.
     position: { side: 'left', inset: 0, top: 0 },
@@ -135,7 +140,7 @@ function openLookup({ id, word, sentence, language, textSize, look, sinceClickMs
     asked,
     around: isAroundClick(around) ? around : null,
     tallest: typeof tallest === 'number' && Number.isFinite(tallest) && tallest > 0 ? tallest : screen.availHeight - 2 * PANEL_GAP_PX,
-    read: explanationIn(panel, {
+    read: translating ? translationIn(panel) : explanationIn(panel, {
       // By the tray app's clock until the panel opened, and this page's since.
       since: () => Math.round(clickedBefore + performance.now() - openedAt),
       speak: (spoken) => {
@@ -164,9 +169,30 @@ function openLookup({ id, word, sentence, language, textSize, look, sinceClickMs
   };
 }
 
-function closeLookup() {
+function closeShown() {
   windowsCurrent?.panel.close();
   windowsCurrent = null;
+}
+
+/**
+ * What reads the reply to a Translation into its panel, as the extension's content script
+ * does: the panel's words in the language the reply starts in, the Persian as it comes, or
+ * the one line in its place. Its end is the message handler's, as a Lookup's is.
+ *
+ * @param {ReturnType<typeof openPanel>} panel
+ * @returns {(event: any) => void}
+ */
+function translationIn(panel) {
+  return (event) => {
+    if (!event || typeof event !== 'object') return;
+    if (event.type === 'start') {
+      if (event.language === 'Persian' || event.language === 'English') panel.speak(event.language);
+    } else if (event.type === 'line' && event.label === 'IN PERSIAN' && typeof event.text === 'string') {
+      panel.addTranslation(event.text);
+    } else if (event.type === 'notice') {
+      panel.showNotice(typeof event.kind === 'string' ? event.kind : 'failed');
+    }
+  };
 }
 
 /**

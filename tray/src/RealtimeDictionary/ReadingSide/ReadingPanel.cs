@@ -39,7 +39,6 @@ internal sealed class ReadingPanel
     private const int VkEscape = 0x1B;
 
     /// <summary>The keys that make Esc another shortcut: Shift, Ctrl and Alt (either side's), and the two Windows keys.</summary>
-    private static readonly int[] Modifiers = [0x10, 0x11, 0x12, 0x5B, 0x5C];
 
     /// <summary>More than any panel's side, in CSS pixels: what the page says past it is no size.</summary>
     private const double MostCssPixels = 100_000;
@@ -128,7 +127,20 @@ internal sealed class ReadingPanel
     /// <param name="clickedAt">When the reader clicked, as <see cref="Stopwatch.GetTimestamp"/> counts.</param>
     /// <param name="readingWindow">The reading app's window the Lookup was read in.</param>
     /// <param name="readingPlace">Where that window is on the screen.</param>
-    public void Open(int id, string word, string sentence, long clickedAt, DesktopWindow readingWindow, ScreenRect readingPlace, ClickedText clicked)
+    public void Open(int id, string word, string sentence, long clickedAt, DesktopWindow readingWindow, ScreenRect readingPlace, ClickedText clicked) =>
+        OpenFor(id, word, sentence, clickedAt, readingWindow, readingPlace, clicked);
+
+    /// <summary>
+    /// Opens the panel for a Translation, in place of what it showed, as for a Lookup: it says it
+    /// is translating until the Persian comes.
+    /// </summary>
+    /// <param name="clicked">What the panel keeps clear of: the selected text, as far as it is known, and the word clicked.</param>
+    public void OpenTranslation(int id, long clickedAt, DesktopWindow readingWindow, ScreenRect readingPlace, ClickedText clicked) =>
+        OpenFor(id, word: null, sentence: null, clickedAt, readingWindow, readingPlace, clicked);
+
+    /// <summary>Opens the panel for a Lookup or a Translation, as <see cref="Open"/> and <see cref="OpenTranslation"/> say.</summary>
+    /// <param name="word">The Lookup's word; null for a Translation, which has none.</param>
+    private void OpenFor(int id, string? word, string? sentence, long clickedAt, DesktopWindow readingWindow, ScreenRect readingPlace, ClickedText clicked)
     {
         // Where the reader left the last panel, if a monitor still shows it; otherwise its own place.
         var placed = _settings.PanelPlace.InReadingApps is { } kept && _desktop.Monitors.Any(m => m.WorkingArea.Contains(kept)) ? kept : (ScreenPoint?)null;
@@ -139,6 +151,7 @@ internal sealed class ReadingPanel
         {
             type = "open",
             id,
+            translation = word is null,
             word,
             sentence,
             language = choices.ExplanationLanguage,
@@ -293,7 +306,7 @@ internal sealed class ReadingPanel
         }
         if (_escapeSwallowed) return HookAnswer.Swallow;
         // Asked of Windows, not counted here: a key let go on the lock screen is up, though the hooks never heard it.
-        if (Modifiers.Any(_desktop.IsKeyDown) || !CloseIfOpen()) return HookAnswer.LetThrough;
+        if (_desktop.AnyModifierDown() || !CloseIfOpen()) return HookAnswer.LetThrough;
         _escapeSwallowed = true;
         return HookAnswer.Swallow;
     }

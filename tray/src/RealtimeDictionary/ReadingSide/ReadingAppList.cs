@@ -7,7 +7,11 @@ namespace RealtimeDictionary.ReadingSide;
 /// <summary>A Windows reading app, as the reading side knows it.</summary>
 /// <param name="Name">The name the reader sees, such as "Foxit", which a Lookup keeps as its reading app.</param>
 /// <param name="ProgramFile">The name of its program file, such as "FoxitPDFReader.exe".</param>
-public sealed record ReadingApp(string Name, string ProgramFile);
+public sealed record ReadingApp(string Name, string ProgramFile)
+{
+    /// <summary>Whether it is the Kindle app, which names its book only through UI Automation, and adds a citation line to a copy.</summary>
+    public bool IsKindle => ProgramFile.Equals("Kindle.exe", StringComparison.OrdinalIgnoreCase);
+}
 
 /// <summary>Which part of the list a reading app is in.</summary>
 public enum ReadingAppGroup

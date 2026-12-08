@@ -155,7 +155,7 @@ public sealed class FakeDocument(ScreenPoint topLeft)
         {
             if (_selected is not var (start, length) || length == 0) return null;
             var holds = CharacterAt(point) is var (block, at) && block.Start + at >= start && block.Start + at < start + length;
-            return new DocumentSelection(Text.Substring(start, length), holds);
+            return new DocumentSelection(Text.Substring(start, length), holds, PlacesOf(start, length));
         }
     }
 

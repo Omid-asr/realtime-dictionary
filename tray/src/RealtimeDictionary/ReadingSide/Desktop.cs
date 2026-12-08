@@ -201,14 +201,39 @@ public interface IParagraphPlaces
 }
 
 /// <summary>What is selected in the document a window shows, and whether the character under a point is selected.</summary>
-public sealed record DocumentSelection(string Text, bool HoldsPoint);
+/// <param name="Text">The selection's text, as the program gives it: Word's paragraphs end with "\r".</param>
+/// <param name="Places">Where the selection is drawn now: a rectangle for each line of it on the screen.</param>
+public sealed record DocumentSelection(string Text, bool HoldsPoint, IReadOnlyList<ScreenRect> Places);
+
+/// <summary>One of the formats the clipboard holds, by Windows' number for it, and its data.</summary>
+public sealed record ClipboardFormat(uint Format, byte[] Data);
+
+/// <summary>What the clipboard holds: each of its formats, as many as it had, in the order Windows gave them.</summary>
+public sealed record ClipboardContents(IReadOnlyList<ClipboardFormat> Formats)
+{
+    /// <summary>Windows' number for text in Unicode (CF_UNICODETEXT): UTF-16, ended by a nul.</summary>
+    public const uint UnicodeText = 13;
+
+    /// <summary>A clipboard that holds nothing.</summary>
+    public static ClipboardContents Nothing { get; } = new([]);
+
+    /// <summary>The text the clipboard holds; null when it holds none (nothing, or only a picture).</summary>
+    public string? Text => Formats.FirstOrDefault(f => f.Format == UnicodeText) is { } text
+        ? System.Text.Encoding.Unicode.GetString(text.Data).Split('\0', 2)[0]
+        : null;
+
+    /// <summary>A clipboard holding a text, as a program's copy puts it there (and Windows makes its other text formats of it).</summary>
+    public static ClipboardContents OfText(string text) =>
+        new([new ClipboardFormat(UnicodeText, System.Text.Encoding.Unicode.GetBytes(text + "\0"))]);
+}
 
 /// <summary>
 /// The one outer edge of the reading side: every call it makes into Windows, those of what it
 /// gives back too (a paragraph's places, <see cref="IParagraphPlaces"/>). The app has one that
 /// calls Windows itself (<see cref="WindowsDesktop"/>); the tests put a fake desktop in its
 /// place, which plays the hooks' events, says which window is where, serves fixture pictures,
-/// answers for Word's text, and records what the panel is sent.
+/// answers for Word's text, plays the clipboard and what a copy puts there, and records what
+/// the panel is sent.
 /// </summary>
 public interface IDesktop
 {
@@ -289,6 +314,39 @@ public interface IDesktop
     DocumentSelection? DocumentSelectionAt(nint window, ScreenPoint point);
 
     /// <summary>
+    /// How many times what the clipboard holds has changed, as Windows counts it: a copy that
+    /// came changes it. Answered at once.
+    /// </summary>
+    uint ClipboardSequence { get; }
+
+    /// <summary>
+    /// Everything the clipboard holds now, in every format whose data can be kept; null when the
+    /// clipboard can't be opened in time (another program holds it open). It may take a moment:
+    /// never on the hooks' thread.
+    /// </summary>
+    ClipboardContents? ReadClipboard();
+
+    /// <summary>
+    /// Puts back on the clipboard what it held, marked so that Windows leaves this out of the
+    /// clipboard history (Win+V) and the cloud clipboard; false when the clipboard can't be
+    /// opened in time. Never on the hooks' thread.
+    /// </summary>
+    bool PutBackClipboard(ClipboardContents contents);
+
+    /// <summary>
+    /// Brings a window to the front, as a click on it would, so that the keys sent next go to it;
+    /// false when Windows wouldn't. Never on the hooks' thread.
+    /// </summary>
+    bool BringToFront(nint window);
+
+    /// <summary>
+    /// Sends Ctrl+C to the window in front, as if typed: its program copies what is selected
+    /// there, as it does for the reader. Sent only while the reader holds no key (Ctrl, Shift, Alt
+    /// or a Windows key), which would make it another shortcut. Never on the hooks' thread.
+    /// </summary>
+    void SendCopy();
+
+    /// <summary>
     /// A picture of a window as it is drawn now, with what other windows cover of it left out;
     /// null when it is gone or can't be drawn. A window Windows stretches to the display scaling
     /// (or shrinks) comes as its program drew it, at its own size: not the size of its place.
@@ -352,4 +410,22 @@ public interface IDesktop
 
     /// <summary>A message (JSON) from the panel's page: how big the panel is, or what the reader did in it.</summary>
     event Action<string>? PanelMessage;
+}
+
+/// <summary>The reader's keys and clicks, counted the same wherever the reading side hears them.</summary>
+public static class DesktopInput
+{
+    /// <summary>Shift, Ctrl and Alt (either side's), and the two Windows keys.</summary>
+    private static readonly int[] Modifiers = [0x10, 0x11, 0x12, 0x5B, 0x5C];
+
+    /// <summary>Whether the reader holds Shift, Ctrl, Alt or a Windows key: a click with one is no plain click, and a Ctrl+C sent with one is another shortcut.</summary>
+    public static bool AnyModifierDown(this IDesktop desktop) => Modifiers.Any(desktop.IsKeyDown);
+
+    /// <summary>Whether a press follows another soon enough, and near enough, to make a double-click with it, as Windows counts it.</summary>
+    public static bool IsDoubleClick(this IDesktop desktop, MouseEvent first, MouseEvent second)
+    {
+        var (across, down) = desktop.DoubleClickDistance;
+        return second.Time - first.Time <= desktop.DoubleClickTime
+            && Math.Abs(second.Point.X - first.Point.X) <= across && Math.Abs(second.Point.Y - first.Point.Y) <= down;
+    }
 }

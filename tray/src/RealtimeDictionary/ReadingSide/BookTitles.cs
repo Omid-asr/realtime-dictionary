@@ -20,7 +20,7 @@ public static partial class BookTitles
         : FromWindowTitle(app, desktop.WindowTitleOf(window));
 
     /// <summary>Whether a reading app names its book only to UI Automation, not in its window title: the Kindle app.</summary>
-    private static bool NamedByUiAutomation(ReadingApp app) => app.ProgramFile.Equals("Kindle.exe", StringComparison.OrdinalIgnoreCase);
+    private static bool NamedByUiAutomation(ReadingApp app) => app.IsKindle;
 
     /// <summary>The title in a reading app's window title, without the app's own part; null when it holds none.</summary>
     public static string? FromWindowTitle(ReadingApp app, string? windowTitle)

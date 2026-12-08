@@ -349,6 +349,66 @@ test('with no internet, the line can be clicked to try again too', async ({ page
   expect(await sentToTray(page)).toContainEqual({ type: 'retry', id: 1 });
 });
 
+test.describe('a Translation of text selected in a reading app', () => {
+  const OPEN_TRANSLATION = { ...OPEN, translation: true, word: null, sentence: null };
+  const TRANSLATED = [
+    { type: 'start', repeat: false, language: 'Persian' },
+    { type: 'line', label: 'IN PERSIAN', text: 'نوارهای پهنی از پوست قره‌کل' },
+    { type: 'line', label: 'IN PERSIAN', text: ' روی آستین‌ها و جلوی کتش دوخته شده بود.' },
+    { type: 'end', saved: false },
+  ];
+
+  test('opens "translating", and streams its Persian into the panel, right to left', async ({ page }) => {
+    await fromTray(page, OPEN_TRANSLATION);
+    await expect(panel(page)).toHaveAttribute('data-shows', 'translation');
+    await expect(panel(page)).toContainText('در حال ترجمه…');
+
+    await fromTray(page, ...TRANSLATED.slice(0, 2).map(reply));
+    const translation = panel(page).locator('[data-field="translation"]');
+    await expect(translation).toHaveText('نوارهای پهنی از پوست قره‌کل');
+    await expect(panel(page).locator('[data-action="turn-off-program"]')).toBeHidden();
+
+    await fromTray(page, ...TRANSLATED.slice(2).map(reply));
+    await expect(translation).toHaveText('نوارهای پهنی از پوست قره‌کل روی آستین‌ها و جلوی کتش دوخته شده بود.');
+    await expect(translation).toHaveAttribute('dir', 'rtl');
+    // Its end offers to turn the program off, as a Lookup's does.
+    await expect(panel(page).locator('[data-action="turn-off-program"]')).toBeVisible();
+  });
+
+  test('nothing is lit up over the reading app, and no timing is sent', async ({ page }) => {
+    await fromTray(page, OPEN_TRANSLATION, ...TRANSLATED.map(reply));
+    await expect(panel(page).locator('[data-field="translation"]')).not.toBeEmpty();
+
+    const sent = await sentToTray(page);
+    expect(sent.filter((m) => m.type === 'light-up' || m.type === 'timing')).toEqual([]);
+  });
+
+  test('"Couldn\'t translate this" asks the tray app to try again', async ({ page }) => {
+    await fromTray(page, OPEN_TRANSLATION, reply({ type: 'notice', kind: 'failed' }));
+    const notice = panel(page).locator('[data-field="notice"]');
+    await expect(notice).toHaveText('نشد این را ترجمه کنم. برای امتحان دوباره کلیک کنید.');
+
+    await notice.click();
+
+    expect(await sentToTray(page)).toContainEqual({ type: 'retry', id: 1 });
+  });
+
+  test('a selection too long to translate at once gets its line, in the panel\'s language', async ({ page }) => {
+    await fromTray(page, { ...OPEN_TRANSLATION, language: 'English' }, reply({ type: 'notice', kind: 'too-long' }));
+
+    await expect(panel(page).locator('[data-field="notice"]')).toHaveText('This text is too long to translate at once. Select a shorter part.');
+  });
+
+  test('a Lookup after it opens as a Lookup again', async ({ page }) => {
+    await fromTray(page, OPEN_TRANSLATION, ...TRANSLATED.map(reply));
+
+    await fromTray(page, { ...OPEN, id: 2 }, ...TURNED_DOWN.map((event) => ({ type: 'reply', id: 2, event })));
+
+    await expect(panel(page)).toHaveAttribute('data-shows', 'lookup');
+    await expect(panel(page).locator('[data-field="meaning"]')).not.toBeEmpty();
+  });
+});
+
 /** Each notice the panel shows in place of an answer in the reading apps, as the reader reads it in each language. */
 const NOTICES = {
   Persian: {

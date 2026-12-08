@@ -64,7 +64,7 @@ internal static class DocumentTexts
             var holds = CharacterAt(pattern, point) is { } character
                 && selected.CompareEndpoints(RangeEndpoint.Start, character, RangeEndpoint.Start) <= 0
                 && selected.CompareEndpoints(RangeEndpoint.End, character, RangeEndpoint.End) >= 0;
-            return new DocumentSelection(text, holds);
+            return new DocumentSelection(text, holds, [.. BoxesOf(selected).Select(ScreenRectOf)]);
         }
         catch (Exception)
         {
@@ -126,6 +126,10 @@ internal static class DocumentTexts
         return boxes;
     }
 
+    /// <summary>A box of a range on the screen, in whole pixels, holding all of it.</summary>
+    private static ScreenRect ScreenRectOf((double Left, double Top, double Right, double Bottom) box) =>
+        new((int)Math.Floor(box.Left), (int)Math.Floor(box.Top), (int)Math.Ceiling(box.Right), (int)Math.Ceiling(box.Bottom));
+
     /// <summary>The stretches of a paragraph on the screen, as its text ranges give them.</summary>
     private sealed class RangePlaces(IUIAutomationTextRange paragraph) : IParagraphPlaces
     {
@@ -134,8 +138,7 @@ internal static class DocumentTexts
             try
             {
                 if (start < 0 || length <= 0 || RangeOf(start, length) is not { } range) return [];
-                return [.. BoxesOf(range).Select(box => new ScreenRect(
-                    (int)Math.Floor(box.Left), (int)Math.Floor(box.Top), (int)Math.Ceiling(box.Right), (int)Math.Ceiling(box.Bottom)))];
+                return [.. BoxesOf(range).Select(ScreenRectOf)];
             }
             catch (Exception)
             {

@@ -12,7 +12,9 @@ namespace RealtimeDictionary.ReadingSide;
 /// the app never sees it: no link opens, and Word selects no sentence), takes the word and its
 /// sentence from Word's own text, or, elsewhere and where Word gives none, reads them off a
 /// picture of the app's window, and shows the Lookup in the panel window while the Meaning
-/// Engine writes it, its Expression lit up over the words it was read from. When the reader has
+/// Engine writes it, its Expression lit up over the words it was read from. A Ctrl+click on text
+/// the reader selected, more than one word, is its Translation: Word's own selection, or
+/// elsewhere what a copy of it brings (<see cref="ReadingAppCopies"/>). When the reader has
 /// turned them on, a double-click on a word starts its Lookup too, and reaches the reading app
 /// all the same; and in Dictionary Mode the pointer resting on a word does. Ctrl pressed twice while a reading app is in front turns
 /// Dictionary Mode on or off, with a notice by the pointer. Everything else reaches the programs
@@ -28,9 +30,6 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
 {
     /// <summary>Ctrl, by either side's key.</summary>
     private const int VkControl = 0x11;
-
-    /// <summary>The keys that make a click no plain click: Shift, Ctrl and Alt (either side's), and the two Windows keys.</summary>
-    private static readonly int[] Modifiers = [0x10, 0x11, 0x12, 0x5B, 0x5C];
 
     /// <summary>The mouse's three buttons, as Windows counts them down or up.</summary>
     private static readonly int[] Buttons = [0x01, 0x02, 0x04];
@@ -103,6 +102,11 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
 
     private readonly CtrlTaps _ctrlTaps;
 
+    /// <summary>Where the reader made a selection, as the hooks heard it.</summary>
+    private readonly SelectionSigns _selectionSigns;
+
+    private readonly ReadingAppCopies _copies;
+
     /// <summary>Dictionary Mode turned over by Ctrl twice, one after another, in the order pressed.</summary>
     private Task _flips = Task.CompletedTask;
     private readonly Lock _flipsLock = new();
@@ -142,6 +146,8 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         _clock = clock;
         _restTimer = clock.CreateTimer(_ => Rested(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _ctrlTaps = new CtrlTaps(desktop);
+        _selectionSigns = new SelectionSigns(desktop);
+        _copies = new ReadingAppCopies(desktop, Log);
         _panel = new ReadingPanel(desktop, settings, OnPanelClosed, HandOver);
         _highlight = new ReadingHighlight(desktop);
         _worker = Task.Run(WorkAsync);
@@ -173,7 +179,13 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
 
     /// <summary>A swallowed press of Ctrl with the left button, waiting for its release.</summary>
     /// <param name="BookTitle">The title of the book or document in the window, asked at the press; null when it gives none.</param>
-    private sealed record Press(Spot Spot, Task<string?> BookTitle);
+    /// <param name="Selected">What the reader selected there, as it is known at the press.</param>
+    private sealed record Press(Spot Spot, Task<string?> BookTitle, SelectedAtPress Selected);
+
+    /// <summary>What the reader selected in a reading app's window, as it is known at a Ctrl+click's press.</summary>
+    /// <param name="InDocument">In Word, its selection, asked at the press; null elsewhere.</param>
+    /// <param name="SeenInWindow">Whether the hooks heard the reader make a selection in the window since their last plain click there.</param>
+    private sealed record SelectedAtPress(Task<DocumentSelection?>? InDocument, bool SeenInWindow);
 
     /// <summary>The first click of what may be a double-click, and when it was.</summary>
     private sealed record FirstClick(Spot Spot, MouseEvent Click);
@@ -200,15 +212,20 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         public void Dispose() => Picture.Dispose();
     }
 
-    /// <summary>A Lookup on show in the panel.</summary>
+    /// <summary>What the panel shows: a Lookup, or a Translation.</summary>
+    private abstract record Asked;
+
+    /// <summary>A Lookup, and its sentence as it was read, to light up its Expression.</summary>
+    private sealed record LookupAsked(ExplainRequest Request, SentenceAsRead Read) : Asked;
+
+    private sealed record TranslationAsked(TranslateRequest Request) : Asked;
+
+    /// <summary>A Lookup or a Translation on show in the panel.</summary>
     /// <param name="Window">The reading app's window it was read in.</param>
     /// <param name="App">The reading app it was read in.</param>
-    /// <param name="Clicked">Where its word, sentence and column are on the screen.</param>
-    /// <param name="Read">Its sentence as it was read, to light up its Expression.</param>
-    /// <param name="Reading">Stops reading its replies (the Lookup itself goes on, and is saved).</param>
-    private sealed record Shown(
-        int Id, ExplainRequest Request, DesktopWindow Window, ReadingApp App, ClickedText Clicked, SentenceAsRead Read,
-        CancellationTokenSource Reading);
+    /// <param name="Clicked">Where the text clicked is on the screen: what the panel keeps clear of.</param>
+    /// <param name="Reading">Stops reading its replies (the Lookup itself goes on, and is saved; a Translation runs to its end).</param>
+    private sealed record Shown(int Id, Asked Asked, DesktopWindow Window, ReadingApp App, ClickedText Clicked, CancellationTokenSource Reading);
 
     /// <summary>
     /// A key, on the hooks' thread. The keys that scroll the text or turn its page (the arrows,
@@ -225,7 +242,9 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         // Ctrl, maybe the first of Ctrl twice: the window in front is known by the second.
         if (e.Down && CtrlTaps.IsCtrl(e.Key) && _desktop.WindowInFront() is { } front) LookAtProcess(front.ProcessId);
         if (_ctrlTaps.OnKey(e)) CtrlTwice();
-        return _panel.OnKey(e);
+        var answer = _panel.OnKey(e);
+        if (answer == HookAnswer.LetThrough) _selectionSigns.OnKey(e);
+        return answer;
     }
 
     /// <summary>
@@ -313,11 +332,13 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
                 // The release of a swallowed press is swallowed too, with Ctrl still down or not.
                 _press = null;
                 var clickedAt = Stopwatch.GetTimestamp();
-                HandOver(() => LookUpAsync(press.Spot, () => press.BookTitle, Trigger.CtrlClick, clickedAt));
+                HandOver(() => StartAtAsync(press.Spot, () => press.BookTitle, Trigger.CtrlClick, clickedAt, press.Selected));
                 return HookAnswer.Swallow;
         }
         // All else is the panel's to hear, and reaches the programs as it would without the dictionary.
         _panel.OnMouse(e);
+        // A press on the panel selects nothing in the window under it.
+        if (e.Action != MouseAction.LeftDown || !_panel.Holds(e.Point)) _selectionSigns.OnMouse(e);
         return HookAnswer.LetThrough;
     }
 
@@ -333,7 +354,9 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             return null;
         // What is lit goes before the picture is taken: a reading still under way for an earlier Lookup doesn't hold it up.
         _highlight.NewLookupComes();
-        return new Press(SpotAt(clicked, app, point), Task.Run(() => AskTitle(clicked.Window, app)));
+        var selected = new SelectedAtPress(
+            GivesItsText(app) ? Task.Run(() => AskSelection(clicked.Window, point, app.Name)) : null, _selectionSigns.SeenIn(clicked.Window));
+        return new Press(SpotAt(clicked, app, point), Task.Run(() => AskTitle(clicked.Window, app)), selected);
     }
 
     /// <summary>
@@ -401,7 +424,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             if (_desktop.WindowAt(rest.Point) is not { } window || _processes.Of(window.ProcessId) is not { } app) return;
             var spot = SpotAt(window, app, rest.Point);
             var restedAt = Stopwatch.GetTimestamp();
-            HandOver(() => LookUpAsync(spot, () => Task.Run(() => AskTitle(window.Window, app)), Trigger.DictionaryMode, restedAt));
+            HandOver(() => StartAtAsync(spot, () => Task.Run(() => AskTitle(window.Window, app)), Trigger.DictionaryMode, restedAt));
         }
         catch (Exception e)
         {
@@ -444,6 +467,23 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         }
     }
 
+    /// <summary>What is selected in a reading app's document at a point, as its program gives it; null when nothing is, or it gives none.</summary>
+    private DocumentSelection? AskSelection(nint window, ScreenPoint point, string app)
+    {
+        var asking = Stopwatch.StartNew();
+        try
+        {
+            var selection = _desktop.DocumentSelectionAt(window, point);
+            Log($"{app}: selection asked at the press in {asking.ElapsedMilliseconds} ms: {(selection is null ? "none" : selection.HoldsPoint ? "clicked inside it" : "clicked outside it")}");
+            return selection;
+        }
+        catch (Exception e)
+        {
+            Log($"{app}: no selection: {e.GetType().Name}: {e.Message}");
+            return null;
+        }
+    }
+
     /// <summary>A spot's picture is let go, once it is taken: no Lookup reads it.</summary>
     private void LetGo(Spot? spot)
     {
@@ -464,13 +504,13 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     {
         var first = Interlocked.Exchange(ref _firstClick, null);
         var plain = _settings.Switches.Now is { DoubleClick: true, Paused: false }
-            && e.Action == MouseAction.LeftDown && !_panel.Holds(e.Point) && !Modifiers.Any(_desktop.IsKeyDown);
-        if (plain && first is not null && IsSecondClick(first.Click, e))
+            && e.Action == MouseAction.LeftDown && !_panel.Holds(e.Point) && !_desktop.AnyModifierDown();
+        if (plain && first is not null && _desktop.IsDoubleClick(first.Click, e))
         {
             var spot = first.Spot;
             var clickedAt = Stopwatch.GetTimestamp();
             var title = Task.Run(() => AskTitle(spot.Window.Window, spot.App));
-            HandOver(() => LookUpAsync(spot, () => title, Trigger.DoubleClick, clickedAt));
+            HandOver(() => StartAtAsync(spot, () => title, Trigger.DoubleClick, clickedAt));
             return;
         }
         LetGo(first);
@@ -480,14 +520,6 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             _highlight.NewLookupComes();
             _firstClick = new FirstClick(SpotAt(clicked, app, e.Point), e);
         }
-    }
-
-    /// <summary>Whether a click follows another soon enough, and near enough, to make a double-click with it, as Windows counts it.</summary>
-    private bool IsSecondClick(MouseEvent first, MouseEvent second)
-    {
-        var (across, down) = _desktop.DoubleClickDistance;
-        return second.Time - first.Time <= _desktop.DoubleClickTime
-            && Math.Abs(second.Point.X - first.Point.X) <= across && Math.Abs(second.Point.Y - first.Point.Y) <= down;
     }
 
     /// <summary>The title of the book or document in a reading app's window at a press; null when it gives none.</summary>
@@ -570,19 +602,21 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     }
 
     /// <summary>
-    /// Reads the word at a spot and its sentence off the window's picture, and starts its Lookup
-    /// in the panel. A Ctrl+click on no word (empty space, a picture) starts nothing, and closes
-    /// the panel, as any click outside it does.
+    /// Starts what a click or a rest at a spot asks for in the panel: the Lookup of the word
+    /// there, or the Translation of the selection clicked (<see cref="TryStartAtAsync"/>). A
+    /// Ctrl+click that starts nothing (on empty space, a picture) closes the panel, as any click
+    /// outside it does.
     /// </summary>
     /// <param name="bookTitle">Asks the title of the book or document in the window, if it isn't asked yet; it gives null when the window gives none.</param>
     /// <param name="trigger">What started it, as the Lookup is saved with.</param>
     /// <param name="clickedAt">When the reader clicked (or the pointer rested), as <see cref="Stopwatch.GetTimestamp"/> counts.</param>
-    private async Task LookUpAsync(Spot spot, Func<Task<string?>> bookTitle, Trigger trigger, long clickedAt)
+    /// <param name="selected">For a Ctrl+click, what the reader selected, as known at its press: a click on a selection of more than one word is its Translation.</param>
+    private async Task StartAtAsync(Spot spot, Func<Task<string?>> bookTitle, Trigger trigger, long clickedAt, SelectedAtPress? selected = null)
     {
         var started = false;
         try
         {
-            started = await TryLookUpAsync(spot, bookTitle, trigger, clickedAt);
+            started = await TryStartAtAsync(spot, bookTitle, trigger, clickedAt, selected);
         }
         finally
         {
@@ -596,17 +630,40 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     private sealed record Pointed(string Word, int WordStart, string Sentence, string Before, string After, ClickedText Clicked, SentenceAsRead Read);
 
     /// <summary>
-    /// The Lookup at a spot; false when it starts none. In Word, the word and its sentence are
-    /// Word's own text; where Word gives none (a picture), and in the other reading apps, they
-    /// are read off the window's picture. A rest in Dictionary Mode starts none on the word of
-    /// the last Lookup.
+    /// The Lookup at a spot, or the Translation of the selection clicked; false when it starts
+    /// none. In Word, the word and its sentence are Word's own text, and so is its selection;
+    /// where Word gives none (a picture), and in the other reading apps, they are read off the
+    /// window's picture. A rest in Dictionary Mode starts none on the word of the last Lookup.
     /// </summary>
-    private async Task<bool> TryLookUpAsync(Spot spot, Func<Task<string?>> bookTitle, Trigger trigger, long clickedAt)
+    private async Task<bool> TryStartAtAsync(Spot spot, Func<Task<string?>> bookTitle, Trigger trigger, long clickedAt, SelectedAtPress? selected)
     {
         var waiting = Stopwatch.StartNew();
         using var taken = await spot.Picture;
         Log($"{spot.App.Name}, {trigger}: waited {waiting.ElapsedMilliseconds} ms for the picture");
-        var pointed = await TextAtAsync(spot) is { } text ? FindInText(spot, text, taken) : await ReadPictureAsync(spot, taken, trigger);
+        Pointed? pointed;
+        if (await TextAtAsync(spot) is { } text)
+        {
+            if (selected is not null && await SelectionClickedAsync(spot, selected) is { } selection)
+                return await TranslateAsync(spot, SelectedText.FromWord(selection.Text), ClickedSelection(spot, selection.Places, taken), bookTitle, clickedAt);
+            pointed = FindInText(spot, text, taken);
+        }
+        else
+        {
+            pointed = await ReadPictureAsync(spot, taken, trigger);
+            if (pointed is not null && taken is not null && selected is { SeenInWindow: true } && !GivesItsText(spot.App)
+                && SelectionColours.IsUnder(taken.Picture, pointed.Clicked.Word, pointed.Clicked.Column))
+            {
+                // On a selection: what it holds is taken as a copy would take it.
+                // A copy with no text starts nothing (yet: ticket 10 gives it a line in the panel).
+                if (await _copies.CopyAsync(spot.Window, spot.App.Name) is not { } copied || copied.Trim().Length == 0) return false;
+                if (spot.App.IsKindle) copied = SelectedText.WithoutKindleCitation(copied);
+                // One word is a Lookup of the word under the point, as on a web page. So is a copy
+                // without the word clicked: a selection elsewhere (on a page turned away from), and
+                // the colour clicked the reader's own highlight.
+                if (SelectedText.IsMoreThanOneWord(copied) && SelectedText.Holds(copied, pointed.Word))
+                    return await TranslateAsync(spot, copied, pointed.Clicked, bookTitle, clickedAt);
+            }
+        }
         var word = pointed is null ? null : new WordOnScreen(spot.Window.Window, pointed.Clicked.Word, spot.TextMoves);
         if (trigger == Trigger.DictionaryMode)
         {
@@ -627,9 +684,51 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             ReadingApp = new InReadingApp(spot.App.Name, await BookTitleAsync(spot.App, bookTitle())),
         };
         if (!request.IsValid || !StillStarts(trigger)) return false;
-        if (!Show(request, spot.Window, spot.App, pointed.Clicked, pointed.Read, clickedAt)) return false;
+        if (!Show(new LookupAsked(request, pointed.Read), spot.Window, spot.App, pointed.Clicked, clickedAt)) return false;
         _lookedUpLast = word;
         return true;
+    }
+
+    /// <summary>
+    /// The selection of more than one word a Ctrl+click is in, in a document whose program gives
+    /// it (Word), when it does so in time; null when the click is on no such selection.
+    /// </summary>
+    private async Task<DocumentSelection?> SelectionClickedAsync(Spot spot, SelectedAtPress selected)
+    {
+        if (selected.InDocument is null) return null;
+        try
+        {
+            return await selected.InDocument.WaitAsync(TextWait) is { HoldsPoint: true } selection && SelectedText.IsMoreThanOneWord(selection.Text)
+                ? selection
+                : null;
+        }
+        catch (TimeoutException)
+        {
+            Log($"{spot.App.Name}: no selection in time: a Lookup");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Where the selection clicked is: its places on the screen, as far as they are known, for
+    /// the sentence the panel keeps clear of; the click's point for the word; and the column of
+    /// text it is in, as read off the window's picture.
+    /// </summary>
+    private static ClickedText ClickedSelection(Spot spot, IReadOnlyList<ScreenRect> places, Taken? taken)
+    {
+        var point = new TextBox(spot.Point.X, spot.Point.Y, spot.Point.X, spot.Point.Y);
+        var selection = Around(places) ?? point;
+        var column = taken is null ? selection : Widened(selection, TextRecognition.AreaAround(taken.Picture, spot.Point, null).Column);
+        return new ClickedText(column, selection, point);
+    }
+
+    /// <summary>Starts the Translation of text the reader selected in a reading app; false when it starts none.</summary>
+    private async Task<bool> TranslateAsync(Spot spot, string text, ClickedText clicked, Func<Task<string?>> bookTitle, long clickedAt)
+    {
+        var title = await BookTitleAsync(spot.App, bookTitle());
+        var request = new TranslateRequest { Text = text, PageTitle = title ?? "", ReadingApp = new InReadingApp(spot.App.Name, title) };
+        Log($"{spot.App.Name}: a Translation of {text.Length} characters");
+        return request.IsValid && Show(new TranslationAsked(request), spot.Window, spot.App, clicked, clickedAt);
     }
 
     /// <summary>The text of the document at a spot, when its reading app gives it there (Word) in time; null when it gives none.</summary>
@@ -730,10 +829,11 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     };
 
     /// <summary>
-    /// Opens the panel for a Lookup, in place of what it showed, and shows its reply as it comes;
-    /// false when its window is gone, or its reading app was turned off since the click.
+    /// Opens the panel for a Lookup or a Translation, in place of what it showed, and shows its
+    /// reply as it comes; false when its window is gone, or its reading app was turned off since
+    /// the click.
     /// </summary>
-    private bool Show(ExplainRequest request, DesktopWindow window, ReadingApp app, ClickedText clicked, SentenceAsRead read, long clickedAt)
+    private bool Show(Asked asked, DesktopWindow window, ReadingApp app, ClickedText clicked, long clickedAt)
     {
         if (IsTurnedOff(app) || _desktop.PlaceOf(window.Window) is not { } place) return false;
         Shown shown;
@@ -741,14 +841,28 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         lock (_shownLock)
         {
             replaced = _shown;
-            _shown = shown = new Shown(++_lastId, request, window, app, clicked, read, new CancellationTokenSource());
+            _shown = shown = new Shown(++_lastId, asked, window, app, clicked, new CancellationTokenSource());
         }
         replaced?.Reading.Cancel();
-        _highlight.Opens(shown.Id, window, read);
-        _panel.Open(shown.Id, request.Word, request.Sentence, clickedAt, window, place, clicked);
-        _ = RelayAsync(shown, "reply", null, WhyNothingStarts() is { } why
-            ? ExplainEvent.NoticeReply(why)
-            : _lookups.ExplainAsync(request, shown.Reading.Token));
+        var why = WhyNothingStarts();
+        IAsyncEnumerable<ExplainEvent> reply;
+        switch (asked)
+        {
+            case LookupAsked lookup:
+                _highlight.Opens(shown.Id, window, lookup.Read);
+                _panel.Open(shown.Id, lookup.Request.Word, lookup.Request.Sentence, clickedAt, window, place, clicked);
+                reply = why is not null ? ExplainEvent.NoticeReply(why) : _lookups.ExplainAsync(lookup.Request, shown.Reading.Token);
+                break;
+            case TranslationAsked translation:
+                // A Translation lights nothing up.
+                _highlight.NewLookupComes();
+                _panel.OpenTranslation(shown.Id, clickedAt, window, place, clicked);
+                reply = why is not null ? ExplainEvent.NoticeReply(why) : _lookups.TranslateAsync(translation.Request, shown.Reading.Token);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(asked));
+        }
+        _ = RelayAsync(shown, "reply", null, reply);
         return true;
     }
 
@@ -821,7 +935,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
                 _panel.DragMayStart(shown.Id);
                 break;
             case "retry":
-                Show(shown.Request, shown.Window, shown.App, shown.Clicked, shown.Read, Stopwatch.GetTimestamp());
+                Show(shown.Asked, shown.Window, shown.App, shown.Clicked, Stopwatch.GetTimestamp());
                 break;
             // A link of a reading app turned off since does nothing: its panel is closing.
             case "more" or "another-meaning" when said.LookupId is { } lookupId && !IsTurnedOff(shown.App):
@@ -830,9 +944,9 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
                     : _lookups.AnotherMeaningAsync(lookupId, shown.Reading.Token);
                 _ = RelayAsync(shown, "link-reply", said.Type, reply ?? ExplainEvent.NoticeReply(ExplainEvent.Failed));
                 break;
-            case "light-up" when said.Spans is { } spans:
+            case "light-up" when said.Spans is { } spans && shown.Asked is LookupAsked { Read: var read }:
                 // Where Word's words are is asked of Word: on the worker, never on the panel's thread, which has windows.
-                if (shown.Read.Places.AsksTheReadingApp) HandOver(() =>
+                if (read.Places.AsksTheReadingApp) HandOver(() =>
                 {
                     _highlight.LightUp(shown.Id, spans);
                     return Task.CompletedTask;

@@ -581,6 +581,54 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
 
     public bool IsKeyDown(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
 
+    public uint ClipboardSequence => WindowsClipboard.Sequence;
+
+    public ClipboardContents? ReadClipboard() => WindowsClipboard.Read(Volatile.Read(ref _panelWindow));
+
+    /// <summary>The panel's window owns what is put back: a window of this app's that lives as long as it.</summary>
+    public bool PutBackClipboard(ClipboardContents contents) =>
+        Volatile.Read(ref _panelWindow) is var owner and not 0 && WindowsClipboard.PutBack(owner, contents);
+
+    /// <summary>
+    /// Windows lets a program bring another's window to the front only in some cases (the reader's
+    /// last input was its own); otherwise, the thread asking shares the input of the window in
+    /// front for a moment, which Windows allows.
+    /// </summary>
+    public bool BringToFront(nint window)
+    {
+        if (GetForegroundWindow() == window) return true;
+        if (SetForegroundWindow(window) && GetForegroundWindow() == window) return true;
+        // A thread needs a message queue to share another's input: asking for a message makes one.
+        PeekMessage(out _, 0, 0, 0, 0);
+        var ownThread = GetCurrentThreadId();
+        var frontThread = GetWindowThreadProcessId(GetForegroundWindow(), out _);
+        var attached = frontThread != 0 && frontThread != ownThread && AttachThreadInput(ownThread, frontThread, true);
+        try
+        {
+            SetForegroundWindow(window);
+            BringWindowToTop(window);
+        }
+        finally
+        {
+            if (attached) AttachThreadInput(ownThread, frontThread, false);
+        }
+        return GetForegroundWindow() == window;
+    }
+
+    public void SendCopy()
+    {
+        const ushort Control = 0x11, C = 0x43;
+        const uint KeyUp = 0x0002;
+        var keys = new (ushort Key, uint Flags)[] { (Control, 0), (C, 0), (C, KeyUp), (Control, KeyUp) }
+            .Select(sent => new KeyInput
+            {
+                Type = 1,   // INPUT_KEYBOARD
+                Key = new KeyboardInput { VirtualKey = sent.Key, ScanCode = (ushort)MapVirtualKey(sent.Key, 0), Flags = sent.Flags },
+            })
+            .ToArray();
+        SendInput((uint)keys.Length, keys, Marshal.SizeOf<KeyInput>());
+    }
+
     public TimeSpan DoubleClickTime => TimeSpan.FromMilliseconds(GetDoubleClickTime());
 
     /// <summary>Windows gives the size of the rectangle round the first click that the second must fall in: half of it either way.</summary>
@@ -693,6 +741,42 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int key);
+
+    /// <summary>INPUT for a key, as SendInput takes it: as large as its largest kind, the mouse's.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KeyInput
+    {
+        public uint Type;
+        public KeyboardInput Key;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KeyboardInput
+    {
+        public ushort VirtualKey, ScanCode;
+        public uint Flags, Time;
+        public nint ExtraInfo;
+        // MOUSEINPUT, the largest of the three kinds, is 8 bytes longer.
+        private readonly long _padding;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint count, KeyInput[] inputs, int size);
+
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKey(uint code, uint mapType);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(nint window);
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(nint window);
+
+    [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint attach, uint attachTo, bool on);
+
+    [DllImport("user32.dll")]
+    private static extern bool PeekMessage(out NativeMessage message, nint window, uint first, uint last, uint remove);
 
     [DllImport("user32.dll")]
     private static extern uint GetDoubleClickTime();
