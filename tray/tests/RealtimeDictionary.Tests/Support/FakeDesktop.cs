@@ -9,15 +9,16 @@ namespace RealtimeDictionary.Tests.Support;
 /// <summary>
 /// The Windows desktop as the reading side sees it, played by the test: windows of programs
 /// standing at places on the screen, the pictures they show (fixtures taken from the real
-/// reading apps), the hooks' events, and the panel, which records what it is sent.
+/// reading apps), the hooks' events, each at the time the test's clock says, and the panel,
+/// which records what it is sent.
 /// </summary>
-public sealed class FakeDesktop : IDesktop
+public sealed class FakeDesktop(TimeProvider clock) : IDesktop
 {
-    public const int LeftCtrl = 0xA2, LeftShift = 0xA0, LeftAlt = 0xA4, LeftWindows = 0x5B, Esc = 0x1B;
+    public const int LeftCtrl = 0xA2, LeftShift = 0xA0, LeftAlt = 0xA4, LeftWindows = 0x5B, Esc = 0x1B, DownArrow = 0x28;
 
     private readonly List<FakeWindow> _windows = [];
 
-    /// <summary>The keys down now, as Windows counts them: only what the hooks let through.</summary>
+    /// <summary>The keys down now, and the mouse's buttons (1, 2 and 4), as Windows counts them: only what the hooks let through.</summary>
     private readonly HashSet<int> _keysDown = [];
     private IHookListener? _listener;
     private int _nextProcess = 4000;
@@ -40,6 +41,12 @@ public sealed class FakeDesktop : IDesktop
     private int _picturesTaken;
 
     public bool AppsAreDark { get; set; }
+
+    /// <summary>As Windows has it unless the reader changes it: half a second.</summary>
+    public TimeSpan DoubleClickTime { get; set; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>As Windows has it unless changed: two pixels either way.</summary>
+    public (int X, int Y) DoubleClickDistance { get; set; } = (2, 2);
 
     /// <summary>
     /// A window of a program, at a place on the screen, showing a fixture picture (its pixels from
@@ -71,6 +78,14 @@ public sealed class FakeDesktop : IDesktop
         var retitled = window with { Title = title };
         lock (_windows) _windows[_windows.FindIndex(w => w.Handle == window.Handle)] = retitled;
         return retitled;
+    }
+
+    /// <summary>A window draws something else now, as a reading app does when the reader selects a word: its picture is another from now on.</summary>
+    public FakeWindow Redrawn(FakeWindow window, string? picture)
+    {
+        var redrawn = window with { Picture = picture };
+        lock (_windows) _windows[_windows.FindIndex(w => w.Handle == window.Handle)] = redrawn;
+        return redrawn;
     }
 
     /// <summary>A window comes to the front, as when the reader clicks it or switches to it.</summary>
@@ -108,11 +123,31 @@ public sealed class FakeDesktop : IDesktop
     /// <summary>A fixture picture from the tests' Pictures folder.</summary>
     public static string Picture(string name) => Path.Combine(AppContext.BaseDirectory, "Pictures", name);
 
-    public HookAnswer Mouse(MouseAction action, int x, int y) => Listener.OnMouse(new MouseEvent(action, new ScreenPoint(x, y)));
+    /// <summary>When an event happens: now, by the test's clock.</summary>
+    private TimeSpan Now => TimeSpan.FromTicks(clock.GetUtcNow().UtcTicks);
+
+    public HookAnswer Mouse(MouseAction action, int x, int y)
+    {
+        var answer = Listener.OnMouse(new MouseEvent(action, new ScreenPoint(x, y), Now));
+        // Windows counts a button down or up, as a key, once the hooks have let it through.
+        if (answer == HookAnswer.LetThrough && ButtonOf(action) is { } button)
+            lock (_keysDown)
+                if (action is MouseAction.LeftDown or MouseAction.RightDown or MouseAction.MiddleDown) _keysDown.Add(button);
+                else _keysDown.Remove(button);
+        return answer;
+    }
+
+    private static int? ButtonOf(MouseAction action) => action switch
+    {
+        MouseAction.LeftDown or MouseAction.LeftUp => 0x01,
+        MouseAction.RightDown or MouseAction.RightUp => 0x02,
+        MouseAction.MiddleDown or MouseAction.MiddleUp => 0x04,
+        _ => null,
+    };
 
     public HookAnswer Key(int key, bool down)
     {
-        var answer = Listener.OnKey(new KeyEvent(key, down));
+        var answer = Listener.OnKey(new KeyEvent(key, down, Now));
         // Windows counts a key down or up once the hooks have let it through, after they heard it.
         if (answer == HookAnswer.LetThrough)
             lock (_keysDown)
@@ -125,8 +160,8 @@ public sealed class FakeDesktop : IDesktop
     public (HookAnswer Down, HookAnswer Up) Press(int key) => (Key(key, down: true), Key(key, down: false));
 
     /// <summary>
-    /// A key let go where the hooks hear no key, as on the lock screen (Win+L, Ctrl+Alt+Del):
-    /// Windows knows it is up, and the hooks never heard it go.
+    /// A key or a button (1, 2 or 4) let go where the hooks hear nothing, as on the lock screen
+    /// (Win+L, Ctrl+Alt+Del): Windows knows it is up, and the hooks never heard it go.
     /// </summary>
     public void LetGoUnheard(int key)
     {
@@ -162,6 +197,14 @@ public sealed class FakeDesktop : IDesktop
     /// <summary>A plain click: the left button pressed and let go.</summary>
     public (HookAnswer Press, HookAnswer Release) Click(int x, int y) =>
         (Mouse(MouseAction.LeftDown, x, y), Mouse(MouseAction.LeftUp, x, y));
+
+    /// <summary>A double-click: two plain clicks at a point, at once; what the hooks answered to each press and release.</summary>
+    public HookAnswer[] DoubleClick(int x, int y)
+    {
+        var (firstPress, firstRelease) = Click(x, y);
+        var (secondPress, secondRelease) = Click(x, y);
+        return [firstPress, firstRelease, secondPress, secondRelease];
+    }
 
     /// <summary>The reader does something in the panel's page.</summary>
     public void FromPanel(object message) => PanelMessage?.Invoke(JsonSerializer.Serialize(message));
@@ -253,6 +296,11 @@ public sealed class FakeDesktop : IDesktop
     public void ShowHighlight(IReadOnlyList<ScreenRect> places) => _highlight = [.. places];
 
     public void HideHighlight() => _highlight = null;
+
+    /// <summary>Every notice shown by the pointer, in order.</summary>
+    public ConcurrentQueue<PointerNotice> Notices { get; } = new();
+
+    public void ShowNotice(PointerNotice notice) => Notices.Enqueue(notice);
 
     public event Action<string>? PanelMessage;
 }

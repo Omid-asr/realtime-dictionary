@@ -47,7 +47,7 @@ internal sealed class TrayApp : ApplicationContext
         _open = _menu.Items.Add("", null, (_, _) => ShowMainWindow());
         _open.Font = new Font(_open.Font, FontStyle.Bold);
         _menu.Items.Add(new ToolStripSeparator());
-        _dictionaryMode = new ToolStripMenuItem("", null, (_, _) => switches.Set(dictionaryMode: !switches.DictionaryMode));
+        _dictionaryMode = new ToolStripMenuItem("", null, (_, _) => switches.FlipDictionaryMode());
         _doubleClick = new ToolStripMenuItem("", null, (_, _) => switches.Set(doubleClick: !switches.DoubleClick));
         _paused = new ToolStripMenuItem("", null, (_, _) => switches.Set(paused: !switches.Paused));
         _menu.Items.AddRange([_dictionaryMode, _doubleClick, new ToolStripSeparator(), _paused, new ToolStripSeparator()]);

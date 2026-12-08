@@ -11,8 +11,11 @@ namespace RealtimeDictionary.ReadingSide;
 /// desktop's hooks, swallows a Ctrl+click over a reading app (its press and its release, so
 /// the app never sees it), reads the word and its sentence off a picture of the app's window,
 /// and shows the Lookup in the panel window while the Meaning Engine writes it, its Expression
-/// lit up over the words it was read from. Everything else reaches the programs as it would
-/// without the dictionary.
+/// lit up over the words it was read from. When the reader has turned them on, a double-click on
+/// a word starts its Lookup too, and reaches the reading app all the same; and in Dictionary Mode
+/// the pointer resting on a word does. Ctrl pressed twice while a reading app is in front turns
+/// Dictionary Mode on or off, with a notice by the pointer. Everything else reaches the programs
+/// as it would without the dictionary.
 /// </summary>
 /// <remarks>
 /// The hooks' thread only decides and hands work over: the text recognition and finding out
@@ -25,14 +28,37 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     /// <summary>Ctrl, by either side's key.</summary>
     private const int VkControl = 0x11;
 
+    /// <summary>The keys that make a click no plain click: Shift, Ctrl and Alt (either side's), and the two Windows keys.</summary>
+    private static readonly int[] Modifiers = [0x10, 0x11, 0x12, 0x5B, 0x5C];
+
+    /// <summary>The mouse's three buttons, as Windows counts them down or up.</summary>
+    private static readonly int[] Buttons = [0x01, 0x02, 0x04];
+
     /// <summary>Space and the down arrow, and between them Page Up, Page Down, End, Home and the other arrows: the keys that scroll the text or turn its page.</summary>
     private const int VkSpace = 0x20, VkDown = 0x28;
 
     /// <summary>How often a moving pointer may hand over a look at the process under it.</summary>
     private const long LookEveryMs = 100;
 
-    /// <summary>The trigger a Ctrl+click is saved with, as on web pages.</summary>
-    private const string CtrlClick = "ctrl-click";
+    /// <summary>What starts a Lookup in a reading app.</summary>
+    private enum Trigger { CtrlClick, DoubleClick, DictionaryMode }
+
+    /// <summary>The trigger a Lookup is saved with, as on web pages.</summary>
+    private static string SavedAs(Trigger trigger) => trigger switch
+    {
+        Trigger.CtrlClick => "ctrl-click",
+        Trigger.DoubleClick => "double-click",
+        _ => "dictionary-mode",
+    };
+
+    /// <summary>How long the pointer rests on a word, in Dictionary Mode, before its Lookup starts, as on the pages.</summary>
+    private static readonly TimeSpan RestTime = TimeSpan.FromMilliseconds(700);
+
+    /// <summary>How much sooner than <see cref="RestTime"/> a timer may say the pointer rested, as the clock counts: only a rest that began later is no rest yet.</summary>
+    private static readonly TimeSpan RestLeeway = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>How far the pointer may drift, in the screen's pixels, and still be resting, as on the pages.</summary>
+    private const int RestDrift = 4;
 
     /// <summary>
     /// How long a Lookup waits for its reading app to name its book once its word is read. The
@@ -53,12 +79,35 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     private readonly ReaderSettings _settings;
     private readonly Notebook _notebook;
     private readonly string? _logFile;
+    private readonly TimeProvider _clock;
+    private readonly ITimer _restTimer;
     private readonly Channel<Func<Task>> _work = Channel.CreateUnbounded<Func<Task>>(new() { SingleReader = true });
     private readonly Task _worker;
 
     // The hooks' thread's own: read and written there only.
     private Press? _press;
     private long? _lookedAt;
+
+    /// <summary>The mouse's buttons held down now, as the hooks heard them, one bit each.</summary>
+    private int _buttonsHeld;
+
+    /// <summary>Where the pointer was at the mouse's last event; null until the hooks heard one.</summary>
+    private ScreenPoint? _pointer;
+
+    private readonly CtrlTaps _ctrlTaps;
+
+    /// <summary>Dictionary Mode turned over by Ctrl twice, one after another, in the order pressed.</summary>
+    private Task _flips = Task.CompletedTask;
+    private readonly Lock _flipsLock = new();
+
+    /// <summary>A plain click in a reading app that a second may make a double-click, with the window's picture taken at it; null when none.</summary>
+    private FirstClick? _firstClick;
+
+    /// <summary>Where the pointer rests, in Dictionary Mode; null while it rests nowhere (a button held, a key, the wheel).</summary>
+    private Rest? _rest;
+
+    /// <summary>Where the word of the last Lookup was: a rest on it starts nothing, until the pointer has rested elsewhere. The worker's own.</summary>
+    private WordOnScreen? _lookedUpLast;
 
     /// <summary>The text height last read in each window, which says how much its text is enlarged next time (the first time, its ink says).</summary>
     private readonly Dictionary<nint, double> _textHeights = [];
@@ -69,10 +118,11 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     private int _lastId;
 
     /// <param name="spelling">Windows' spell checker, which mends misread words; null when Windows has none.</param>
+    /// <param name="clock">What time it is: how long the pointer has rested.</param>
     /// <param name="logFile">Where the times of each Lookup are written, for the hands-on test; null for nowhere.</param>
     public ReadingAppLookups(
         IDesktop desktop, ReadingAppProcesses processes, TextRecognition text, Spelling? spelling, LookupRunner lookups, ReaderSettings settings,
-        Notebook notebook, string? logFile)
+        Notebook notebook, TimeProvider clock, string? logFile)
     {
         _desktop = desktop;
         _processes = processes;
@@ -82,29 +132,59 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         _settings = settings;
         _notebook = notebook;
         _logFile = logFile;
+        _clock = clock;
+        _restTimer = clock.CreateTimer(_ => Rested(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _ctrlTaps = new CtrlTaps(desktop);
         _panel = new ReadingPanel(desktop, settings, OnPanelClosed, HandOver);
         _highlight = new ReadingHighlight(desktop);
         _worker = Task.Run(WorkAsync);
         _desktop.PanelMessage += OnPanelMessage;
         _settings.ReadingApps.Changed += OnReadingAppsChanged;
+        _settings.Switches.Changed += OnSwitchesChanged;
         try
         {
             _desktop.StartHooks(this);
+            // The window in front is known before Ctrl twice is pressed in it, where the pointer may never go.
+            if (_desktop.WindowInFront() is { } front) LookAtProcess(front.ProcessId);
         }
         catch
         {
             _desktop.PanelMessage -= OnPanelMessage;
             _settings.ReadingApps.Changed -= OnReadingAppsChanged;
+            _settings.Switches.Changed -= OnSwitchesChanged;
+            _restTimer.Dispose();
             _work.Writer.TryComplete();
             throw;
         }
     }
 
+    /// <summary>A point in a reading app's window to look a word up at, with the window's picture on its way.</summary>
+    /// <param name="Picture">The window's picture, taken as the reader pointed there.</param>
+    /// <param name="TextMoves">How many times the text had moved by then (<see cref="ReadingHighlight.TextMoves"/>).</param>
+    private sealed record Spot(DesktopWindow Window, ReadingApp App, ScreenPoint Point, Task<Taken?> Picture, long TextMoves);
+
     /// <summary>A swallowed press of Ctrl with the left button, waiting for its release.</summary>
-    /// <param name="Picture">The window's picture, taken at the press.</param>
     /// <param name="BookTitle">The title of the book or document in the window, asked at the press; null when it gives none.</param>
-    /// <param name="TextMoves">How many times the text had moved by the press (<see cref="ReadingHighlight.TextMoves"/>).</param>
-    private sealed record Press(DesktopWindow Window, ReadingApp App, ScreenPoint Point, Task<Taken?> Picture, Task<string?> BookTitle, long TextMoves);
+    private sealed record Press(Spot Spot, Task<string?> BookTitle);
+
+    /// <summary>The first click of what may be a double-click, and when it was.</summary>
+    private sealed record FirstClick(Spot Spot, MouseEvent Click);
+
+    /// <summary>Where the pointer came to rest, and since when; once it has rested long enough, it must move on before it rests again.</summary>
+    private sealed record Rest(ScreenPoint Point, DateTimeOffset Since, bool Rested = false);
+
+    /// <summary>Where a word was read in a window: its box on the screen, and how many times the text had moved by then.</summary>
+    private sealed record WordOnScreen(nint Window, TextBox Box, long TextMoves)
+    {
+        /// <summary>
+        /// Whether this is the same word in the same place: in the same window, the text not moved
+        /// since, and their boxes overlapping. Read again from another point, a word's box may
+        /// differ by a pixel, and a letter of it may be misread.
+        /// </summary>
+        public bool IsSameAs(WordOnScreen other) =>
+            other.Window == Window && other.TextMoves == TextMoves
+            && other.Box.Left < Box.Right && Box.Left < other.Box.Right && other.Box.Top < Box.Bottom && Box.Top < other.Box.Bottom;
+    }
 
     /// <summary>A window's picture, and where the window stood as it was taken.</summary>
     private sealed record Taken(ScreenPicture Picture, ScreenRect WindowPlace) : IDisposable
@@ -128,18 +208,73 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     /// </summary>
     public HookAnswer OnKey(KeyEvent e)
     {
-        if (e.Down && e.Key is >= VkSpace and <= VkDown) _highlight.TextMayMoveIn(_desktop.WindowInFront());
+        if (e.Down)
+        {
+            // The reader is doing something else than pointing at a word.
+            StopResting();
+            if (e.Key is >= VkSpace and <= VkDown) _highlight.TextMayMoveIn(_desktop.WindowInFront());
+        }
+        // Ctrl, maybe the first of Ctrl twice: the window in front is known by the second.
+        if (e.Down && CtrlTaps.IsCtrl(e.Key) && _desktop.WindowInFront() is { } front) LookAtProcess(front.ProcessId);
+        if (_ctrlTaps.OnKey(e)) CtrlTwice();
         return _panel.OnKey(e);
+    }
+
+    /// <summary>
+    /// Ctrl twice, on the hooks' thread: while a reading app that is on is in front, Dictionary
+    /// Mode is turned over, off this thread, as it writes to the Notebook; one Ctrl twice after
+    /// another, in the order pressed.
+    /// </summary>
+    private void CtrlTwice()
+    {
+        if (_desktop.WindowInFront() is not { } front || _processes.Of(front.ProcessId) is null) return;
+        var pointer = _pointer;
+        lock (_flipsLock) _flips = _flips.ContinueWith(_ =>
+        {
+            try
+            {
+                FlipDictionaryMode(front, pointer);
+            }
+            catch (Exception e)
+            {
+                // The Notebook's file is busy, or the app is closing: Dictionary Mode stays as it was.
+                Log($"Ctrl twice failed: {e.GetType().Name}: {e.Message}");
+            }
+        }, TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// Turns Dictionary Mode over, and says so by the pointer (by the middle of the window in
+    /// front when the hooks haven't heard the mouse yet). While paused it is turned over all the
+    /// same, for when the reader turns Pause off, and the notice says that nothing starts until
+    /// then. Turned off, it also closes the panel, as on the pages.
+    /// </summary>
+    private void FlipDictionaryMode(DesktopWindow front, ScreenPoint? pointer)
+    {
+        var on = _settings.Switches.FlipDictionaryMode();
+        var words = AppText.In(_settings.Choices.Now);
+        var said = !on ? words.DictionaryModeOff : _settings.Switches.Paused ? words.DictionaryModeOnButPaused : words.DictionaryModeOn;
+        var at = pointer ?? (_desktop.PlaceOf(front.Window) is { } place
+            ? new ScreenPoint(place.Left + place.Width / 2, place.Top + place.Height / 2)
+            : (ScreenPoint?)null);
+        if (at is { } shownAt) _desktop.ShowNotice(new PointerNotice(said, words.RightToLeft, shownAt));
+        if (!on) _panel.CloseIfOpen();
     }
 
     public void OnWindow(WindowEvent e)
     {
         if (e.Change == WindowChange.Moved) _highlight.WindowMayHaveMoved(e.Window.Window);
+        // The window in front is known before Ctrl twice may be pressed in it, where the pointer may never have been.
+        if (e.Change == WindowChange.CameToFront) LookAtProcess(e.Window.ProcessId);
         _panel.OnWindow(e);
     }
 
     public HookAnswer OnMouse(MouseEvent e)
     {
+        _pointer = e.Point;
+        // A click or the wheel between taps of Ctrl, or with Ctrl held, makes no Ctrl twice.
+        if (e.Action is not (MouseAction.Move or MouseAction.LeftUp or MouseAction.RightUp or MouseAction.MiddleUp)) _ctrlTaps.Forget();
+        NoteForRest(e);
         switch (e.Action)
         {
             case MouseAction.Move when _lookedAt is not { } lookedAt || Environment.TickCount64 - lookedAt >= LookEveryMs:
@@ -150,10 +285,16 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             // A Ctrl+click in a reading app: its Lookup takes the panel's place, or, on no word, closes it.
             // A press on the panel is the panel's, with Ctrl held or not: its page has it, and may drag the panel by it.
             case MouseAction.LeftDown when !_panel.Holds(e.Point) && CtrlClickAt(e.Point) is { } press:
+                LetGo(Interlocked.Exchange(ref _firstClick, null));
                 // A press whose release never came: its picture is let go.
-                if (_press is { } unreleased) HandOver(async () => (await unreleased.Picture)?.Dispose());
+                if (_press is { } unreleased) LetGo(unreleased.Spot);
                 _press = press;
                 return HookAnswer.Swallow;
+
+            // Any other press may begin a double-click, or end one; it reaches the program all the same.
+            case MouseAction.LeftDown or MouseAction.RightDown or MouseAction.MiddleDown:
+                PressedAt(e);
+                break;
 
             // The wheel scrolls the window under the pointer, in front or not; over the panel, the panel's own text.
             case MouseAction.Wheel or MouseAction.HorizontalWheel when !_panel.Holds(e.Point):
@@ -164,7 +305,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
                 // The release of a swallowed press is swallowed too, with Ctrl still down or not.
                 _press = null;
                 var clickedAt = Stopwatch.GetTimestamp();
-                HandOver(() => LookUpAsync(press, clickedAt));
+                HandOver(() => LookUpAsync(press.Spot, () => press.BookTitle, Trigger.CtrlClick, clickedAt));
                 return HookAnswer.Swallow;
         }
         // All else is the panel's to hear, and reaches the programs as it would without the dictionary.
@@ -182,11 +323,141 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         // Asked of Windows, not counted here: a Ctrl let go on the lock screen is up, though the hooks never heard it.
         if (!_desktop.IsKeyDown(VkControl) || _settings.Switches.Paused || window is not { } clicked || _processes.Of(clicked.ProcessId) is not { } app)
             return null;
-        // What is lit goes before the picture is taken, which is taken at once, beside the worker: a reading still under way for an earlier Lookup doesn't hold it up.
+        // What is lit goes before the picture is taken: a reading still under way for an earlier Lookup doesn't hold it up.
         _highlight.NewLookupComes();
-        return new Press(
-            clicked, app, point, Task.Run(() => TakePicture(clicked.Window, app.Name)), Task.Run(() => AskTitle(clicked.Window, app)),
-            _highlight.TextMoves);
+        return new Press(SpotAt(clicked, app, point), Task.Run(() => AskTitle(clicked.Window, app)));
+    }
+
+    /// <summary>
+    /// What the mouse did, for Dictionary Mode, on the hooks' thread: the pointer moving on comes
+    /// to rest where it is (a drift of a few pixels is still resting); a button held is a
+    /// selection or a drag, and the wheel moves the text under a still pointer: neither is a rest.
+    /// </summary>
+    private void NoteForRest(MouseEvent e)
+    {
+        var button = e.Action switch
+        {
+            MouseAction.LeftDown or MouseAction.LeftUp => 1,
+            MouseAction.RightDown or MouseAction.RightUp => 2,
+            MouseAction.MiddleDown or MouseAction.MiddleUp => 4,
+            _ => 0,
+        };
+        // A release the hooks never heard (the lock screen had the mouse): Windows knows the buttons are up.
+        if (e.Action == MouseAction.Move && _buttonsHeld != 0 && _press is null && !Buttons.Any(_desktop.IsKeyDown)) _buttonsHeld = 0;
+        switch (e.Action)
+        {
+            case MouseAction.Move when _buttonsHeld == 0 && _settings.Switches.Now is { DictionaryMode: true, Paused: false }:
+                if (Volatile.Read(ref _rest) is { } rest
+                    && Math.Abs(e.Point.X - rest.Point.X) <= RestDrift && Math.Abs(e.Point.Y - rest.Point.Y) <= RestDrift) return;
+                Volatile.Write(ref _rest, new Rest(e.Point, _clock.GetUtcNow()));
+                _restTimer.Change(RestTime, Timeout.InfiniteTimeSpan);
+                break;
+            case MouseAction.LeftDown or MouseAction.RightDown or MouseAction.MiddleDown:
+                _buttonsHeld |= button;
+                StopResting();
+                break;
+            case MouseAction.LeftUp or MouseAction.RightUp or MouseAction.MiddleUp:
+                _buttonsHeld &= ~button;
+                break;
+            case MouseAction.Wheel or MouseAction.HorizontalWheel:
+                StopResting();
+                break;
+        }
+    }
+
+    /// <summary>The pointer rests nowhere now: it has to move before it rests again.</summary>
+    private void StopResting()
+    {
+        if (Interlocked.Exchange(ref _rest, null) is not null) _restTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>
+    /// The pointer has rested long enough, on the clock's timer: in Dictionary Mode, over a
+    /// reading app that is on, in front or not, the window's picture is read there, and a word
+    /// there is looked up. Over the panel, nothing is.
+    /// </summary>
+    private void Rested()
+    {
+        try
+        {
+            if (Volatile.Read(ref _rest) is not { Rested: false } rest) return;
+            var rested = _clock.GetUtcNow() - rest.Since;
+            if (rested < RestTime - RestLeeway)
+            {
+                // The pointer came to rest again since this timer was set (or the clock was put back): it waits on.
+                _restTimer.Change(rested < TimeSpan.Zero ? RestTime : RestTime - rested, Timeout.InfiniteTimeSpan);
+                return;
+            }
+            if (Interlocked.CompareExchange(ref _rest, rest with { Rested = true }, rest) != rest) return;
+            if (_settings.Switches.Now is not { DictionaryMode: true, Paused: false } || _panel.Holds(rest.Point)) return;
+            if (_desktop.WindowAt(rest.Point) is not { } window || _processes.Of(window.ProcessId) is not { } app) return;
+            var spot = SpotAt(window, app, rest.Point);
+            var restedAt = Stopwatch.GetTimestamp();
+            HandOver(() => LookUpAsync(spot, () => Task.Run(() => AskTitle(window.Window, app)), Trigger.DictionaryMode, restedAt));
+        }
+        catch (Exception e)
+        {
+            // A window that went away as it was asked about: that rest starts nothing.
+            Log($"rest failed: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    /// <summary>The switches changed: the ways in turned off (or paused) let go of what they were waiting for.</summary>
+    private void OnSwitchesChanged()
+    {
+        var now = _settings.Switches.Now;
+        if (!now.DictionaryMode || now.Paused) StopResting();
+        if (!now.DoubleClick || now.Paused) LetGo(Interlocked.Exchange(ref _firstClick, null));
+    }
+
+    /// <summary>A point in a reading app's window, its picture taken at once, beside the worker.</summary>
+    private Spot SpotAt(DesktopWindow window, ReadingApp app, ScreenPoint point) =>
+        new(window, app, point, Task.Run(() => TakePicture(window.Window, app.Name)), _highlight.TextMoves);
+
+    /// <summary>A spot's picture is let go, once it is taken: no Lookup reads it.</summary>
+    private void LetGo(Spot? spot)
+    {
+        if (spot is not null) HandOver(async () => (await spot.Picture)?.Dispose());
+    }
+
+    private void LetGo(FirstClick? first) => LetGo(first?.Spot);
+
+    /// <summary>
+    /// A press of a mouse button that is no Ctrl+click, on the hooks' thread. When the reader has
+    /// turned double-click on, a plain click in a reading app that is on may be the first of a
+    /// double-click: the window's picture is taken at once, before the reading app shows the
+    /// word selected (its colour spoils the reading). A second plain click soon after, near
+    /// enough, as Windows counts a double-click, starts the Lookup from that picture. The
+    /// reading app gets both clicks all the same, and selects the word as usual.
+    /// </summary>
+    private void PressedAt(MouseEvent e)
+    {
+        var first = Interlocked.Exchange(ref _firstClick, null);
+        var plain = _settings.Switches.Now is { DoubleClick: true, Paused: false }
+            && e.Action == MouseAction.LeftDown && !_panel.Holds(e.Point) && !Modifiers.Any(_desktop.IsKeyDown);
+        if (plain && first is not null && IsSecondClick(first.Click, e))
+        {
+            var spot = first.Spot;
+            var clickedAt = Stopwatch.GetTimestamp();
+            var title = Task.Run(() => AskTitle(spot.Window.Window, spot.App));
+            HandOver(() => LookUpAsync(spot, () => title, Trigger.DoubleClick, clickedAt));
+            return;
+        }
+        LetGo(first);
+        if (plain && LookAtProcessAt(e.Point) is { } clicked && _processes.Of(clicked.ProcessId) is { } app)
+        {
+            // A click outside the panel closes it, and what it lit: nothing lit goes in the picture.
+            _highlight.NewLookupComes();
+            _firstClick = new FirstClick(SpotAt(clicked, app, e.Point), e);
+        }
+    }
+
+    /// <summary>Whether a click follows another soon enough, and near enough, to make a double-click with it, as Windows counts it.</summary>
+    private bool IsSecondClick(MouseEvent first, MouseEvent second)
+    {
+        var (across, down) = _desktop.DoubleClickDistance;
+        return second.Time - first.Time <= _desktop.DoubleClickTime
+            && Math.Abs(second.Point.X - first.Point.X) <= across && Math.Abs(second.Point.Y - first.Point.Y) <= down;
     }
 
     /// <summary>The title of the book or document in a reading app's window at a press; null when it gives none.</summary>
@@ -202,12 +473,18 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     private DesktopWindow? LookAtProcessAt(ScreenPoint point)
     {
         if (_desktop.WindowAt(point) is not { } window) return null;
-        if (_processes.NeedsLook(window.ProcessId)) HandOver(() =>
+        LookAtProcess(window.ProcessId);
+        return window;
+    }
+
+    /// <summary>Looks at a process off this thread, if it isn't known yet, or not lately.</summary>
+    private void LookAtProcess(int processId)
+    {
+        if (_processes.NeedsLook(processId)) HandOver(() =>
         {
-            _processes.Look(window.ProcessId);
+            _processes.Look(processId);
             return Task.CompletedTask;
         });
-        return window;
     }
 
     private void HandOver(Func<Task> work) => _work.Writer.TryWrite(work);
@@ -232,8 +509,8 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         }
     }
 
-    /// <summary>Waits until all the work handed over so far is done (not the replies being read).</summary>
-    public Task WorkDoneAsync()
+    /// <summary>Waits until all the work handed over so far is done, and Dictionary Mode turned over by Ctrl twice (not the replies being read).</summary>
+    public async Task WorkDoneAsync()
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!_work.Writer.TryWrite(() =>
@@ -241,7 +518,9 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             done.SetResult();
             return Task.CompletedTask;
         })) done.SetResult();
-        return done.Task;
+        Task flips;
+        lock (_flipsLock) flips = _flips;
+        await Task.WhenAll(done.Task, flips);
     }
 
     private async Task WorkAsync()
@@ -261,42 +540,52 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     }
 
     /// <summary>
-    /// Reads the word at the press and its sentence off the window's picture, and starts its
-    /// Lookup in the panel. A press on no word (empty space, a picture) starts nothing, and
-    /// closes the panel, as any click outside it does.
+    /// Reads the word at a spot and its sentence off the window's picture, and starts its Lookup
+    /// in the panel. A Ctrl+click on no word (empty space, a picture) starts nothing, and closes
+    /// the panel, as any click outside it does.
     /// </summary>
-    private async Task LookUpAsync(Press press, long clickedAt)
+    /// <param name="bookTitle">Asks the title of the book or document in the window, if it isn't asked yet; it gives null when the window gives none.</param>
+    /// <param name="trigger">What started it, as the Lookup is saved with.</param>
+    /// <param name="clickedAt">When the reader clicked (or the pointer rested), as <see cref="Stopwatch.GetTimestamp"/> counts.</param>
+    private async Task LookUpAsync(Spot spot, Func<Task<string?>> bookTitle, Trigger trigger, long clickedAt)
     {
         var started = false;
         try
         {
-            started = await TryLookUpAsync(press, clickedAt);
+            started = await TryLookUpAsync(spot, bookTitle, trigger, clickedAt);
         }
         finally
         {
-            if (!started) _panel.CloseIfOpen();
+            if (!started && trigger == Trigger.CtrlClick) _panel.CloseIfOpen();
         }
     }
 
-    /// <summary>The Lookup of a press; false when it starts none.</summary>
-    private async Task<bool> TryLookUpAsync(Press press, long clickedAt)
+    /// <summary>The Lookup at a spot; false when it starts none. A rest in Dictionary Mode starts none on the word of the last Lookup.</summary>
+    private async Task<bool> TryLookUpAsync(Spot spot, Func<Task<string?>> bookTitle, Trigger trigger, long clickedAt)
     {
         var timer = Stopwatch.StartNew();
-        using var taken = await press.Picture;
+        using var taken = await spot.Picture;
         if (taken is null) return false;
         var picture = taken.Picture;
         var pictureMs = timer.ElapsedMilliseconds;
 
         var (area, scale, textColumn) = TextRecognition.AreaAround(
-            picture, press.Point, _textHeights.TryGetValue(press.Window.Window, out var height) ? height : null);
+            picture, spot.Point, _textHeights.TryGetValue(spot.Window.Window, out var height) ? height : null);
         var lines = await _text.ReadAsync(picture, area, scale);
         var readMs = timer.ElapsedMilliseconds - pictureMs;
         if (lines.SelectMany(line => line.Words).Select(word => word.Box.Height).Order().ToList() is { Count: > 0 } heights)
-            _textHeights[press.Window.Window] = heights[heights.Count / 2];
+            _textHeights[spot.Window.Window] = heights[heights.Count / 2];
 
-        var found = PrintedText.Find(lines, press.Point, _spelling is { } spelling ? spelling.Knows : null);
-        Log($"{press.App.Name}: waited {pictureMs} ms for the picture after the release, read the text ×{scale} in {readMs} ms, {lines.Count} lines, word {found?.Word ?? "(none)"}");
-        if (found is null) return false;
+        var found = PrintedText.Find(lines, spot.Point, _spelling is { } spelling ? spelling.Knows : null);
+        Log($"{spot.App.Name}, {trigger}: waited {pictureMs} ms for the picture, read the text ×{scale} in {readMs} ms, {lines.Count} lines, word {found?.Word ?? "(none)"}");
+        var word = found is null ? null : new WordOnScreen(spot.Window.Window, found.Place.Word, spot.TextMoves);
+        if (trigger == Trigger.DictionaryMode)
+        {
+            if (word is not null && _lookedUpLast?.IsSameAs(word) == true) return false;
+            // A rest on empty space or on another word: the last word may be looked up again after it.
+            _lookedUpLast = null;
+        }
+        if (found is null || word is null) return false;
 
         var request = new ExplainRequest
         {
@@ -305,35 +594,46 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             Sentence = found.Sentence,
             Before = found.Before,
             After = found.After,
-            Trigger = CtrlClick,
-            ReadingApp = new InReadingApp(press.App.Name, await BookTitleAsync(press)),
+            Trigger = SavedAs(trigger),
+            ReadingApp = new InReadingApp(spot.App.Name, await BookTitleAsync(spot.App, bookTitle())),
         };
-        if (!request.IsValid) return false;
+        if (!request.IsValid || !StillStarts(trigger)) return false;
         // The paragraph's column: as wide as the clicked column of text, which runs between the
         // page's gutters, so a short paragraph's column is the page's.
         var paragraph = found.Place.Paragraph;
         var column = paragraph with { Left = Math.Min(paragraph.Left, textColumn.Left), Right = Math.Max(paragraph.Right, textColumn.Right) };
         var clicked = new ClickedText(column, found.Place.Sentence, found.Place.Word);
-        return Show(
-            request, press.Window, press.App, clicked, new SentenceAsRead(found.Place.SentenceWords, taken.WindowPlace, press.TextMoves),
-            clickedAt);
+        if (!Show(request, spot.Window, spot.App, clicked, new SentenceAsRead(found.Place.SentenceWords, taken.WindowPlace, spot.TextMoves), clickedAt))
+            return false;
+        _lookedUpLast = word;
+        return true;
     }
 
-    /// <summary>The title of the book or document a press was in, as soon as its reading app gives it; null when it gives none in time.</summary>
-    private async Task<string?> BookTitleAsync(Press press)
+    /// <summary>The title of the book or document a Lookup was in, as soon as its reading app gives it; null when it gives none in time.</summary>
+    private async Task<string?> BookTitleAsync(ReadingApp app, Task<string?> bookTitle)
     {
         try
         {
-            var title = await press.BookTitle.WaitAsync(TitleWait);
-            Log($"{press.App.Name}: title {title ?? "(none: General)"}");
+            var title = await bookTitle.WaitAsync(TitleWait);
+            Log($"{app.Name}: title {title ?? "(none: General)"}");
             return title;
         }
         catch (Exception e)
         {
-            Log($"{press.App.Name}: no title: {e.GetType().Name}: {e.Message}");
+            Log($"{app.Name}: no title: {e.GetType().Name}: {e.Message}");
             return null;
         }
     }
+
+    /// <summary>
+    /// Whether a Lookup read for a trigger may still start: the reader may have paused the app,
+    /// or turned the trigger off, since. A Ctrl+click's Lookup starts, and says so when paused.
+    /// </summary>
+    private bool StillStarts(Trigger trigger) => trigger == Trigger.CtrlClick || _settings.Switches.Now switch
+    {
+        { Paused: true } => false,
+        var now => trigger == Trigger.DictionaryMode ? now.DictionaryMode : now.DoubleClick,
+    };
 
     /// <summary>
     /// Opens the panel for a Lookup, in place of what it showed, and shows its reply as it comes;
@@ -485,6 +785,10 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         _desktop.StopHooks();
         _desktop.PanelMessage -= OnPanelMessage;
         _settings.ReadingApps.Changed -= OnReadingAppsChanged;
+        _settings.Switches.Changed -= OnSwitchesChanged;
+        await _restTimer.DisposeAsync();
+        // A first click's picture that no second click came for.
+        LetGo(Interlocked.Exchange(ref _firstClick, null));
         _work.Writer.TryComplete();
         await _worker;
         // Every Lookup shown before this one stopped being read when the next took its place, or the panel closed.

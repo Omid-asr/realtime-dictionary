@@ -4,8 +4,9 @@ namespace RealtimeDictionary;
 
 /// <summary>
 /// The app's own words outside its pages: the tray menu, the icon's tooltip, the windows'
-/// titles, Windows' "Save as" windows and the app's Windows notifications, in the language
-/// the reader chose. The pages carry their own (Pages/language.js).
+/// titles, Windows' "Save as" windows, the app's Windows notifications and the notice by the
+/// pointer over the reading apps, in the language the reader chose. The pages carry their own
+/// (Pages/language.js).
 /// </summary>
 internal sealed record AppText
 {
@@ -33,6 +34,11 @@ internal sealed record AppText
     public required string SaveBackupTitle { get; init; }
     public required string BackupFileKind { get; init; }
     public required string NoWebView { get; init; }
+
+    /// <summary>The notice by the pointer when Ctrl twice turns Dictionary Mode on or off, in the pages' own words (DICTIONARY_MODE_NOTICES in the extension's main.js).</summary>
+    public required string DictionaryModeOn { get; init; }
+    public required string DictionaryModeOnButPaused { get; init; }
+    public required string DictionaryModeOff { get; init; }
 
     /// <summary>Whether these words read right to left.</summary>
     public required bool RightToLeft { get; init; }
@@ -73,6 +79,9 @@ internal sealed record AppText
         SaveBackupTitle = "ذخیره‌ی پشتیبان کامل",
         BackupFileKind = "فایل Excel (*.xlsx)|*.xlsx",
         NoWebView = "این پنجره باز نشد، چون بخشِ نمایشِ صفحه‌ی ویندوز (WebView2) روی این کامپیوتر نیست. دیکشنری همچنان کار می‌کند.",
+        DictionaryModeOn = "حالت دیکشنری روشن شد",
+        DictionaryModeOnButPaused = "حالت دیکشنری روشن شد، ولی دیکشنری موقتاً خاموش است",
+        DictionaryModeOff = "حالت دیکشنری خاموش شد",
         RightToLeft = true,
     };
 
@@ -97,6 +106,9 @@ internal sealed record AppText
         SaveBackupTitle = "Save the full backup",
         BackupFileKind = "Excel file (*.xlsx)|*.xlsx",
         NoWebView = "This window didn't open: Windows' part that shows pages (WebView2) isn't on this PC. The dictionary still works.",
+        DictionaryModeOn = "Dictionary Mode is on",
+        DictionaryModeOnButPaused = "Dictionary Mode is on, but the dictionary is paused",
+        DictionaryModeOff = "Dictionary Mode is off",
         RightToLeft = false,
     };
 }

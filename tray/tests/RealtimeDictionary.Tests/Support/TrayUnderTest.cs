@@ -76,7 +76,7 @@ public sealed class TrayUnderTest : IAsyncDisposable
         string? startCommand = TestStartCommand, bool desktop = false, bool englishText = true)
     {
         var tray = new TrayUnderTest();
-        if (desktop) tray.Desktop = new FakeDesktop();
+        if (desktop) tray.Desktop = new FakeDesktop(tray.Clock);
         if (apiKey is not null) new ApiKeyStore(tray.DataFolder).Save(apiKey);
         tray._options = new TrayServerOptions
         {

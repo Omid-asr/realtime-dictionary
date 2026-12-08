@@ -277,6 +277,8 @@ public class ReadingAppLookupTests
         await using var tray = await TrayUnderTest.StartAsync(desktop: true);
         var desktop = tray.Desktop!;
         desktop.AddWindow("FoxitPDFReader.exe", new ScreenRect(0, 0, 1938, 1038), FakeDesktop.Picture("foxit-page-6.png"));
+        // Another program in front: Ctrl, pressed there, has Foxit looked at by no one.
+        desktop.AddWindow("explorer.exe", new ScreenRect(2000, 0, 2500, 400));
 
         // The hooks never wait for what a process is: the first click there goes through.
         Assert.Equal((HookAnswer.LetThrough, HookAnswer.LetThrough), desktop.CtrlClick(AstrakhanX, AstrakhanY));

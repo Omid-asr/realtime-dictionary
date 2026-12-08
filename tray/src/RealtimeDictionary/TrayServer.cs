@@ -243,7 +243,7 @@ public sealed class TrayServer : IAsyncDisposable
                 : null;
             return new ReadingSide.ReadingAppLookups(
                 desktop, new ReadingSide.ReadingAppProcesses(desktop, settings.ReadingApps, options.Clock), text, ReadingSide.Spelling.InEnglish(),
-                lookups, settings, notebook, log);
+                lookups, settings, notebook, options.Clock, log);
         }
         catch (Exception)
         {

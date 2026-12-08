@@ -59,10 +59,21 @@ public readonly record struct DesktopMonitor(ScreenRect WorkingArea, double Scal
 public enum MouseAction { Move, LeftDown, LeftUp, RightDown, RightUp, MiddleDown, MiddleUp, Wheel, HorizontalWheel }
 
 /// <summary>One event of the mouse, where the pointer was then.</summary>
-public readonly record struct MouseEvent(MouseAction Action, ScreenPoint Point);
+/// <param name="Time">When it happened, counted from a moment of Windows' own: only the time between two events means anything.</param>
+public readonly record struct MouseEvent(MouseAction Action, ScreenPoint Point, TimeSpan Time);
 
 /// <summary>One press or release of a key, by its Windows virtual-key code.</summary>
-public readonly record struct KeyEvent(int Key, bool Down);
+/// <param name="Time">When it happened, counted as <see cref="MouseEvent.Time"/> is.</param>
+public readonly record struct KeyEvent(int Key, bool Down, TimeSpan Time);
+
+/// <summary>
+/// A short notice by the pointer, such as «حالت دیکشنری روشن شد» (Dictionary Mode is on), that
+/// goes away by itself after a moment.
+/// </summary>
+/// <param name="Text">What it says, in the Explanation Language.</param>
+/// <param name="RightToLeft">Whether that language reads right to left.</param>
+/// <param name="Pointer">Where the pointer is: the notice stands just by it.</param>
+public readonly record struct PointerNotice(string Text, bool RightToLeft, ScreenPoint Pointer);
 
 /// <summary>What happened to a window.</summary>
 public enum WindowChange
@@ -242,12 +253,24 @@ public interface IDesktop
     ScreenPicture? PictureOf(nint window);
 
     /// <summary>
-    /// Whether a key is down now, as Windows counts it: Shift, Ctrl and Alt (0x10 to 0x12) by
-    /// either side's key. A key the hooks swallowed never went down for Windows, and one let go
+    /// Whether a key, or a mouse button (1, 2 and 4: left, right and middle), is down now, as
+    /// Windows counts it: Shift, Ctrl and Alt (0x10 to 0x12) by either side's key. A key the hooks swallowed never went down for Windows, and one let go
     /// where the hooks hear nothing (the lock screen) is up. Answered at once: the hooks' thread
     /// asks it, about events after the key's own.
     /// </summary>
     bool IsKeyDown(int key);
+
+    /// <summary>
+    /// How soon a second click must follow the first to make a double-click, as the reader set it
+    /// in Windows. Answered at once: the hooks' thread asks it.
+    /// </summary>
+    TimeSpan DoubleClickTime { get; }
+
+    /// <summary>
+    /// How far apart, across (X) and down (Y), the two clicks of a double-click may be at most,
+    /// in the screen's pixels, as Windows counts it. Answered at once: the hooks' thread asks it.
+    /// </summary>
+    (int X, int Y) DoubleClickDistance { get; }
 
     /// <summary>Whether Windows' apps are set to their dark look.</summary>
     bool AppsAreDark { get; }
@@ -276,6 +299,13 @@ public interface IDesktop
 
     /// <summary>Takes the highlight away. Never waits.</summary>
     void HideHighlight();
+
+    /// <summary>
+    /// Shows a notice by the pointer, in place of one on show, in a window on top of the others
+    /// that never takes the focus and that the mouse goes through; it goes away by itself after a
+    /// moment. Never waits.
+    /// </summary>
+    void ShowNotice(PointerNotice notice);
 
     /// <summary>A message (JSON) from the panel's page: how big the panel is, or what the reader did in it.</summary>
     event Action<string>? PanelMessage;

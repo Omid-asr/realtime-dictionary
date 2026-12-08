@@ -43,6 +43,13 @@ public static class FoxitOnPage6
     public static (HookAnswer Press, HookAnswer Release) CtrlClickAstrakhan(FakeDesktop desktop) =>
         desktop.CtrlClick(Place.Left + AstrakhanX, Place.Top + AstrakhanY);
 
+    /// <summary>No Lookup started: the panel was sent nothing, and Claude was asked nothing.</summary>
+    public static void AssertNothingStarted(TrayUnderTest tray)
+    {
+        Assert.Empty(tray.Desktop!.SentToPanel);
+        Assert.Empty(tray.Claude.Requests);
+    }
+
     /// <summary>The pointer comes over a window, and the reading side has had time to find out what program it is.</summary>
     public static async Task PointerOverAsync(TrayUnderTest tray, int x, int y)
     {

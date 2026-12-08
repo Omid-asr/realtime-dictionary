@@ -51,16 +51,25 @@ public sealed class LookupSwitches
     public event Action? Changed;
 
     /// <summary>Turns the switches given on or off; one left null stays as it is.</summary>
-    public void Set(bool? paused = null, bool? doubleClick = null, bool? dictionaryMode = null)
+    public void Set(bool? paused = null, bool? doubleClick = null, bool? dictionaryMode = null) =>
+        Change(before => new LookupSwitchesNow(
+            paused ?? before.Paused, doubleClick ?? before.DoubleClick, dictionaryMode ?? before.DictionaryMode));
+
+    /// <summary>
+    /// Turns Dictionary Mode over, as the tray menu and Ctrl twice do, and says whether it is on
+    /// now: two at once each turn it over, so neither is lost.
+    /// </summary>
+    public bool FlipDictionaryMode() => Change(before => before with { DictionaryMode = !before.DictionaryMode }).DictionaryMode;
+
+    /// <summary>Changes the switches from what they are, saves what changed, and tells of it once the change is made; gives back what they are after.</summary>
+    private LookupSwitchesNow Change(Func<LookupSwitchesNow, LookupSwitchesNow> change)
     {
-        bool changed;
+        LookupSwitchesNow before, after;
         lock (_oneAtATime)
         {
-            var before = _now;
-            var after = new LookupSwitchesNow(
-                paused ?? before.Paused, doubleClick ?? before.DoubleClick, dictionaryMode ?? before.DictionaryMode);
-            changed = after != before;
-            if (changed)
+            before = _now;
+            after = change(before);
+            if (after != before)
             {
                 Save(PausedSetting, before.Paused, after.Paused);
                 Save(DoubleClickSetting, before.DoubleClick, after.DoubleClick);
@@ -68,7 +77,8 @@ public sealed class LookupSwitches
                 _now = after;
             }
         }
-        if (changed) Changed?.Invoke();
+        if (after != before) Changed?.Invoke();
+        return after;
     }
 
     /// <summary>Whether a switch is on in the Notebook. Never set, it is off.</summary>

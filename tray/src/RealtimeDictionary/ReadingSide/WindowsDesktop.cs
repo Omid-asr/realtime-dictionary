@@ -10,8 +10,8 @@ namespace RealtimeDictionary.ReadingSide;
 /// <summary>
 /// The reading side's one edge to Windows itself: the low-level mouse and keyboard hooks, on a
 /// thread of their own with its own message loop, and what happens to the windows, on another;
-/// which window is where and what program it is; pictures of windows; and the panel window and
-/// the highlight's, which live on the app's window thread.
+/// which window is where and what program it is; pictures of windows; and the panel window, the
+/// highlight's and the notice's by the pointer, which live on the app's window thread.
 /// </summary>
 public sealed class WindowsDesktop : IDesktop, IDisposable
 {
@@ -21,6 +21,7 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     private readonly System.Windows.Forms.Control _windowThread;
     private Ui.PanelWindow? _panel;
     private Ui.HighlightWindow? _highlight;
+    private Ui.NoticeWindow? _notice;
 
     /// <summary>The threads the hooks are called on, through their message loops; null while there are no hooks.</summary>
     private LoopThread? _hooks, _windowEvents;
@@ -35,6 +36,9 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     /// <summary>The highlight window's handle, which the window events leave out too.</summary>
     private nint _highlightWindow;
 
+    /// <summary>The notice window's handle, which the window events leave out too.</summary>
+    private nint _noticeWindow;
+
     private const uint EventForeground = 0x0003, EventMinimizeStart = 0x0016, EventDestroy = 0x8001, EventLocationChange = 0x800B;
     /// <summary>
     /// WINEVENT_OUTOFCONTEXT: told through the message loop of the thread that asked, for every
@@ -46,7 +50,7 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     /// <param name="windowThread">A control of the app's window thread: the panel window is made and used there.</param>
     public WindowsDesktop(System.Windows.Forms.Control windowThread) => _windowThread = windowThread;
 
-    /// <summary>Makes the panel window, hidden, with its page loading, and the highlight's; on the window thread, once the server listens.</summary>
+    /// <summary>Makes the panel window, hidden, with its page loading, the highlight's and the notice's; on the window thread, once the server listens.</summary>
     public void StartPanel(TrayServer server, string dataFolder) => OnWindowThread(() =>
     {
         _panel = new Ui.PanelWindow(server, dataFolder);
@@ -54,6 +58,8 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
         Volatile.Write(ref _panelWindow, _panel.Handle);
         _highlight = new Ui.HighlightWindow();
         Volatile.Write(ref _highlightWindow, _highlight.Handle);
+        _notice = new Ui.NoticeWindow();
+        Volatile.Write(ref _noticeWindow, _notice.Handle);
         _ = _panel.StartAsync();
     });
 
@@ -89,6 +95,8 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     });
 
     public void HideHighlight() => LaterOnWindowThread(() => _highlight?.HideHighlight());
+
+    public void ShowNotice(PointerNotice notice) => LaterOnWindowThread(() => _notice?.ShowNotice(notice));
 
     private void OnWindowThread(Action action)
     {
@@ -248,7 +256,7 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
                     0x20E => MouseAction.HorizontalWheel,
                     _ => null,
                 };
-                if (action is { } known && listener.OnMouse(new MouseEvent(known, new ScreenPoint(info.X, info.Y))) == HookAnswer.Swallow)
+                if (action is { } known && listener.OnMouse(new MouseEvent(known, new ScreenPoint(info.X, info.Y), TimeOf(info.Time))) == HookAnswer.Swallow)
                     return 1;
             }
             catch (Exception)
@@ -267,7 +275,7 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
             {
                 var info = Marshal.PtrToStructure<KeyHookInfo>(data);
                 var down = (int)message is 0x100 or 0x104;   // WM_KEYDOWN, WM_SYSKEYDOWN
-                if (listener.OnKey(new KeyEvent((int)info.VirtualKey, down)) == HookAnswer.Swallow) return 1;
+                if (listener.OnKey(new KeyEvent((int)info.VirtualKey, down, TimeOf(info.Time))) == HookAnswer.Swallow) return 1;
             }
             catch (Exception)
             {
@@ -277,12 +285,25 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
         return CallNextHookEx(0, code, message, data);
     }
 
+    /// <summary>
+    /// When an event the hooks hear happened, from the time Windows gives it: the milliseconds
+    /// since Windows started, in 32 bits, which run over every 49.7 days. Counted back from now,
+    /// in 64 bits, it never does.
+    /// </summary>
+    private static TimeSpan TimeOf(uint eventTime)
+    {
+        var now = Environment.TickCount64;
+        var ago = unchecked((uint)now - eventTime);
+        // An event from a moment ago; a time that says otherwise is taken as now.
+        return TimeSpan.FromMilliseconds(ago <= 60_000 ? now - ago : now);
+    }
+
     /// <summary>A window came to the front, began to minimize, was destroyed, or moved or changed size; on the window events' thread.</summary>
     private void OnWindowEvent(nint hook, uint kind, nint window, int part, int child, uint thread, uint time)
     {
         // OBJID_WINDOW, CHILDID_SELF: the window itself, not a part of it (the pointer's moves are told of too, with no window).
         if (window == 0 || part != 0 || child != 0 || _listener is not { } listener) return;
-        if (window == Volatile.Read(ref _panelWindow) || window == Volatile.Read(ref _highlightWindow)) return;
+        if (window == Volatile.Read(ref _panelWindow) || window == Volatile.Read(ref _highlightWindow) || window == Volatile.Read(ref _noticeWindow)) return;
         try
         {
             switch (kind)
@@ -556,6 +577,18 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
 
     public bool IsKeyDown(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
 
+    public TimeSpan DoubleClickTime => TimeSpan.FromMilliseconds(GetDoubleClickTime());
+
+    /// <summary>Windows gives the size of the rectangle round the first click that the second must fall in: half of it either way.</summary>
+    public (int X, int Y) DoubleClickDistance
+    {
+        get
+        {
+            const int SmCxDoubleClk = 36, SmCyDoubleClk = 37;
+            return (GetSystemMetrics(SmCxDoubleClk) / 2, GetSystemMetrics(SmCyDoubleClk) / 2);
+        }
+    }
+
     public bool AppsAreDark
     {
         get
@@ -572,6 +605,7 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
         {
             _panel?.Dispose();
             _highlight?.Dispose();
+            _notice?.Dispose();
         });
     }
 
@@ -655,6 +689,12 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int key);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
 
     [DllImport("user32.dll")]
     private static extern nint WindowFromPoint(NativePoint point);

@@ -9,7 +9,7 @@ One act of pointing at a word while reading, started on purpose, and getting the
 _Avoid_: search, query, translation
 
 **Dictionary Mode**:
-A switch the reader turns on when they want Lookups without clicking. While it is on, resting the pointer on a word for a moment starts a Lookup. It is off unless the reader turns it on, so pointing alone never starts a Lookup otherwise.
+A switch the reader turns on when they want Lookups without clicking. While it is on, resting the pointer on a word for a moment starts a Lookup. It is off unless the reader turns it on, so pointing alone never starts a Lookup otherwise. Pressing Ctrl twice quickly turns it on or off, on a page or while a Windows reading app is in front, with a short notice by the pointer.
 _Avoid_: hover mode, scan mode, auto mode
 
 **Site turned off**:
