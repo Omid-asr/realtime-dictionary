@@ -46,7 +46,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     private readonly IDesktop _desktop;
     private readonly ReadingPanel _panel;
     private readonly ReadingHighlight _highlight;
-    private readonly ReadingApps _apps;
+    private readonly ReadingAppProcesses _processes;
     private readonly TextRecognition _text;
     private readonly Spelling? _spelling;
     private readonly LookupRunner _lookups;
@@ -71,11 +71,11 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     /// <param name="spelling">Windows' spell checker, which mends misread words; null when Windows has none.</param>
     /// <param name="logFile">Where the times of each Lookup are written, for the hands-on test; null for nowhere.</param>
     public ReadingAppLookups(
-        IDesktop desktop, ReadingApps apps, TextRecognition text, Spelling? spelling, LookupRunner lookups, ReaderSettings settings,
+        IDesktop desktop, ReadingAppProcesses processes, TextRecognition text, Spelling? spelling, LookupRunner lookups, ReaderSettings settings,
         Notebook notebook, string? logFile)
     {
         _desktop = desktop;
-        _apps = apps;
+        _processes = processes;
         _text = text;
         _spelling = spelling;
         _lookups = lookups;
@@ -86,6 +86,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         _highlight = new ReadingHighlight(desktop);
         _worker = Task.Run(WorkAsync);
         _desktop.PanelMessage += OnPanelMessage;
+        _settings.ReadingApps.Changed += OnReadingAppsChanged;
         try
         {
             _desktop.StartHooks(this);
@@ -93,6 +94,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         catch
         {
             _desktop.PanelMessage -= OnPanelMessage;
+            _settings.ReadingApps.Changed -= OnReadingAppsChanged;
             _work.Writer.TryComplete();
             throw;
         }
@@ -112,11 +114,13 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
 
     /// <summary>A Lookup on show in the panel.</summary>
     /// <param name="Window">The reading app's window it was read in.</param>
+    /// <param name="App">The reading app it was read in.</param>
     /// <param name="Clicked">Where its word, sentence and column are on the screen.</param>
     /// <param name="Read">Its sentence as it was read, to light up its Expression.</param>
     /// <param name="Reading">Stops reading its replies (the Lookup itself goes on, and is saved).</param>
     private sealed record Shown(
-        int Id, ExplainRequest Request, DesktopWindow Window, ClickedText Clicked, SentenceAsRead Read, CancellationTokenSource Reading);
+        int Id, ExplainRequest Request, DesktopWindow Window, ReadingApp App, ClickedText Clicked, SentenceAsRead Read,
+        CancellationTokenSource Reading);
 
     /// <summary>
     /// A key, on the hooks' thread. The keys that scroll the text or turn its page (the arrows,
@@ -176,7 +180,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     {
         var window = LookAtProcessAt(point);
         // Asked of Windows, not counted here: a Ctrl let go on the lock screen is up, though the hooks never heard it.
-        if (!_desktop.IsKeyDown(VkControl) || _settings.Switches.Paused || window is not { } clicked || _apps.Of(clicked.ProcessId) is not { } app)
+        if (!_desktop.IsKeyDown(VkControl) || _settings.Switches.Paused || window is not { } clicked || _processes.Of(clicked.ProcessId) is not { } app)
             return null;
         // What is lit goes before the picture is taken, which is taken at once, beside the worker: a reading still under way for an earlier Lookup doesn't hold it up.
         _highlight.NewLookupComes();
@@ -198,9 +202,9 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     private DesktopWindow? LookAtProcessAt(ScreenPoint point)
     {
         if (_desktop.WindowAt(point) is not { } window) return null;
-        if (_apps.NeedsLook(window.ProcessId)) HandOver(() =>
+        if (_processes.NeedsLook(window.ProcessId)) HandOver(() =>
         {
-            _apps.Look(window.ProcessId);
+            _processes.Look(window.ProcessId);
             return Task.CompletedTask;
         });
         return window;
@@ -310,7 +314,9 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         var paragraph = found.Place.Paragraph;
         var column = paragraph with { Left = Math.Min(paragraph.Left, textColumn.Left), Right = Math.Max(paragraph.Right, textColumn.Right) };
         var clicked = new ClickedText(column, found.Place.Sentence, found.Place.Word);
-        return Show(request, press.Window, clicked, new SentenceAsRead(found.Place.SentenceWords, taken.WindowPlace, press.TextMoves), clickedAt);
+        return Show(
+            request, press.Window, press.App, clicked, new SentenceAsRead(found.Place.SentenceWords, taken.WindowPlace, press.TextMoves),
+            clickedAt);
     }
 
     /// <summary>The title of the book or document a press was in, as soon as its reading app gives it; null when it gives none in time.</summary>
@@ -329,16 +335,19 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         }
     }
 
-    /// <summary>Opens the panel for a Lookup, in place of what it showed, and shows its reply as it comes; false when its window is gone.</summary>
-    private bool Show(ExplainRequest request, DesktopWindow window, ClickedText clicked, SentenceAsRead read, long clickedAt)
+    /// <summary>
+    /// Opens the panel for a Lookup, in place of what it showed, and shows its reply as it comes;
+    /// false when its window is gone, or its reading app was turned off since the click.
+    /// </summary>
+    private bool Show(ExplainRequest request, DesktopWindow window, ReadingApp app, ClickedText clicked, SentenceAsRead read, long clickedAt)
     {
-        if (_desktop.PlaceOf(window.Window) is not { } place) return false;
+        if (IsTurnedOff(app) || _desktop.PlaceOf(window.Window) is not { } place) return false;
         Shown shown;
         Shown? replaced;
         lock (_shownLock)
         {
             replaced = _shown;
-            _shown = shown = new Shown(++_lastId, request, window, clicked, read, new CancellationTokenSource());
+            _shown = shown = new Shown(++_lastId, request, window, app, clicked, read, new CancellationTokenSource());
         }
         replaced?.Reading.Cancel();
         _highlight.Opens(shown.Id, window, read);
@@ -354,6 +363,9 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     /// reader may have paused it since the click, or since the panel opened, before a link).
     /// </summary>
     private string? WhyNothingStarts() => _settings.Switches.Paused ? ExplainEvent.Paused : null;
+
+    /// <summary>Whether a reading app is turned off now: as for a site turned off, no model call starts in it.</summary>
+    private bool IsTurnedOff(ReadingApp app) => _settings.ReadingApps.ReadingAppOf(app.ProgramFile) is null;
 
     /// <summary>Sends the panel each event of a reply, as long as its Lookup is on show.</summary>
     /// <param name="what">For a link's reply, which link: "more" or "another-meaning".</param>
@@ -415,9 +427,10 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
                 _panel.DragMayStart(shown.Id);
                 break;
             case "retry":
-                Show(shown.Request, shown.Window, shown.Clicked, shown.Read, Stopwatch.GetTimestamp());
+                Show(shown.Request, shown.Window, shown.App, shown.Clicked, shown.Read, Stopwatch.GetTimestamp());
                 break;
-            case "more" or "another-meaning" when said.LookupId is { } lookupId:
+            // A link of a reading app turned off since does nothing: its panel is closing.
+            case "more" or "another-meaning" when said.LookupId is { } lookupId && !IsTurnedOff(shown.App):
                 var reply = WhyNothingStarts() is { } why ? ExplainEvent.NoticeReply(why)
                     : said.Type == "more" ? _lookups.MoreAsync(lookupId, shown.Reading.Token)
                     : _lookups.AnotherMeaningAsync(lookupId, shown.Reading.Token);
@@ -426,11 +439,26 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             case "light-up" when said.Spans is { } spans:
                 _highlight.LightUp(shown.Id, spans);
                 break;
+            // "Turn off in this program": its reading app is turned off for this PC, which closes the panel.
+            case "turn-off":
+                _settings.ReadingApps.Switch(shown.App.ProgramFile, on: false);
+                break;
             case "timing" when new TimingReport(said.LookupId, said.FirstWordsMs, said.FirstViewMs) is { IsValid: true } timing:
                 _notebook.RecordTiming(timing.LookupId!.Value, timing.FirstWordsMs!.Value, timing.FirstViewMs!.Value);
                 Log($"first words {timing.FirstWordsMs} ms, whole {timing.FirstViewMs} ms");
                 break;
         }
+    }
+
+    /// <summary>
+    /// A reading app was turned off or on, in the panel or in the main window: a panel showing a
+    /// Lookup of a reading app now off closes, as its later Ctrl+clicks are the app's own.
+    /// </summary>
+    private void OnReadingAppsChanged()
+    {
+        Shown? shown;
+        lock (_shownLock) shown = _shown;
+        if (shown is not null && IsTurnedOff(shown.App)) _panel.Close(shown.Id);
     }
 
     /// <summary>A message from the panel's page.</summary>
@@ -456,6 +484,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     {
         _desktop.StopHooks();
         _desktop.PanelMessage -= OnPanelMessage;
+        _settings.ReadingApps.Changed -= OnReadingAppsChanged;
         _work.Writer.TryComplete();
         await _worker;
         // Every Lookup shown before this one stopped being read when the next took its place, or the panel closed.

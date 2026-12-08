@@ -66,6 +66,12 @@ public sealed record TrayServerOptions
     /// Windows' own here; the tests put a fake desktop.
     /// </summary>
     public ReadingSide.IDesktop? Desktop { get; init; }
+
+    /// <summary>
+    /// Windows' text recognition in English, which the reading apps need; null when Windows has
+    /// none installed. The tests may put a PC without it.
+    /// </summary>
+    public Func<ReadingSide.TextRecognition?> EnglishTextRecognition { get; init; } = ReadingSide.TextRecognition.InEnglish;
 }
 
 /// <summary>A file the app is about to save, as the reader is asked where.</summary>
@@ -174,8 +180,9 @@ public sealed class TrayServer : IAsyncDisposable
             var startWithWindows = new StartWithWindows(notebook, options.StartWithWindowsKey, options.StartCommand);
             startWithWindows.Apply();
             var models = new ModelsApi(others, engine, othersHttp, settings.Choices, access, notebook);
+            var englishText = EnglishTextRecognition(options);
             var windowApi = new WindowApi(keys, models, startWithWindows, settings, access, notebook, options.Clock,
-                options.OnExitAsked, options.OnOpenMainWindow, options.ChooseFileToSave);
+                options.OnExitAsked, options.OnOpenMainWindow, options.ChooseFileToSave, options.Desktop, englishText is not null);
             var windowSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             foreach (var port in options.Ports)
             {
@@ -184,7 +191,7 @@ public sealed class TrayServer : IAsyncDisposable
                 {
                     await app.StartAsync();
                     return new TrayServer(app, claudeHttp, othersHttp, notebook, lookups, settings, access, port, windowSecret,
-                        StartReadingSide(options, notebook, lookups, settings));
+                        StartReadingSide(options, englishText, notebook, lookups, settings));
                 }
                 catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException)
                 {
@@ -206,28 +213,41 @@ public sealed class TrayServer : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Starts Lookups in the Windows reading apps, when there is a desktop to hook into and
-    /// Windows can read English text. Its log of times, for the hands-on test, is kept only
-    /// when RTD_READING_LOG is 1.
-    /// </summary>
-    private static ReadingSide.ReadingAppLookups? StartReadingSide(
-        TrayServerOptions options, Notebook notebook, LookupRunner lookups, ReaderSettings settings)
+    /// <summary>Windows' text recognition in English; null when it has none, or refuses it.</summary>
+    private static ReadingSide.TextRecognition? EnglishTextRecognition(TrayServerOptions options)
     {
-        if (options.Desktop is not { } desktop) return null;
         try
         {
-            if (ReadingSide.TextRecognition.InEnglish() is not { } text) return null;
+            return options.EnglishTextRecognition();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Starts Lookups in the Windows reading apps, when there is a desktop to hook into and
+    /// Windows can read English text: without it, the mouse and the keyboard are left alone
+    /// altogether. Its log of times, for the hands-on test, is kept only when RTD_READING_LOG is 1.
+    /// </summary>
+    private static ReadingSide.ReadingAppLookups? StartReadingSide(
+        TrayServerOptions options, ReadingSide.TextRecognition? englishText, Notebook notebook, LookupRunner lookups,
+        ReaderSettings settings)
+    {
+        if (options.Desktop is not { } desktop || englishText is not { } text) return null;
+        try
+        {
             var log = Environment.GetEnvironmentVariable("RTD_READING_LOG") == "1"
                 ? Path.Combine(options.DataFolder, "reading-side.log")
                 : null;
             return new ReadingSide.ReadingAppLookups(
-                desktop, new ReadingSide.ReadingApps(desktop, options.Clock), text, ReadingSide.Spelling.InEnglish(),
+                desktop, new ReadingSide.ReadingAppProcesses(desktop, settings.ReadingApps, options.Clock), text, ReadingSide.Spelling.InEnglish(),
                 lookups, settings, notebook, log);
         }
         catch (Exception)
         {
-            // Windows refused the hooks, or its text recognition: the reading apps go without, the web pages don't.
+            // Windows refused the hooks: the reading apps go without, the web pages don't.
             return null;
         }
     }

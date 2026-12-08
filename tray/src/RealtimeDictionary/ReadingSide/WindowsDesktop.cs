@@ -346,11 +346,114 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
         }
     }
 
+    public bool RunsAsAdministrator(int processId)
+    {
+        const uint QueryLimitedInformation = 0x1000;
+        var process = OpenProcess(QueryLimitedInformation, false, (uint)processId);
+        // A process Windows doesn't let this app ask about gives no program file either, and is let alone anyway.
+        if (process == 0) return false;
+        try
+        {
+            // One whose rights can't be read is one this app may not act in either.
+            return IntegrityOf(process) is not { } theirs || theirs > OwnIntegrity.Value;
+        }
+        finally
+        {
+            CloseHandle(process);
+        }
+    }
+
+    /// <summary>The integrity level this app runs at: medium for a program run as usual, high for one run as administrator.</summary>
+    private static readonly Lazy<uint> OwnIntegrity = new(() => IntegrityOf(GetCurrentProcess()) ?? MediumIntegrity);
+
+    /// <summary>The integrity level of a program run as usual.</summary>
+    private const uint MediumIntegrity = 0x2000;
+
+    /// <summary>The integrity level a process runs at (the last part of its token's label); null when it can't be read.</summary>
+    private static uint? IntegrityOf(nint process)
+    {
+        const uint Query = 0x0008;            // TOKEN_QUERY
+        const int IntegrityLevel = 25;        // TokenIntegrityLevel
+        if (!OpenProcessToken(process, Query, out var token)) return null;
+        try
+        {
+            GetTokenInformation(token, IntegrityLevel, 0, 0, out var size);
+            if (size <= 0) return null;
+            var label = Marshal.AllocHGlobal(size);
+            try
+            {
+                if (!GetTokenInformation(token, IntegrityLevel, label, size, out _)) return null;
+                // TOKEN_MANDATORY_LABEL: the label's SID comes first; its last sub-authority is the level.
+                var sid = Marshal.ReadIntPtr(label);
+                var parts = Marshal.ReadByte(GetSidSubAuthorityCount(sid));
+                return parts == 0 ? null : (uint)Marshal.ReadInt32(GetSidSubAuthority(sid, (uint)(parts - 1)));
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(label);
+            }
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
+
+    public IReadOnlyList<OpenProgram> ProgramsWithWindows()
+    {
+        var processes = new HashSet<uint>();
+        EnumWindows((window, _) =>
+        {
+            if (IsAppWindow(window) && GetWindowThreadProcessId(window, out var processId) != 0 && processId != 0) processes.Add(processId);
+            return true;
+        }, 0);
+        var programs = new Dictionary<string, OpenProgram>(StringComparer.OrdinalIgnoreCase);
+        foreach (var processId in processes)
+        {
+            // One run as administrator is never offered: the app could neither read its windows nor act in them.
+            if (RunsAsAdministrator((int)processId)) continue;
+            if (ProgramFileOf((int)processId) is not { } path || Path.GetFileName(path) is not { Length: > 0 } file || programs.ContainsKey(file)) continue;
+            programs[file] = new OpenProgram(file, NameOf(path) ?? Path.GetFileNameWithoutExtension(file));
+        }
+        return [.. programs.Values];
+    }
+
+    /// <summary>
+    /// Whether a window is one the taskbar shows as a program's: shown or minimized, not hidden
+    /// by Windows (as the apps of other desktops are), owned by no other window, no tool window
+    /// (a palette, a menu), and titled.
+    /// </summary>
+    private static bool IsAppWindow(nint window)
+    {
+        const int ExStyle = -20, Cloaked = 14;
+        const long ToolWindow = 0x80, AppWindow = 0x40000;
+        if (!IsWindowVisible(window) || InternalGetWindowText(window, new StringBuilder(2), 2) == 0) return false;
+        if (DwmGetWindowAttribute(window, Cloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return false;
+        var style = (long)GetWindowLongPtr(window, ExStyle);
+        if ((style & ToolWindow) != 0) return false;
+        const uint Owner = 4;   // GW_OWNER
+        return GetWindow(window, Owner) == 0 || (style & AppWindow) != 0;
+    }
+
+    /// <summary>The name a program gives itself in its file (its description, else its product's name); null when it gives none or can't be read.</summary>
+    private static string? NameOf(string path)
+    {
+        try
+        {
+            var about = System.Diagnostics.FileVersionInfo.GetVersionInfo(path);
+            return new[] { about.FileDescription, about.ProductName }.Select(name => name?.Trim()).FirstOrDefault(name => !string.IsNullOrEmpty(name));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     public ScreenRect? PlaceOf(nint window)
     {
         // Where the window is seen: without the invisible edges Windows 10 and 11 add for resizing.
         const int ExtendedFrameBounds = 9;
-        if (DwmGetWindowAttribute(window, ExtendedFrameBounds, out var seen, Marshal.SizeOf<NativeRect>()) == 0)
+        if (DwmGetWindowAttribute(window, ExtendedFrameBounds, out NativeRect seen, Marshal.SizeOf<NativeRect>()) == 0)
             return new ScreenRect(seen.Left, seen.Top, seen.Right, seen.Bottom);
         return GetWindowRect(window, out var rect) ? new ScreenRect(rect.Left, rect.Top, rect.Right, rect.Bottom) : null;
     }
@@ -573,6 +676,21 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     [DllImport("kernel32.dll")]
     private static extern bool CloseHandle(nint handle);
 
+    [DllImport("kernel32.dll")]
+    private static extern nint GetCurrentProcess();
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(nint process, uint access, out nint token);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(nint token, int kind, nint information, int length, out int needed);
+
+    [DllImport("advapi32.dll")]
+    private static extern nint GetSidSubAuthorityCount(nint sid);
+
+    [DllImport("advapi32.dll")]
+    private static extern nint GetSidSubAuthority(nint sid, uint index);
+
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(nint window, out NativeRect rect);
 
@@ -581,6 +699,23 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(nint window, int attribute, out NativeRect value, int size);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
+
+    private delegate bool WindowProc(nint window, nint data);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(WindowProc callback, nint data);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(nint window);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetWindow(nint window, uint relation);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern nint GetWindowLongPtr(nint window, int index);
 
     [DllImport("user32.dll")]
     private static extern bool PrintWindow(nint window, nint context, uint flags);

@@ -19,6 +19,7 @@
     <button class="item" data-go="models">مدل‌ها</button>
     <button class="item" data-go="panel">پنل</button>
     <button class="item" data-go="sites">سایت‌های خاموش</button>
+    <button class="item" data-go="apps">برنامه‌های خواندن</button>
     <button class="item" data-go="app">برنامه</button>
     <div class="foot"><span id="status"></span></div>
   </nav>
@@ -93,7 +94,7 @@
     <section id="lookup" hidden>
       <h2>جست‌وجو</h2>
       <div class="row">
-        <div class="lbl"><b><kbd>Ctrl</kbd> + کلیک روی کلمه</b><p class="hint">راه اصلی. همیشه کار می‌کند، حتی وقتی دو راه پایین روشن‌اند.</p></div>
+        <div class="lbl"><b><kbd>Ctrl</kbd> + کلیک روی کلمه</b><p class="hint">راه اصلی. همیشه کار می‌کند، حتی وقتی دو راه پایین روشن‌اند. در برنامه‌های خواندن ویندوز هم کار می‌کند.</p></div>
         <div class="ctl"><span class="locked">همیشه روشن</span></div>
       </div>
       <div class="row">
@@ -166,6 +167,21 @@
       </form>
       <p class="error" id="site-error" hidden></p>
       <p class="hint">راه دیگر: وقتی در همان سایت هستید، از پایین پنل «در این سایت خاموش شود» را بزنید.</p>
+    </section>
+
+    <section id="apps" hidden>
+      <h2>برنامه‌های خواندن</h2>
+      <p class="hint">در این برنامه‌های ویندوز هم <kbd>Ctrl</kbd> + کلیک روی کلمه معنی‌اش را نشان می‌دهد. در برنامه‌ای که خاموش است، کلیک به خود برنامه می‌رسد.</p>
+      <div class="box warn" id="no-english" hidden>
+        <b>ویندوزِ این کامپیوتر متن انگلیسی را نمی‌خواند.</b>
+        <span data-whole>تا آن را اضافه نکنید، دیکشنری در این برنامه‌ها کاری نمی‌کند. در تنظیمات ویندوز، در «زمان و زبان» ← «زبان و منطقه»، زبان <bdi>English (United States)</bdi> را اضافه کنید، بعد دیکشنری را ببندید و دوباره باز کنید.</span>
+      </div>
+      <div id="apps-list"></div>
+      <div class="add-model">
+        <button class="btn" id="add-program" type="button">+ افزودن برنامه</button>
+      </div>
+      <div class="adding" id="programs" tabindex="-1" hidden></div>
+      <p class="hint">راه دیگر: وقتی در همان برنامه هستید، از پایین پنل «در این برنامه خاموش شود» را بزنید.</p>
     </section>
 
     <section id="app" hidden>

@@ -3,12 +3,18 @@
 // section on show is in the address after "#", so the app can open the window on one.
 "use strict";
 
-const SECTIONS = ["overview", "notebook", "lookup", "models", "panel", "sites", "app", "key"];
+const SECTIONS = ["overview", "notebook", "lookup", "models", "panel", "sites", "apps", "app", "key"];
 
+/**
+ * A Windows reading app as the app lists it: its program files (Acrobat has two), its group
+ * ("tried", "not-tried", or "added" by the reader), and whether it is on.
+ * @typedef {{ name: string, programs: string[], group: string, on: boolean }} ListedReadingApp
+ */
 /**
  * @typedef {ModelSettings & { startWithWindows: { on: boolean, available: boolean },
  *   paused: boolean, doubleClick: boolean, dictionaryMode: boolean,
- *   explanationLanguage: string, textSize: string, sitesOff: string[], panelMoved: boolean }} Settings
+ *   explanationLanguage: string, textSize: string, sitesOff: string[], panelMoved: boolean,
+ *   readingApps: ListedReadingApp[], readsEnglish: boolean }} Settings
  */
 /** @type {Settings | null} */
 let settings = null;
@@ -114,6 +120,119 @@ function showSitesOff() {
   byId("sites-empty").hidden = settings.sitesOff.length > 0;
 }
 
+/** The reading apps the page shows now, to draw them again only when they changed: the keyboard stays on its switch. @type {string | null} */
+let appsShown = null;
+
+/**
+ * The reading apps, each with its switch: the tried ones, the untried ones, then the programs
+ * the reader added, each of those with its ✕ that takes it off the list. Above them, what to
+ * do when Windows can't read English text.
+ */
+function showReadingApps() {
+  if (!settings) return;
+  byId("no-english").hidden = settings.readsEnglish;
+  const apps = settings.readingApps;
+  if (JSON.stringify(apps) === appsShown) return;
+  appsShown = JSON.stringify(apps);
+  const groups = [
+    { group: "tried", title: t("امتحان‌شده"), hint: "" },
+    { group: "not-tried", title: t("امتحان‌نشده"), hint: t("دیکشنری در این‌ها هنوز آزموده نشده است. اگر در یکی درست کار نکرد، خاموشش کنید.") },
+    { group: "added", title: t("افزوده‌ی شما"), hint: "" },
+  ];
+  byId("apps-list").replaceChildren(...groups.flatMap(({ group, title, hint }) => {
+    const inGroup = apps.filter(app => app.group === group);
+    if (inGroup.length === 0) return [];
+    return [element("h3", "", title), ...(hint ? [element("p", "hint", hint)] : []), ...inGroup.map(readingAppRow)];
+  }));
+}
+
+/** A reading app's row: its name and program files, its switch, and for a program the reader added, its ✕. */
+function readingAppRow(/** @type {ListedReadingApp} */ app) {
+  const row = element("div", "row app-row");
+  const label = element("div", "lbl");
+  const name = element("b");
+  name.append(element("bdi", "", app.name));
+  const files = element("p", "hint");
+  files.append(element("bdi", "", app.programs.join(" · ")));
+  label.append(name, files);
+  const control = element("div", "ctl");
+  const turn = element("button", app.on ? "sw on" : "sw");
+  turn.append(element("i"));
+  turn.dataset.app = app.programs[0];
+  turn.dataset.on = String(app.on);
+  turn.setAttribute("role", "switch");
+  turn.setAttribute("aria-checked", String(app.on));
+  turn.setAttribute("aria-label", app.name);
+  control.append(turn);
+  if (app.group === "added") {
+    const remove = element("button", "remove", "✕");
+    remove.setAttribute("type", "button");
+    remove.dataset.remove = app.programs[0];
+    remove.title = t("برداشتن از فهرست");
+    remove.setAttribute("aria-label", t("برداشتن از فهرست: {app}", { app: app.name }));
+    control.append(remove);
+  }
+  row.append(label, control);
+  return row;
+}
+
+/** "Add a program": the programs with a window open now, each a button that adds it. */
+async function openPrograms() {
+  /** @type {{ programFile: string, name: string }[]} */
+  let programs;
+  try {
+    ({ programs } = await ask("api/reading-apps/open"));
+  } catch {
+    flash(t("برنامه‌ی دیکشنری جواب نداد."));
+    return;
+  }
+  const picks = element("div", "picks");
+  picks.append(...programs.map(program => {
+    const pick = element("button");
+    pick.setAttribute("type", "button");
+    pick.dataset.add = program.programFile;
+    pick.append(element("bdi", "", program.name), " ", element("small", "", program.programFile));
+    return pick;
+  }));
+  const cancel = element("button", "btn", t("انصراف"));
+  cancel.setAttribute("type", "button");
+  cancel.dataset.closePrograms = "";
+  const buttons = element("div", "buttons");
+  buttons.append(cancel);
+  const box = byId("programs");
+  box.replaceChildren(
+    element("h3", "", t("کدام برنامه؟")),
+    element("p", "hint", programs.length > 0
+      ? t("برنامه‌هایی که الان پنجره‌ای باز دارند. اگر برنامه‌ای که می‌خواهید اینجا نیست، اول بازش کنید.")
+      : t("هیچ برنامه‌ی دیگری الان پنجره‌ای باز ندارد. اول برنامه را باز کنید، بعد دوباره «افزودن برنامه» را بزنید.")),
+    picks,
+    buttons);
+  box.hidden = false;
+  byId("add-program").hidden = true;
+  box.focus();
+}
+
+/** Closes the box of "Add a program", and the keyboard goes back to its button. */
+function closePrograms() {
+  const box = byId("programs");
+  box.hidden = true;
+  box.replaceChildren();
+  byId("add-program").hidden = false;
+  byId("add-program").focus();
+}
+
+/** Sends a change of the reading apps, and shows the list it gives back. */
+async function changeReadingApps(/** @type {string} */ path, /** @type {object} */ change) {
+  try {
+    settings = await ask(path, change);
+    render();
+    return true;
+  } catch {
+    flash(t("تنظیم ذخیره نشد. دوباره امتحان کنید."));
+    return false;
+  }
+}
+
 function render() {
   for (const id of SECTIONS) byId(id).hidden = id !== section;
   for (const item of document.querySelectorAll("nav .item"))
@@ -133,6 +252,7 @@ function render() {
   showChoices(settings);
   modelsSection.render(settings);
   showSitesOff();
+  showReadingApps();
   // Only a panel that was dragged can be put back.
   /** @type {HTMLButtonElement} */ (byId("panel-back")).disabled = !settings.panelMoved;
 
@@ -186,7 +306,23 @@ document.addEventListener("click", async event => {
   const choice = /** @type {HTMLElement | null} */ (target.closest("[data-choice]"));
   const turnOn = /** @type {HTMLElement | null} */ (target.closest("[data-turn-on]"));
   const retry = /** @type {HTMLButtonElement | null} */ (target.closest("[data-retry]"));
-  if (turnOn) {
+  const readingApp = /** @type {HTMLElement | null} */ (target.closest("[data-app]"));
+  const remove = /** @type {HTMLElement | null} */ (target.closest("[data-remove]"));
+  const add = /** @type {HTMLElement | null} */ (target.closest("[data-add]"));
+  if (readingApp) {
+    const programFile = readingApp.dataset.app;
+    // The list is drawn again: the keyboard stays on the same switch.
+    if (await changeReadingApps("api/reading-apps/switch", { programFile, on: readingApp.dataset.on !== "true" }))
+      /** @type {HTMLElement | null} */ (document.querySelector(`[data-app="${CSS.escape(programFile ?? "")}"]`))?.focus();
+  } else if (remove) {
+    if (await changeReadingApps("api/reading-apps/remove", { programFile: remove.dataset.remove })) byId("add-program").focus();
+  } else if (add) {
+    if (await changeReadingApps("api/reading-apps/add", { programFile: add.dataset.add })) closePrograms();
+  } else if (target.closest("#add-program")) {
+    await openPrograms();
+  } else if (target.closest("[data-close-programs]")) {
+    closePrograms();
+  } else if (turnOn) {
     // Where the ✕ stood, for the keyboard to stay there: the next site's ✕, or the box.
     const at = [...document.querySelectorAll("[data-turn-on]")].indexOf(turnOn);
     try {

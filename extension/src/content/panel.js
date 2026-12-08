@@ -62,7 +62,7 @@ const MORE_LABELS = /** @type {const} */ (['EXAMPLE', 'TRANSLATION', 'DIFFERENCE
  * @typedef {{
  *   more: string, findingExample: string, noExample: string,
  *   notThisMeaning: string, findingAnotherMeaning: string, noOtherMeaningCame: string,
- *   notices: Record<string, string>, lookingUp: string, notEnglish: string, saved: string, turnOffSite: string,
+ *   notices: Record<string, string>, lookingUp: string, notEnglish: string, saved: string, turnOffSite: string, turnOffProgram: string,
  *   translating: string, translationFailed: string, close: string,
  * }} PanelWords
  */
@@ -107,6 +107,7 @@ const PANEL_WORDS = {
     saved: 'در دفترچه ذخیره شد',
     // The link at the end of the bottom line, there from the moment the panel opens.
     turnOffSite: 'در این سایت خاموش شود',
+    turnOffProgram: 'در این برنامه خاموش شود',
     close: 'بستن',
   },
   English: {
@@ -133,6 +134,7 @@ const PANEL_WORDS = {
     notEnglish: "This text isn't English.",
     saved: 'Saved to Notebook',
     turnOffSite: 'Turn off on this site',
+    turnOffProgram: 'Turn off in this program',
     close: 'Close',
   },
 };
@@ -226,7 +228,7 @@ const PANEL_STYLES = `
   }
   .link:hover { text-decoration: underline; }
   /* Quieter than the links about the answer: it is about the site, and seldom wanted. */
-  [data-action="turn-off-site"] { color: var(--muted); }
+  [data-action="turn-off-site"], [data-action="turn-off-program"] { color: var(--muted); }
   [data-action="more"] { display: block; width: 100%; font-size: calc(13.5px * var(--text-scale)); line-height: 1.9; }
   [data-action="more"][hidden] { display: none; }
   [data-field="more-status"] { color: var(--muted); font-size: calc(13.5px * var(--text-scale)); line-height: 1.9; }
@@ -299,12 +301,17 @@ function loadPersianFont() {
  * @param {() => void} opened.onClosed  Called when the reader clicks the ✕; the caller then closes the panel.
  * @param {() => void} opened.onRetry   Called when the reader clicks "couldn't explain this" or "couldn't translate this".
  * @param {(position: PanelPosition) => void} opened.onMoved  Called when the reader has dragged the panel, with where it was left.
- * @param {() => void} opened.onTurnOff  Called when the reader clicks "Turn off on this site"; the caller then closes the panel.
+ * @param {() => void} opened.onTurnOff  Called when the reader clicks "Turn off on this site" (or "in this program"); the caller then closes the panel.
+ * @param {'site' | 'program'} [opened.turnOffIn]  What the panel offers to turn off: the site, on a web page, or
+ *   the program, in a Windows reading app.
  * @param {() => void} [opened.onDragStarts]  For a panel that fills a window of its own (the Windows reading
  *   apps'): called when the reader presses on it where it is no button, and the window's owner drags the window.
  *   The panel itself then never moves in the page.
  */
-function openPanel({ word = '', translation = false, look, position, whereClicked, language, textSize, onClosed, onRetry, onMoved, onTurnOff, onDragStarts }) {
+function openPanel({
+  word = '', translation = false, look, position, whereClicked, language, textSize, onClosed, onRetry, onMoved, onTurnOff, turnOffIn = 'site',
+  onDragStarts,
+}) {
   document.getElementById(PANEL_ID)?.remove();
   loadPersianFont();
 
@@ -375,7 +382,8 @@ function openPanel({ word = '', translation = false, look, position, whereClicke
 
   /**
    * A link of the panel, hidden until what it asks for may be asked: More and «این معنی نیست؟»
-   * once the Lookup is saved, as they ask by its id; «در این سایت خاموش شود» once the answer ends.
+   * once the Lookup is saved, as they ask by its id; «در این سایت خاموش شود» (or «در این برنامه خاموش شود»)
+   * once the answer ends.
    *
    * @param {string} action
    */
@@ -392,7 +400,8 @@ function openPanel({ word = '', translation = false, look, position, whereClicke
   const notThisMeaningLink = link('not-this-meaning');
   // Not while the answer is on its way: a Lookup asked for before the site was turned off
   // would still be saved. Once shown, it stays.
-  const turnOffLink = link('turn-off-site');
+  const offersProgram = turnOffIn === 'program';
+  const turnOffLink = link(offersProgram ? 'turn-off-program' : 'turn-off-site');
   onReadersClick(turnOffLink, onTurnOff);
   const offerTurnOff = () => { turnOffLink.hidden = false; };
 
@@ -444,7 +453,7 @@ function openPanel({ word = '', translation = false, look, position, whereClicke
     close.setAttribute('aria-label', words.close);
     moreLink.textContent = words.more;
     notThisMeaningLink.textContent = words.notThisMeaning;
-    turnOffLink.textContent = words.turnOffSite;
+    turnOffLink.textContent = offersProgram ? words.turnOffProgram : words.turnOffSite;
     if (waitingLine.textContent) waitingLine.textContent = words[waitingWords];
   };
   speak(language);
@@ -752,7 +761,7 @@ function openPanel({ word = '', translation = false, look, position, whereClicke
       else delete fields.notice.dataset.action;
       offerTurnOff();
     },
-    /** Puts the link «در این سایت خاموش شود» (Turn off on this site) at the end of the bottom line: the answer has ended. */
+    /** Puts the link «در این سایت خاموش شود» (Turn off on this site, or in this program) at the end of the bottom line: the answer has ended. */
     offerTurnOff,
     /**
      * Shows the model's one line saying why it does not explain this text: it isn't

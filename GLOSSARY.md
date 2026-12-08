@@ -17,7 +17,7 @@ A website on which the reader turned the dictionary off, from the panel or in th
 _Avoid_: blocked site, blacklist, excluded domain
 
 **Reading app**:
-A program the reader reads English text in, where the dictionary works: Chrome and Edge, and on Windows the PDF readers, the ebook readers, the Kindle app and Word. Every other program is left alone: nothing in it starts a Lookup. Five Windows reading apps were tried and approved by hand (Acrobat, Foxit, the Kindle app, Thorium and Word); other well-known PDF and ebook readers count as reading apps without that check. The reader can turn a Windows reading app off, from the panel or in the main window, and can add another program they read in.
+A program the reader reads English text in, where the dictionary works: Chrome and Edge, and on Windows the PDF readers, the ebook readers, the Kindle app and Word. Every other program is left alone: nothing in it starts a Lookup. Five Windows reading apps were tried and approved by hand (Acrobat, Foxit, the Kindle app, Thorium and Word); other well-known PDF and ebook readers count as reading apps without that check. The ones that come with the app make its **ready list**: the **tried** ones, then the **not tried** ones. The reader can turn a Windows reading app off, from the panel or in the main window, and can add another program they read in, from those with a window open. Unlike the sites turned off, these switches and added programs are settings of one PC: programs differ from one device to another. A Windows reading app is known by its program file ("FoxitPDFReader.exe").
 _Avoid_: reader (that is the person), supported program, any program
 
 **Expression**:

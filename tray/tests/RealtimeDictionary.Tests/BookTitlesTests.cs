@@ -82,9 +82,9 @@ public class BookTitlesTests
     public void A_tried_reading_app_gives_the_title_in_its_window_title_without_its_own_name(
         string programFile, string windowTitle, string? title)
     {
-        var app = ReadingApps.Tried[programFile];
+        var app = new ReadingApp(Path.GetFileNameWithoutExtension(programFile), programFile);
 
-        Assert.Equal(title, BookTitles.FromWindowTitle(new ReadingApp(app, programFile), windowTitle));
+        Assert.Equal(title, BookTitles.FromWindowTitle(app, windowTitle));
     }
 
     [Theory]

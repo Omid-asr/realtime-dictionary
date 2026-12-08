@@ -6,17 +6,19 @@ namespace RealtimeDictionary;
 /// <summary>
 /// The reader's settings for reading, each kept in the Notebook: the switches of how a Lookup
 /// starts (Pause, double-click, Dictionary Mode), the choices of how the app answers (the
-/// Explanation Language, the model, the text size), the sites turned off, and where the panel
-/// was left. The tray menu and the app's windows show and change them; the extension's pages
-/// follow a copy (<see cref="PageSettings"/>), and change a few of them
-/// (<see cref="PageSettingsChange"/>). Starting with Windows is a setting of the app, not of
-/// reading, and is not here.
+/// Explanation Language, the model, the text size), the sites turned off, where the panel was
+/// left, and the Windows reading apps the dictionary works in. The tray menu and the app's
+/// windows show and change them; the extension's pages follow a copy (<see cref="PageSettings"/>),
+/// and change a few of them (<see cref="PageSettingsChange"/>). Starting with Windows is a
+/// setting of the app, not of reading, and is not here.
 /// </summary>
-public sealed record ReaderSettings(LookupSwitches Switches, AppChoices Choices, SitesOff SitesOff, PanelPlace PanelPlace)
+public sealed record ReaderSettings(
+    LookupSwitches Switches, AppChoices Choices, SitesOff SitesOff, PanelPlace PanelPlace, ReadingSide.ReadingAppList ReadingApps)
 {
     /// <param name="others">The models the reader added, which the choice of model may name.</param>
     public static ReaderSettings Read(Notebook notebook, OtherModels others) =>
-        new(new LookupSwitches(notebook), new AppChoices(notebook, others), new SitesOff(notebook), new PanelPlace(notebook));
+        new(new LookupSwitches(notebook), new AppChoices(notebook, others), new SitesOff(notebook), new PanelPlace(notebook),
+            new ReadingSide.ReadingAppList(notebook));
 
     /// <summary>Raised after any of them changed, on the thread that changed it.</summary>
     public event Action? Changed
@@ -27,6 +29,7 @@ public sealed record ReaderSettings(LookupSwitches Switches, AppChoices Choices,
             Choices.Changed += value;
             SitesOff.Changed += value;
             PanelPlace.Changed += value;
+            ReadingApps.Changed += value;
         }
         remove
         {
@@ -34,6 +37,7 @@ public sealed record ReaderSettings(LookupSwitches Switches, AppChoices Choices,
             Choices.Changed -= value;
             SitesOff.Changed -= value;
             PanelPlace.Changed -= value;
+            ReadingApps.Changed -= value;
         }
     }
 

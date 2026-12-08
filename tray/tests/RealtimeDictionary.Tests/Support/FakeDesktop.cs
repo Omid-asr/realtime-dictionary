@@ -50,13 +50,16 @@ public sealed class FakeDesktop : IDesktop
     /// <param name="processId">The process of another window, for a second window of the same program; by default a process of its own.</param>
     /// <param name="title">The window's title; null for none.</param>
     /// <param name="documentName">The name UI Automation gives the window's Document element; null when it has none.</param>
+    /// <param name="asAdministrator">Whether its program runs as administrator, with more rights than the app.</param>
     public FakeWindow AddWindow(
-        string programFile, ScreenRect place, string? picture = null, int? processId = null, string? title = null, string? documentName = null)
+        string programFile, ScreenRect place, string? picture = null, int? processId = null, string? title = null, string? documentName = null,
+        bool asAdministrator = false)
     {
         var window = new FakeWindow(_nextHandle++, processId ?? _nextProcess++, programFile, place, picture)
         {
             Title = title,
             DocumentName = documentName,
+            AsAdministrator = asAdministrator,
         };
         lock (_windows) _windows.Insert(0, window);   // the newest window is in front
         return window;
@@ -185,6 +188,9 @@ public sealed class FakeDesktop : IDesktop
         static bool IsReply(JsonElement m, int id) => m.GetProperty("type").GetString() == "reply" && m.GetProperty("id").GetInt32() == id;
     }
 
+    /// <summary>Whether the app has its hooks on the mouse and the keyboard.</summary>
+    public bool Hooked => _listener is not null;
+
     private IHookListener Listener => _listener ?? throw new InvalidOperationException("The hooks aren't started.");
 
     public void StartHooks(IHookListener listener) => _listener = listener;
@@ -201,6 +207,18 @@ public sealed class FakeDesktop : IDesktop
 
     public string? ProgramFileOf(int processId) =>
         Find(w => w.ProcessId == processId) is { } window ? $@"C:\Programs\{window.ProgramFile}" : null;
+
+    public bool RunsAsAdministrator(int processId) => Find(w => w.ProcessId == processId)?.AsAdministrator ?? false;
+
+    /// <summary>The names programs give themselves, by their program files; one not here is named by its file, without ".exe".</summary>
+    public ConcurrentDictionary<string, string> ProgramNames { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public IReadOnlyList<OpenProgram> ProgramsWithWindows()
+    {
+        lock (_windows)
+            return [.. _windows.Where(w => !w.AsAdministrator).DistinctBy(w => w.ProgramFile.ToLowerInvariant())
+                .Select(w => new OpenProgram(w.ProgramFile, ProgramNames.GetValueOrDefault(w.ProgramFile) ?? Path.GetFileNameWithoutExtension(w.ProgramFile)))];
+    }
 
     public ScreenRect? PlaceOf(nint window) => Find(w => w.Handle == window)?.Place;
 
@@ -247,4 +265,7 @@ public sealed record FakeWindow(nint Handle, int ProcessId, string ProgramFile, 
 
     /// <summary>The name of the first Document element UI Automation finds in the window; null when it finds none.</summary>
     public string? DocumentName { get; init; }
+
+    /// <summary>Whether its program runs as administrator, with more rights than the app.</summary>
+    public bool AsAdministrator { get; init; }
 }

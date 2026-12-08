@@ -99,6 +99,9 @@ public interface IHookListener
 /// <param name="Window">The window's handle: the top-level window, not a part of it.</param>
 public readonly record struct DesktopWindow(nint Window, int ProcessId);
 
+/// <summary>A program with a window open: the name of its program file, and the name it gives itself, such as "Notepad".</summary>
+public readonly record struct OpenProgram(string ProgramFile, string Name);
+
 /// <summary>
 /// A picture of a window, and where on the screen it was. Its pixels cover that place: one to one
 /// with the screen's, or, for a window Windows stretches to the display scaling, as its program
@@ -187,6 +190,20 @@ public interface IDesktop
     /// doesn't say. It may take a moment, so it is never asked on the hooks' thread.
     /// </summary>
     string? ProgramFileOf(int processId);
+
+    /// <summary>
+    /// Whether a process runs with more rights than this app, as a program run as administrator
+    /// does: Windows then lets this app neither read its windows nor act in them. It may take a
+    /// moment, so it is never asked on the hooks' thread.
+    /// </summary>
+    bool RunsAsAdministrator(int processId);
+
+    /// <summary>
+    /// The programs with a window open now, on the screen or minimized on the taskbar, each once:
+    /// what the reader may add to the reading apps. It asks Windows of every window, which may
+    /// take a moment: never on the hooks' thread.
+    /// </summary>
+    IReadOnlyList<OpenProgram> ProgramsWithWindows();
 
     /// <summary>Where a window is on the screen; null when it is gone.</summary>
     ScreenRect? PlaceOf(nint window);

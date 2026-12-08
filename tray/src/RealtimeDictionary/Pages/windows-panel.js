@@ -29,6 +29,7 @@
 //   { type: 'drag', id }                            the reader pressed on the panel where it is no button
 //   { type: 'close', id }                           the reader clicked ✕
 //   { type: 'retry', id }                           the reader clicked "couldn't explain this"
+//   { type: 'turn-off', id }                        the reader clicked "Turn off in this program"
 //   { type: 'more' | 'another-meaning', id, lookupId }
 //   { type: 'timing', id, lookupId, firstWordsMs, firstViewMs }
 //   { type: 'light-up', id, spans }                 light up these places of the sentence, [start, length] each,
@@ -37,12 +38,10 @@
 /**
  * What the window adds to the extension's panel: it fills the window, which is as big as
  * the panel, so the panel's own frame, rounded corners and shadow go; the window has its own.
- * Past the height the window is given, the panel scrolls. A reading app is no site, so the
- * panel never offers to turn one off (panel.js offers it after every answer and notice).
+ * Past the height the window is given, the panel scrolls.
  */
 const WINDOW_PANEL_STYLES = `
   .panel { max-height: 100vh; border-radius: 0; box-shadow: none; }
-  [data-action="turn-off-site"] { display: none !important; }
 `;
 
 /**
@@ -79,7 +78,11 @@ window.chrome.webview.addEventListener('message', (/** @type {MessageEvent} */ {
     // What is sent about a Lookup no longer on show is not shown.
     if (!shown || shown.id !== data.id) return;
     if (data.type === 'close') closeLookup();
-    else if (data.type === 'reply') shown.read(data.event);
+    else if (data.type === 'reply') {
+      shown.read(data.event);
+      // As on a web page, once the answer has ended (a notice offers it of itself).
+      if (data.event?.type === 'end') shown.panel.offerTurnOff();
+    }
     else if (data.type === 'link-reply') readLinkEvent(shown, data.what, data.event);
     else if (data.type === 'placed') shown.around = null;
   }
@@ -109,7 +112,9 @@ function openLookup({ id, word, sentence, language, textSize, look, sinceClickMs
     onClosed: () => toTrayApp({ type: 'close', id }),
     onRetry: () => toTrayApp({ type: 'retry', id }),
     onMoved: () => {},
-    onTurnOff: () => {},
+    // A reading app is no site: the panel offers to turn off the program, and the tray app closes it.
+    onTurnOff: () => toTrayApp({ type: 'turn-off', id }),
+    turnOffIn: 'program',
     onDragStarts: () => toTrayApp({ type: 'drag', id }),
   });
   const styles = new CSSStyleSheet();

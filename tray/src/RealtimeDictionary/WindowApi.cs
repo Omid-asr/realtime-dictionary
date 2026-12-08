@@ -18,6 +18,12 @@ public sealed record SettingsChange(
 /// <summary>What the main window sends to turn the dictionary off on a site, by an address the reader typed, or back on.</summary>
 public sealed record SiteChange(string? Site);
 
+/// <summary>What the main window sends to turn a reading app on or off, by one of its program files.</summary>
+public sealed record ReadingAppSwitch(string? ProgramFile, bool? On);
+
+/// <summary>What the main window sends to add a program open now to the reading apps, or to remove one the reader added.</summary>
+public sealed record ReadingAppChange(string? ProgramFile);
+
 /// <summary>What the small window sends to open the main window; a null section is where it was.</summary>
 public sealed record MainWindowRequest(string? Section);
 
@@ -46,10 +52,12 @@ public sealed record MoveRequest(IReadOnlyList<Guid>? LookupIds, Guid? SourceId,
 /// <param name="onExitAsked">Called when the reader exits the app from the main window.</param>
 /// <param name="onOpenMainWindow">Called when the small window asks for the main window, on a section or null.</param>
 /// <param name="chooseFileToSave">Asks the reader where to save a file; null for cancelled.</param>
+/// <param name="desktop">The Windows desktop, which says what programs are open; null for none.</param>
+/// <param name="readsEnglish">Whether Windows can read English text, which the reading apps need.</param>
 internal sealed class WindowApi(
     ApiKeyStore keys, ModelsApi models, StartWithWindows startWithWindows, ReaderSettings settings, ModelAccess access,
     Notebook notebook, TimeProvider clock, Action? onExitAsked, Action<string?>? onOpenMainWindow,
-    Func<FileToSave, Task<string?>>? chooseFileToSave)
+    Func<FileToSave, Task<string?>>? chooseFileToSave, ReadingSide.IDesktop? desktop, bool readsEnglish)
 {
     /// <summary>How the two windows' pages begin, in Persian as they are written.</summary>
     private const string PersianPageStart = """<html lang="fa" dir="rtl">""";
@@ -106,7 +114,7 @@ internal sealed class WindowApi(
     };
 
     /// <summary>The main window's sections, as its page names them.</summary>
-    private static readonly HashSet<string> Sections = ["overview", "notebook", "lookup", "models", "panel", "sites", "app", "key"];
+    private static readonly HashSet<string> Sections = ["overview", "notebook", "lookup", "models", "panel", "sites", "apps", "app", "key"];
 
     /// <summary>
     /// The pages run only their own files and talk only to this app; nothing from the web is
@@ -162,6 +170,32 @@ internal sealed class WindowApi(
 
         app.MapPost("/app/api/sites/on", async (HttpContext context) =>
             await TrayServer.ReadAsync<SiteChange>(context) is { } change && settings.SitesOff.TurnOn(change.Site)
+                ? Results.Json(WindowSettings(), json)
+                : Results.BadRequest());
+
+        // The "Reading apps" section: a reading app's switch. 400 when no reading app on the list has that program.
+        app.MapPost("/app/api/reading-apps/switch", async (HttpContext context) =>
+            await TrayServer.ReadAsync<ReadingAppSwitch>(context) is { On: { } on } change && settings.ReadingApps.Switch(change.ProgramFile, on)
+                ? Results.Json(WindowSettings(), json)
+                : Results.BadRequest());
+
+        // "Add a program": the programs with a window open now that the reader may add, A to Z by their names.
+        app.MapGet("/app/api/reading-apps/open", () => Results.Json(new
+        {
+            programs = ProgramsToAdd().Select(program => new { programFile = program.ProgramFile, name = program.Name }),
+        }, json));
+
+        // A program chosen there is added. 400 when it isn't open now, or may not be added.
+        app.MapPost("/app/api/reading-apps/add", async (HttpContext context) =>
+            await TrayServer.ReadAsync<ReadingAppChange>(context) is { ProgramFile: { } chosen }
+            && ProgramsToAdd().FirstOrDefault(open => open.ProgramFile.Equals(chosen, StringComparison.OrdinalIgnoreCase)) is { ProgramFile: not null } program
+            && settings.ReadingApps.Add(program)
+                ? Results.Json(WindowSettings(), json)
+                : Results.BadRequest());
+
+        // A program the reader added is removed with its ✕. 400 when the reader added no such program.
+        app.MapPost("/app/api/reading-apps/remove", async (HttpContext context) =>
+            await TrayServer.ReadAsync<ReadingAppChange>(context) is { } change && settings.ReadingApps.Remove(change.ProgramFile)
                 ? Results.Json(WindowSettings(), json)
                 : Results.BadRequest());
 
@@ -409,6 +443,12 @@ internal sealed class WindowApi(
     private static IEnumerable<int[]> Pairs(IEnumerable<(int Start, int Length)> spans) =>
         spans.Select(span => new[] { span.Start, span.Length });
 
+    /// <summary>The programs with a window open now that the reader may add to the reading apps, A to Z by their names.</summary>
+    private IEnumerable<ReadingSide.OpenProgram> ProgramsToAdd() =>
+        (desktop?.ProgramsWithWindows() ?? [])
+            .Where(program => settings.ReadingApps.MayAdd(program.ProgramFile))
+            .OrderBy(program => program.Name, StringComparer.CurrentCultureIgnoreCase);
+
     /// <summary>The settings as the windows show them: the reader's settings, and the app's own.</summary>
     private object WindowSettings()
     {
@@ -428,6 +468,20 @@ internal sealed class WindowApi(
             textSize = chosen.TextSize,
             sitesOff = settings.SitesOff.Now,
             panelMoved = settings.PanelPlace.IsMoved,
+            readingApps = settings.ReadingApps.Now.Select(app => new
+            {
+                name = app.Name,
+                programs = app.Programs,
+                group = app.Group switch
+                {
+                    ReadingSide.ReadingAppGroup.Tried => "tried",
+                    ReadingSide.ReadingAppGroup.NotTried => "not-tried",
+                    ReadingSide.ReadingAppGroup.Added => "added",
+                    _ => throw new System.Diagnostics.UnreachableException(),
+                },
+                on = app.On,
+            }),
+            readsEnglish,
         };
     }
 

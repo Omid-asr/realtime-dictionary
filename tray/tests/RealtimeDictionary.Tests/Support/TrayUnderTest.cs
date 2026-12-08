@@ -73,7 +73,7 @@ public sealed class TrayUnderTest : IAsyncDisposable
     /// <param name="startCommand">What the app asks Windows to run at sign-in; null for a copy that can't start on its own.</param>
     public static async Task<TrayUnderTest> StartAsync(
         string? apiKey = TestApiKey, IReadOnlyList<int>? ports = null, bool realClaude = false,
-        string? startCommand = TestStartCommand, bool desktop = false)
+        string? startCommand = TestStartCommand, bool desktop = false, bool englishText = true)
     {
         var tray = new TrayUnderTest();
         if (desktop) tray.Desktop = new FakeDesktop();
@@ -97,6 +97,8 @@ public sealed class TrayUnderTest : IAsyncDisposable
             },
             Desktop = tray.Desktop,
         };
+        // A PC whose Windows has no English text recognition installed.
+        if (!englishText) tray._options = tray._options with { EnglishTextRecognition = () => null };
         try
         {
             for (var tries = 1; ; tries++)
