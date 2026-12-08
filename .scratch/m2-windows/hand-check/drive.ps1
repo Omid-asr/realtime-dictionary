@@ -50,13 +50,28 @@ public static class Drive
 
     public static void Button(bool down) { var input = new INPUT { type = 0 }; input.u.mi.dwFlags = down ? LeftDown : LeftUp; Send(input); }
 
-    /// With its scan code too: without one, Thorium's shortcuts (Ctrl+F11) never fire.
+    /// One notch of the wheel where the pointer is: 120 away from the reader (up), -120 towards (down).
+    public static void Wheel(int delta) { var input = new INPUT { type = 0 }; input.u.mi.dwFlags = 0x0800; input.u.mi.mouseData = unchecked((uint)delta); Send(input); }
+
+    /// A part of the screen at its own size, in screen pixels.
+    public static void ScreenshotPart(string path, int x, int y, int width, int height)
+    {
+        using (var picture = new Bitmap(width, height))
+        {
+            using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(x, y, 0, 0, new Size(width, height));
+            picture.Save(path, ImageFormat.Png);
+        }
+    }
+
+    /// With its scan code too: without one, Thorium's shortcuts (Ctrl+F11) never fire. The arrows,
+    /// Page Up, Page Down, Home, End, Insert and Delete are sent as the extended keys they are:
+    /// without that, Chromium apps (Thorium) take them for the number pad's keys.
     public static void Key(ushort vk, bool down)
     {
         var input = new INPUT { type = 1 };
         input.u.ki.wVk = vk;
         input.u.ki.wScan = (ushort)MapVirtualKey(vk, 0);
-        input.u.ki.dwFlags = down ? 0 : KeyUp;
+        input.u.ki.dwFlags = (down ? 0 : KeyUp) | (vk >= 0x21 && vk <= 0x28 || vk == 0x2D || vk == 0x2E ? 0x1u : 0u);
         Send(input);
     }
 
