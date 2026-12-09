@@ -85,12 +85,13 @@ public sealed class TextRecognition
     /// </summary>
     /// <param name="box">A part of the picture's place on the screen.</param>
     /// <param name="textHeight">The height text recognition read last in this window's text; null before any.</param>
-    public static int ScaleIn(ScreenPicture picture, ScreenRect box, double? textHeight)
+    /// <returns>With the scale, the ink height of the box's lines, in screen pixels: as their ink says, else as the text height says, else as text read ×3 would be.</returns>
+    public static (int Scale, double InkHeight) ScaleIn(ScreenPicture picture, ScreenRect box, double? textHeight)
     {
         var inkHeight = Columns.Around(picture, box.Middle, box).InkHeight;
         var scale = ScaleFor(inkHeight is { } ink ? ink / InkPerTextHeight : textHeight);
         while (scale > 1 && Math.Max(box.Width, box.Height) * scale > OcrEngine.MaxImageDimension) scale--;
-        return scale;
+        return (scale, inkHeight ?? (textHeight ?? 12) * InkPerTextHeight);
     }
 
     /// <summary>
@@ -100,18 +101,24 @@ public sealed class TextRecognition
     private const int BoxMargin = 40;
 
     /// <summary>The lines read in a part of the picture, with their boxes on the screen.</summary>
-    public Task<IReadOnlyList<ReadLine>> ReadAsync(ScreenPicture picture, ScreenRect area, int scale) => ReadAsync(picture, area, scale, margin: 0);
+    public Task<IReadOnlyList<ReadLine>> ReadAsync(ScreenPicture picture, ScreenRect area, int scale) => ReadAsync(picture, area, scale, margin: 0, groundReach: 0);
 
     /// <summary>
     /// The lines read in a box the reader dragged, with their boxes on the screen: the box's part
     /// of the picture alone, with some of the page's own colour round it, so the text at its edges
     /// is read as well as text in the open.
     /// </summary>
-    public Task<IReadOnlyList<ReadLine>> ReadBoxAsync(ScreenPicture picture, ScreenRect box, int scale) => ReadAsync(picture, box, scale, BoxMargin);
+    /// <param name="evenGroundFor">
+    /// The ink height of the box's lines, in screen pixels, to make the ground behind its text one
+    /// colour first (<see cref="EvenGround"/>); null to read the picture as it is.
+    /// </param>
+    public Task<IReadOnlyList<ReadLine>> ReadBoxAsync(ScreenPicture picture, ScreenRect box, int scale, double? evenGroundFor = null) =>
+        ReadAsync(picture, box, scale, BoxMargin, evenGroundFor is { } ink ? EvenGround.ReachFor(ink * scale) : 0);
 
     /// <summary>The lines read in a part of the picture, enlarged, with their boxes on the screen.</summary>
     /// <param name="margin">How much of the part's commonest edge colour is put round it, in the enlarged picture's pixels.</param>
-    private async Task<IReadOnlyList<ReadLine>> ReadAsync(ScreenPicture picture, ScreenRect area, int scale, int margin)
+    /// <param name="groundReach">The reach of <see cref="EvenGround"/> in the enlarged picture's pixels; 0 to leave the ground as it is.</param>
+    private async Task<IReadOnlyList<ReadLine>> ReadAsync(ScreenPicture picture, ScreenRect area, int scale, int margin, int groundReach)
     {
         var part = Rectangle.Intersect(
             new Rectangle(area.Left - picture.Place.Left, area.Top - picture.Place.Top, area.Width, area.Height),
@@ -126,6 +133,7 @@ public sealed class TextRecognition
             drawing.PixelOffsetMode = PixelOffsetMode.Half;
             drawing.DrawImage(picture.Pixels, new Rectangle(margin, margin, part.Width * scale, part.Height * scale), part, GraphicsUnit.Pixel);
         }
+        if (groundReach > 0) EvenGround.Apply(enlarged, groundReach);
 
         using var bitmap = SoftwareBitmapOf(enlarged);
         var result = await _engine.RecognizeAsync(bitmap);

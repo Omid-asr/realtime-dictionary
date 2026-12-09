@@ -114,6 +114,46 @@ public class ReadingAppBoxTests
         Assert.Empty(desktop.CopiesSent);
     }
 
+    /// <summary>
+    /// A paragraph on page 6 in Foxit at 150%, selected from the start of its first line's text
+    /// (after the indent) to the end of its last, as the real Foxit drew it with a locked PDF.
+    /// </summary>
+    private const string SelectedParagraph =
+        "\"Not at all. The 'G' with the small 't' stands for 'Gesellschaft,' which is the German for 'Company.' It is a " +
+        "customary contraction like our 'Co.' 'P,' of course, stands for 'Papier.' Now for the 'Eg.' Let us glance at our " +
+        "Continental Gazetteer.\" He took down a heavy brown volume from his shelves. \"Eglow, Eglonitz—here we are, " +
+        "Egria. It is in a German-speaking country—in Bohemia, not far from Carlsbad. 'Remarkable as being the scene " +
+        "of the death of Wallenstein, and for its numerous glass-factories and paper-mills.' Ha, ha, my boy, what do you " +
+        "make of that?\" His eyes sparkled, and he sent up a great blue triumphant cloud from his cigarette.";
+
+    /// <summary>
+    /// The reader Ctrl+clicked a selection that couldn't be copied, and drags a box round it: the
+    /// selection's colour, behind only part of the first and last lines, made text recognition
+    /// drop the first line's tall letters and run the last line's words together. Read on an even
+    /// ground, it is the paragraph as printed.
+    /// </summary>
+    [ReadsTextFact]
+    public async Task A_box_over_a_selection_is_read_as_printed()
+    {
+        var tray = await TrayUnderTest.StartAsync(apiKey: TrayUnderTest.TestApiKey, desktop: true);
+        await using var _ = tray;
+        var desktop = tray.Desktop!;
+        var place = new ScreenRect(100, 50, 100 + 1820, 50 + 420);
+        desktop.AddWindow("FoxitPDFReader.exe", place, FakeDesktop.Picture("foxit-page-6-selected-at-150.png"));
+        await PointerOverAsync(tray, place.Left + 900, place.Top + 200);
+        tray.Claude.PlayBack(InPersian);
+
+        desktop.Key(FakeDesktop.LeftCtrl, down: true);
+        desktop.Mouse(MouseAction.LeftDown, place.Left + 87, place.Top + 86);
+        desktop.MoveTo(place.Left + 900, place.Top + 200);
+        desktop.MoveTo(place.Left + 1741, place.Top + 325);
+        desktop.Mouse(MouseAction.LeftUp, place.Left + 1741, place.Top + 325);
+        desktop.Key(FakeDesktop.LeftCtrl, down: false);
+        await desktop.ReplyAsync(id: 1);
+
+        Assert.Equal(SelectedParagraph, TextSent(tray));
+    }
+
     /// <summary>A box over the page's empty margin: one line in the panel, and nothing asked.</summary>
     [ReadsTextFact]
     public async Task A_box_with_no_text_gets_its_line_and_no_call()

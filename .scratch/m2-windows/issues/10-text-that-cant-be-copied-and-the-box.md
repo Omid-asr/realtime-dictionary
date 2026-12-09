@@ -4,7 +4,7 @@
 
 **Blocked by:** 09 Translation in the reading apps.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] **The line:** a copy that is refused or brings only a picture opens the panel with the one line «این متن کپی نمی‌شود. کلید Ctrl را نگه دارید و دور آن کادری بکشید.» / "This text can't be copied. Hold Ctrl and drag a box around it.", in the Explanation Language, and nothing else. No model call.
 - [x] **The box:** Ctrl held, a press that moves more than a few pixels before its release is a box, not a click. A thin outline follows the pointer in a click-through, topmost window that never takes focus. Esc while dragging cancels it. A drag too small to be a box counts as a Ctrl+click.
@@ -19,10 +19,10 @@
 
 For the agent, on the real programs:
 
-- [ ] A PDF that forbids copying, in Acrobat and Foxit: the line, then a box around a paragraph, then its Translation.
-- [ ] A scanned page: the line, then the box.
-- [ ] A picture with text in Word: the line, then the box.
-- [ ] A box over empty margin: the "no text" line.
+- [x] A PDF that forbids copying, in Acrobat and Foxit: the line, then a box around a paragraph, then its Translation.
+- [x] A scanned page: the line, then the box.
+- [x] A picture with text in Word: the line, then the box.
+- [x] A box over empty margin: the "no text" line.
 
 ## Comments
 
@@ -64,3 +64,52 @@ Known weaknesses:
 The review (standards and spec, side by side) asked for, and got: the box's drag in a class of its own, as `CtrlTaps` and `SelectionSigns` are; the drag distance shared with `SelectionSigns`; the two overlay windows on one base; the text-height and line-pitch rules each in one place; U+FFFC named. It noted, and the comments above now say: Esc swallowed while dragging, the indented-line paragraph rule, the box's enlargement order, and the box judged where it is let go. The tray tests: 827 passed, 1 skipped (the real Claude); the Notebook's speed test was over its limit once in the full run while the PC was busy with the others, and passed alone.
 
 For the hand checks: `locked-sherlock.pdf` (AES-128, copying forbidden) and `scanned-page.pdf` (page 6 as a picture only) are in the session's scratchpad; make them again with pypdf and Pillow if it was cleared. `word-test.docx` is made by `hand-check/word/make-word-test.js`, and `word-select-picture.js` in the scratchpad opens it in a Word of its own with the picture selected.
+
+**2026-12-09, the hand checks, resolved.**
+
+The checks ran on a trial copy (`tray/install.ps1 -TrialDataFolder`), with `RTD_READING_LOG=1`. The reader was at the PC, and the agent drove the apps with sent input and screenshots. The reader's own copy of the app was exited meanwhile, and installed again with this build at the end. The material was the scratchpad's `locked-sherlock.pdf` (page 6), `scanned-page.pdf` and `word-test.docx`.
+
+What each check gave:
+- **The locked PDF in Acrobat** (Acrobat Reader, 64-bit):
+  - A paragraph was selected, and a Ctrl+click on «peculiar» in it gave "copied in 1027 ms: nothing came", then the line.
+  - A box round the paragraph (1278×154) read 5 lines, 479 characters, and its Translation came.
+- **The locked PDF in Foxit** (page 6 at 150%, with its Select tool):
+  - The line came, as in Acrobat.
+  - A box round the selected paragraph gave a Translation that was wrong in its first and last lines. Foxit draws its selection's blue behind only part of the first line (selected from its middle) and of the last, with the page's white round it. Windows' text recognition read the first line as "ompany. It IS ot at a . Wit e sima t stan s…", and ran the last line's words together ("Hiseyessparkled,andhesentupa…"). The same paragraph, not selected, is read without a fault.
+  - **Fixed:** `ReadingSide/EvenGround.cs` makes the ground behind the text white before it is read: a closing on lightness gives the ground under each pixel, and each pixel becomes its lightness over its ground's. A box is now read twice, as it is and on an even ground, and the reading with more words the spell checker knows is taken. An even ground alone would lose light text on a dark part of a box, such as a picture's.
+  - A new test, `A_box_over_a_selection_is_read_as_printed`, reads a box over the real Foxit picture (`foxit-page-6-selected-at-150.png`, the page alone, cut from Foxit's window picture). It failed before the fix.
+  - After the fix: "read a box of 1654×239 ×1 on an even ground … 6 lines, 647 characters", and the Translation was right throughout.
+  - Acrobat's box had been over a selection too, and had lost a letter or two at some line ends ("th entence", "hav tten"). The Translation got past them. On the same picture, the even ground has those letters, and drops one em dash.
+- **The scanned page:**
+  - In Acrobat, a drag over the page selects a rectangle of the picture. A Ctrl+click on «which» in it gave "copied in 1132 ms: no text", then the line.
+  - A box round a paragraph there (2542×126) read 2 lines, 137 characters, and its Translation came.
+  - In Foxit, a drag over the picture with the Select tool selects nothing. A Ctrl+click after it was a Lookup of «which», read off the screen, not the line ("a selection seen; "which" isn't on a selection's colour").
+  - A click in Foxit selects the whole picture in blue, but a click is no sign of a selection, so a Ctrl+click after it was the same Lookup. Both are as the spec says, and the reader gets the word's meaning.
+- **A picture in Word** (`word-test.docx`, in a Word of its own, its picture of a page selected through Word's own objects):
+  - A Ctrl+click on the picture gave the line at once, with no copy.
+  - A box over two paragraphs in the picture was read ×2: 4 lines, 300 characters. Its Translation came in two paragraphs.
+  - After the Ctrl+click, Word's Layout Options flyout was open beside the picture. Why wasn't looked into.
+- **A box over empty margin** (116×370, the scanned page's left margin in Acrobat): 0 lines read, and the line «در این کادر متنی پیدا نشد.».
+
+The panel:
+- The two lines came with nothing else but the panel's footer.
+- After a box, the panel kept clear of it: at the window's top left in Acrobat, and its top right in Word.
+- In Foxit, the line's panel opened over the selected paragraph. The box dragged over the panel still read the page, since the window's picture doesn't have the panel in it.
+
+Times:
+- Reading a box, with both readings: 18–95 ms. The first box after the trial copy started took 537 ms, with the first text recognition since the start.
+- A copy that brings nothing took about 1 s before the line came (the wait for a copy).
+
+Known weaknesses:
+- Every box is now read twice: one more pass of text recognition, 18–95 ms on these boxes.
+- The Ctrl+click's own reading on Foxit's selection ran words together too («small't'standsfor'Gesellscha»). Here it only had to tell that the word is on the selection, which it did. A Lookup on a word in a coloured highlight in Foxit could be misread the same way; not seen (ticket 09's highlights were in Acrobat and the Kindle app). The even ground is only for a box.
+- In Foxit, a scanned page never gets the line (above).
+
+The tests:
+- `dotnet test tray`: 828 passed, 1 skipped (the real Claude).
+- `ReadingAppBoxTests` now has 7 tests.
+
+Left on the reader's PC:
+- Acrobat and Foxit are closed; the reader had closed Foxit meanwhile. Foxit's Hand tool is back.
+- The test Word closed itself. The reader's own Word document wasn't touched.
+- The reader's own copy of the app is installed again with this build, and running.

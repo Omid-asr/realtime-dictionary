@@ -676,17 +676,37 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         {
             var timer = Stopwatch.StartNew();
             var picture = taken.Picture;
-            var scale = TextRecognition.ScaleIn(picture, area, TextHeightIn(spot.Window));
+            var (scale, inkHeight) = TextRecognition.ScaleIn(picture, area, TextHeightIn(spot.Window));
             var lines = await _text.ReadBoxAsync(picture, area, scale);
+            // A selection's colour behind some of the text, and the page's own round it, can make
+            // text recognition misread the lines where the colours meet. The box is read again on
+            // an even ground, and the reading with more words the spell checker knows is taken: an
+            // even ground would lose light text on a dark part of the box (a picture's).
+            var onEvenGround = await _text.ReadBoxAsync(picture, area, scale, evenGroundFor: inkHeight);
+            var even = KnownWords(onEvenGround) > KnownWords(lines);
+            if (even) lines = onEvenGround;
             NoteTextHeight(spot.Window, lines);
             text = PrintedText.Paragraphs(lines, _spelling is { } spelling ? spelling.Knows : null);
-            Log($"{spot.App.Name}: read a box of {area.Width}×{area.Height} ×{scale} in {timer.ElapsedMilliseconds} ms, {lines.Count} lines, {text.Length} characters");
+            Log($"{spot.App.Name}: read a box of {area.Width}×{area.Height} ×{scale}{(even ? " on an even ground" : "")} in {timer.ElapsedMilliseconds} ms, {lines.Count} lines, {text.Length} characters");
             // As wide as the column of text it is in, as for a selection.
             clicked = clicked with { Column = Widened(around, TextRecognition.AreaAround(picture, area.Middle, null).Column) };
         }
         if (!text.Any(PrintedText.IsLatinLetter)) return Show(new LineAsked(ExplainEvent.NoTextInBox), spot.Window, spot.App, clicked, clickedAt);
         return await TranslateAsync(spot, text, clicked, bookTitle, clickedAt);
     }
+
+    /// <summary>
+    /// How many words of two letters or more were read, the punctuation round each set aside,
+    /// that the spell checker knows (without one, all of them): two words run together, or a
+    /// word with letters missing, is none.
+    /// </summary>
+    private int KnownWords(IReadOnlyList<ReadLine> lines) => lines
+        .SelectMany(line => line.Words)
+        .Select(word => word.Text.AsSpan().Trim(NotLetters).ToString())
+        .Count(word => word.Count(PrintedText.IsLatinLetter) >= 2 && _spelling?.Knows(word) != false);
+
+    /// <summary>What is set aside round a word read, to ask the spell checker about it.</summary>
+    private static readonly string NotLetters = "\"'‘’“”«»()[]{}.,;:!?-–—…*/";
 
     /// <summary>The word pointed at and its sentence, as read in a reading app's window, and where they are on the screen.</summary>
     /// <param name="Clicked">Where its word, sentence and column are on the screen.</param>
