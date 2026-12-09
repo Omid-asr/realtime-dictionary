@@ -22,6 +22,7 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     private Ui.PanelWindow? _panel;
     private Ui.HighlightWindow? _highlight;
     private Ui.NoticeWindow? _notice;
+    private Ui.BoxWindow? _box;
 
     /// <summary>The threads the hooks are called on, through their message loops; null while there are no hooks.</summary>
     private LoopThread? _hooks, _windowEvents;
@@ -39,6 +40,9 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     /// <summary>The notice window's handle, which the window events leave out too.</summary>
     private nint _noticeWindow;
 
+    /// <summary>The box's window's handle, which the window events leave out too.</summary>
+    private nint _boxWindow;
+
     private const uint EventForeground = 0x0003, EventMinimizeStart = 0x0016, EventDestroy = 0x8001, EventLocationChange = 0x800B;
     /// <summary>
     /// WINEVENT_OUTOFCONTEXT: told through the message loop of the thread that asked, for every
@@ -50,7 +54,7 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     /// <param name="windowThread">A control of the app's window thread: the panel window is made and used there.</param>
     public WindowsDesktop(System.Windows.Forms.Control windowThread) => _windowThread = windowThread;
 
-    /// <summary>Makes the panel window, hidden, with its page loading, the highlight's and the notice's; on the window thread, once the server listens.</summary>
+    /// <summary>Makes the panel window, hidden, with its page loading, the highlight's, the notice's and the box's; on the window thread, once the server listens.</summary>
     public void StartPanel(TrayServer server, string dataFolder) => OnWindowThread(() =>
     {
         _panel = new Ui.PanelWindow(server, dataFolder);
@@ -60,6 +64,8 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
         Volatile.Write(ref _highlightWindow, _highlight.Handle);
         _notice = new Ui.NoticeWindow();
         Volatile.Write(ref _noticeWindow, _notice.Handle);
+        _box = new Ui.BoxWindow();
+        Volatile.Write(ref _boxWindow, _box.Handle);
         _ = _panel.StartAsync();
     });
 
@@ -97,6 +103,27 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     public void HideHighlight() => LaterOnWindowThread(() => _highlight?.HideHighlight());
 
     public void ShowNotice(PointerNotice notice) => LaterOnWindowThread(() => _notice?.ShowNotice(notice));
+
+    /// <summary>Where the box's outline is to stand now; null for hidden. Only the latest counts: the pointer moves it far more often than it can be drawn.</summary>
+    private StrongBox<ScreenRect>? _boxWanted;
+    private int _boxChangeWaiting;
+
+    public void ShowBox(ScreenRect place) => WantBox(new StrongBox<ScreenRect>(place));
+
+    public void HideBox() => WantBox(null);
+
+    /// <summary>Asks the window thread to put the box's outline where it is wanted now, unless it has been asked already and hasn't done so yet.</summary>
+    private void WantBox(StrongBox<ScreenRect>? wanted)
+    {
+        Volatile.Write(ref _boxWanted, wanted);
+        if (Interlocked.Exchange(ref _boxChangeWaiting, 1) == 1) return;
+        LaterOnWindowThread(() =>
+        {
+            Interlocked.Exchange(ref _boxChangeWaiting, 0);
+            if (Volatile.Read(ref _boxWanted) is { } place) _box?.Outline(place.Value);
+            else _box?.HideBox();
+        });
+    }
 
     private void OnWindowThread(Action action)
     {
@@ -303,7 +330,8 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
     {
         // OBJID_WINDOW, CHILDID_SELF: the window itself, not a part of it (the pointer's moves are told of too, with no window).
         if (window == 0 || part != 0 || child != 0 || _listener is not { } listener) return;
-        if (window == Volatile.Read(ref _panelWindow) || window == Volatile.Read(ref _highlightWindow) || window == Volatile.Read(ref _noticeWindow)) return;
+        if (window == Volatile.Read(ref _panelWindow) || window == Volatile.Read(ref _highlightWindow) || window == Volatile.Read(ref _noticeWindow)
+            || window == Volatile.Read(ref _boxWindow)) return;
         try
         {
             switch (kind)
@@ -658,6 +686,7 @@ public sealed class WindowsDesktop : IDesktop, IDisposable
             _panel?.Dispose();
             _highlight?.Dispose();
             _notice?.Dispose();
+            _box?.Dispose();
         });
     }
 

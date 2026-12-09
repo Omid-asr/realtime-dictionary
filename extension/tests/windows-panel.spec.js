@@ -399,6 +399,32 @@ test.describe('a Translation of text selected in a reading app', () => {
     await expect(panel(page).locator('[data-field="notice"]')).toHaveText('This text is too long to translate at once. Select a shorter part.');
   });
 
+  /** The lines of text that can't be copied, and of a box with none, as the reader reads them in each language. */
+  const BOX_LINES = {
+    Persian: {
+      'cant-be-copied': 'این متن کپی نمی‌شود. کلید Ctrl را نگه دارید و دور آن کادری بکشید.',
+      'no-text-in-box': 'در این کادر متنی پیدا نشد.',
+    },
+    English: {
+      'cant-be-copied': "This text can't be copied. Hold Ctrl and drag a box around it.",
+      'no-text-in-box': 'No text found in this box.',
+    },
+  };
+
+  for (const [language, lines] of Object.entries(BOX_LINES)) {
+    for (const [kind, line] of Object.entries(lines)) {
+      test(`the ${kind} line in ${language}, in place of a Translation, with nothing to click`, async ({ page }) => {
+        await fromTray(page, { ...OPEN_TRANSLATION, language }, reply({ type: 'notice', kind }));
+
+        const notice = panel(page).locator('[data-field="notice"]');
+        await expect(notice).toHaveText(line);
+        await expect(notice).toHaveCSS('direction', language === 'English' ? 'ltr' : 'rtl');
+        await expect(notice).not.toHaveAttribute('data-action', 'retry');
+        await expect(panel(page).locator('[data-field="translation"]')).toBeEmpty();
+      });
+    }
+  }
+
   test('a Lookup after it opens as a Lookup again', async ({ page }) => {
     await fromTray(page, OPEN_TRANSLATION, ...TRANSLATED.map(reply));
 

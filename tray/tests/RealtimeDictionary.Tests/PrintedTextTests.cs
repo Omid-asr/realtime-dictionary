@@ -92,6 +92,21 @@ public class PrintedTextTests
         Assert.Equal("I passed the well-remembered door in the dark.", compound?.Sentence);
     }
 
+    [SpellsFact]
+    public void A_boxs_paragraph_joins_a_word_broken_at_a_line_end_and_a_compound_keeps_its_hyphen()
+    {
+        ReadLine[] lines =
+        [
+            Line("At the end the systems operate with con-"),
+            Line("siderably greater nuance. I passed the well-", row: 1),
+            Line("remembered door in the dark.", row: 2),
+        ];
+
+        Assert.Equal(
+            "At the end the systems operate with considerably greater nuance. I passed the well-remembered door in the dark.",
+            PrintedText.Paragraphs(lines, Spelling!.Knows));
+    }
+
     [Fact]
     public void A_stretch_of_the_sentence_is_found_on_the_screen_a_word_broken_at_a_line_end_in_two_pieces()
     {

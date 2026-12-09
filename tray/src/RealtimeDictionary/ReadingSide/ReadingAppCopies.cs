@@ -9,6 +9,9 @@ namespace RealtimeDictionary.ReadingSide;
 /// <remarks>Each copy waits on the reader's keys and on the reading app: never on the hooks' thread.</remarks>
 internal sealed class ReadingAppCopies(IDesktop desktop, Action<string> log)
 {
+    /// <summary>What a copy brought: its text; null when it brought none (nothing came: the reading app refused it, or only a picture came).</summary>
+    public sealed record Copied(string? Text);
+
     /// <summary>How long the reader's keys are waited for: Ctrl, held for the click, is let go a moment after it. Past it, there is no copy.</summary>
     private static readonly TimeSpan KeysWait = TimeSpan.FromSeconds(2);
 
@@ -27,11 +30,12 @@ internal sealed class ReadingAppCopies(IDesktop desktop, Action<string> log)
     private static readonly TimeSpan LookEvery = TimeSpan.FromMilliseconds(15);
 
     /// <summary>
-    /// The text a copy in a reading app's window gives; null when nothing came (the reading app
-    /// refused, or Windows wouldn't bring it to the front), or what came holds no text (a picture),
-    /// or the reader still held a key that would make Ctrl+C another shortcut.
+    /// What a copy in a reading app's window brings: its text, or none when nothing came (the
+    /// reading app refused) or what came holds no text (a picture). Null when no copy could be
+    /// made: the reader still held a key that would make Ctrl+C another shortcut, another program
+    /// held the clipboard, or Windows wouldn't bring the reading app to the front.
     /// </summary>
-    public async Task<string?> CopyAsync(DesktopWindow window, string app)
+    public async Task<Copied?> CopyAsync(DesktopWindow window, string app)
     {
         var waiting = System.Diagnostics.Stopwatch.StartNew();
         if (!await WaitAsync(() => !desktop.AnyModifierDown(), KeysWait))
@@ -57,7 +61,7 @@ internal sealed class ReadingAppCopies(IDesktop desktop, Action<string> log)
             if (came) await WaitUntilQuietAsync();
             var text = came ? desktop.ReadClipboard()?.Text : null;
             log($"{app}: copied in {waiting.ElapsedMilliseconds} ms: {(!came ? "nothing came" : text is null ? "no text" : $"{text.Length} characters")}");
-            return text;
+            return new Copied(text);
         }
         finally
         {

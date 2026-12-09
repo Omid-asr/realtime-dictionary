@@ -190,10 +190,7 @@ public static class PrintedText
                 if (w == 0 && tokens.Count > 0 && tokens[^1].EndsInBreak)
                 {
                     var broken = tokens[^1];
-                    var joined = broken.Text[..^1] + read.Text;
-                    // Mended first, so a misread broken word ("Gen-" "nan") is joined, not kept as two known halves.
-                    var keepsHyphen = knows is not null && !Misreads.AllKnown(Misreads.Mend(joined, knows), knows) && Misreads.AllKnown(broken.Text + read.Text, knows);
-                    if (keepsHyphen) joined = broken.Text + read.Text;
+                    var (joined, keepsHyphen) = JoinedAtLineEnd(broken.Text, read.Text, knows);
                     // The hyphen at the line end is drawn, though the word read on leaves it out.
                     var brokenPiece = broken.Pieces[0] with { Holds = broken.Text.Length - (keepsHyphen ? 0 : 1) };
                     tokens[^1] = new Token(joined, [brokenPiece, piece], EndsInBreak: false);
@@ -240,6 +237,102 @@ public static class PrintedText
             before.Length > ContextLength ? before[^ContextLength..] : before,
             after.Length > ContextLength ? after[..ContextLength] : after,
             place);
+    }
+
+    /// <summary>
+    /// A word broken by a hyphen at a line end ("con-"), joined again with its rest on the next
+    /// line ("siderably"); a compound broken at its own hyphen ("well-" "remembered") keeps it,
+    /// when the spell checker knows its halves and not the word joined. Mended first, so a
+    /// misread broken word ("Gen-" "nan") is joined, not kept as two known halves.
+    /// </summary>
+    private static (string Joined, bool KeepsHyphen) JoinedAtLineEnd(string broken, string rest, Func<string, bool>? knows)
+    {
+        var keepsHyphen = knows is not null
+            && !Misreads.AllKnown(Misreads.Mend(broken[..^1] + rest, knows), knows) && Misreads.AllKnown(broken + rest, knows);
+        return (keepsHyphen ? broken + rest : broken[..^1] + rest, keepsHyphen);
+    }
+
+    /// <summary>
+    /// The text read in a box the reader dragged, as it was printed: column by column, left to
+    /// right, each paragraph's lines joined into one (a word broken by a hyphen at a line end
+    /// joined again, misread words mended), and an empty line between paragraphs. A paragraph
+    /// ends where a line is set apart (a line pitch more than 1.2 times the column's usual one), a
+    /// line of another text size comes (a heading), or a line after a sentence's end is indented.
+    /// Empty when nothing was read.
+    /// </summary>
+    /// <param name="lines">What was read in the box, with its boxes on the screen.</param>
+    /// <param name="knows">Whether Windows' spell checker knows a word, when there is one: misread words are mended (<see cref="Misreads"/>).</param>
+    public static string Paragraphs(IReadOnlyList<ReadLine> lines, Func<string, bool>? knows = null)
+    {
+        var paragraphs = new List<string>();
+        foreach (var column in ColumnsOf(Segments(lines)))
+        {
+            var lineHeight = Median(column.Select(s => s.Height));
+            var pitch = UsualPitch(column, lineHeight);
+            var left = column.Min(s => s.Left);
+            var paragraph = new List<Segment> { column[0] };
+            foreach (var line in column.Skip(1))
+            {
+                var before = paragraph[^1];
+                var setApart = SetApart(line.Top - before.Bottom, line.Top - before.Top, lineHeight, pitch);
+                var indented = line.Left - left > 0.8 * line.WordHeight && EndsSentence(before.Words[^1].Text);
+                if (setApart || indented || OtherSize(line, before))
+                {
+                    paragraphs.Add(Joined(paragraph, knows));
+                    paragraph = [];
+                }
+                paragraph.Add(line);
+            }
+            paragraphs.Add(Joined(paragraph, knows));
+        }
+        return string.Join("\n\n", paragraphs);
+    }
+
+    /// <summary>The lines of a paragraph as one: a word broken by a hyphen at a line end joined again, misread words mended.</summary>
+    private static string Joined(List<Segment> paragraph, Func<string, bool>? knows)
+    {
+        var words = new List<string>();
+        var broken = false;
+        foreach (var line in paragraph)
+        {
+            for (var w = 0; w < line.Words.Count; w++)
+            {
+                var read = line.Words[w].Text;
+                if (w == 0 && broken) words[^1] = JoinedAtLineEnd(words[^1], read, knows).Joined;
+                else if (words.Count > 0 && ClosesWordBefore(read, words[^1], lastOnLine: w == line.Words.Count - 1)) words[^1] += read;
+                else words.Add(read);
+            }
+            broken = BrokenAtLineEnd(line.Words[^1].Text);
+        }
+        return string.Join(' ', knows is null ? words : words.Select(word => Misreads.Mend(word, knows)));
+    }
+
+    /// <summary>
+    /// Whether a word read alone is a closing mark of the word before it, which text recognition
+    /// read apart ("attention." "”"): only closing quotes and brackets; a straight quote, which
+    /// may open the next word too, only after a sentence's or a clause's mark, or at a line's end.
+    /// </summary>
+    private static bool ClosesWordBefore(string read, string before, bool lastOnLine)
+    {
+        if (read.Length == 0 || !read.All(c => Closers.Contains(c))) return false;
+        if (read.All(c => c is '”' or '’' or ')' or ']' or '»')) return true;
+        return lastOnLine || before[^1] is '.' or ',' or '!' or '?' or ';' or ':';
+    }
+
+    /// <summary>
+    /// The lines read, in columns, left to right: the lines one above another, each column's top
+    /// to bottom. Lines are in one column when they overlap across.
+    /// </summary>
+    private static List<List<Segment>> ColumnsOf(List<Segment> segments)
+    {
+        var columns = new List<(double Right, List<Segment> Lines)>();
+        foreach (var segment in segments.OrderBy(s => s.Left))
+        {
+            if (columns.Count > 0 && segment.Left < columns[^1].Right)
+                columns[^1] = (Math.Max(columns[^1].Right, segment.Right), [.. columns[^1].Lines, segment]);
+            else columns.Add((segment.Right, [segment]));
+        }
+        return [.. columns.Select(c => c.Lines.OrderBy(s => s.Top).ToList())];
     }
 
     /// <summary>
@@ -403,21 +496,7 @@ public static class PrintedText
         var lineHeight = target.Height;
         var block = new List<int> { pointed };
         var column = segments.Where(s => Across(s, target) > 0.3).OrderBy(s => s.Top).ToList();
-        var pitches = column.Zip(column.Skip(1), (a, b) => b.Top - a.Top).Where(p => p > 0.6 * lineHeight && p < 3 * lineHeight).ToList();
-        var pitch = pitches.Count > 0 ? Median(pitches) : 1.5 * lineHeight;
-        // Another size when both its height and its characters' width differ: text recognition reads
-        // some lines of the same print shorter, and a line of one short word ("street.") has no tall
-        // letter, but their characters are as wide. When one of the two has too few characters to
-        // judge by, only its being the taller tells: "me." alone is the same print, "IV" a heading.
-        bool OtherSize(Segment s)
-        {
-            if (!Differ(s.FullHeight, target.FullHeight)) return false;
-            if (s.Characters >= LeastCharactersToJudge && target.Characters >= LeastCharactersToJudge)
-                return Differ(s.CharacterWidth, target.CharacterWidth);
-            var (fewer, more) = s.Characters < target.Characters ? (s, target) : (target, s);
-            return fewer.FullHeight > more.FullHeight;
-        }
-        static bool Differ(double size, double targetSize) => Math.Abs(size - targetSize) > 0.3 * targetSize;
+        var pitch = UsualPitch(column, lineHeight);
 
         foreach (var up in new[] { true, false })
         {
@@ -433,13 +512,50 @@ public static class PrintedText
                 var line = segments[next];
                 var gap = up ? current.Top - line.Bottom : line.Top - current.Bottom;
                 var pitchHere = up ? current.Top - line.Top : line.Top - current.Top;
-                if (gap > 2.2 * lineHeight || pitchHere > 1.2 * pitch || OtherSize(line)) break;
+                if (SetApart(gap, pitchHere, lineHeight, pitch) || OtherSize(line, target)) break;
                 if (up) block.Insert(0, next);
                 else block.Add(next);
                 current = line;
             }
         }
         return block;
+    }
+
+    /// <summary>
+    /// The usual line pitch of a column of lines, top to bottom: the middle of the distances from
+    /// one line's top to the next's that are a line's, not a gap's or an overlap's; one and a half
+    /// line heights when there is none.
+    /// </summary>
+    private static double UsualPitch(List<Segment> column, double lineHeight)
+    {
+        var pitches = column.Zip(column.Skip(1), (a, b) => b.Top - a.Top).Where(p => p > 0.6 * lineHeight && p < 3 * lineHeight).ToList();
+        return pitches.Count > 0 ? Median(pitches) : 1.5 * lineHeight;
+    }
+
+    /// <summary>
+    /// Whether a line is set apart from the one next to it, as a paragraph or a heading is: a
+    /// blank more than two lines high between them, or a pitch more than 1.2 times the usual one.
+    /// </summary>
+    /// <param name="gap">The blank between the two lines.</param>
+    /// <param name="pitchHere">The distance from one line's top to the other's.</param>
+    private static bool SetApart(double gap, double pitchHere, double lineHeight, double pitch) => gap > 2.2 * lineHeight || pitchHere > 1.2 * pitch;
+
+    /// <summary>
+    /// Whether a line is of another text size than another: both its height and its characters'
+    /// width differ. Text recognition reads some lines of the same print shorter, and a line of one
+    /// short word ("street.") has no tall letter, but their characters are as wide. When one of the
+    /// two has too few characters to judge by, only its being the taller tells: "me." alone is the
+    /// same print, "IV" a heading.
+    /// </summary>
+    private static bool OtherSize(Segment s, Segment than)
+    {
+        if (!Differ(s.FullHeight, than.FullHeight)) return false;
+        if (s.Characters >= LeastCharactersToJudge && than.Characters >= LeastCharactersToJudge)
+            return Differ(s.CharacterWidth, than.CharacterWidth);
+        var (fewer, more) = s.Characters < than.Characters ? (s, than) : (than, s);
+        return fewer.FullHeight > more.FullHeight;
+
+        static bool Differ(double size, double thanSize) => Math.Abs(size - thanSize) > 0.3 * thanSize;
     }
 
     private static double Median(IEnumerable<double> values)

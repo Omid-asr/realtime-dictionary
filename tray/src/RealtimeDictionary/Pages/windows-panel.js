@@ -15,7 +15,9 @@
 //
 // From the tray app:
 //   { type: 'open', id, translation, word, sentence, language, textSize, look, sinceClickMs, around, tallest }
-//                                                   a Lookup starts, or with translation true, a Translation
+//                                                   a Lookup starts, or with translation true, a Translation; also
+//                                                   for one line in its place (text that can't be copied, a box
+//                                                   with no text), which its reply's one notice brings
 //       word, sentence: the word pointed at, and the sentence read off the screen, which the places to light
 //         up are counted in; null for a Translation, which lights nothing up.
 //       around: for the panel's own place, the part of the reading app's window on its monitor

@@ -18,7 +18,7 @@ internal sealed class SelectionSigns(IDesktop desktop)
     private const int VkPageUp = 0x21, VkDown = 0x28;
 
     /// <summary>How far the pointer moves with the button held, in the screen's pixels, before a press is a drag, as Windows counts one by default.</summary>
-    private const int DragDistance = 4;
+    public const int DragDistance = 4;
 
     /// <summary>The most windows remembered: past it, all are forgotten (a selection there is a Lookup until the next is made).</summary>
     private const int MostWindows = 64;

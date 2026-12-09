@@ -14,7 +14,11 @@ namespace RealtimeDictionary.ReadingSide;
 /// picture of the app's window, and shows the Lookup in the panel window while the Meaning
 /// Engine writes it, its Expression lit up over the words it was read from. A Ctrl+click on text
 /// the reader selected, more than one word, is its Translation: Word's own selection, or
-/// elsewhere what a copy of it brings (<see cref="ReadingAppCopies"/>). When the reader has
+/// elsewhere what a copy of it brings (<see cref="ReadingAppCopies"/>); a copy that brings no
+/// text (a locked PDF, a scanned page) gets one line in the panel, which says to drag a box
+/// instead. Ctrl held and the mouse dragged is that box: its outline follows the pointer, Esc
+/// cancels it, and on release the text in it is read off the window's picture and translated
+/// (a drag too small to be a box is a Ctrl+click). When the reader has
 /// turned them on, a double-click on a word starts its Lookup too, and reaches the reading app
 /// all the same; and in Dictionary Mode the pointer resting on a word does. Ctrl pressed twice while a reading app is in front turns
 /// Dictionary Mode on or off, with a notice by the pointer. Everything else reaches the programs
@@ -105,6 +109,9 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     /// <summary>Where the reader made a selection, as the hooks heard it.</summary>
     private readonly SelectionSigns _selectionSigns;
 
+    /// <summary>The box the reader drags round text, holding Ctrl.</summary>
+    private readonly BoxDrags _boxes;
+
     private readonly ReadingAppCopies _copies;
 
     /// <summary>Dictionary Mode turned over by Ctrl twice, one after another, in the order pressed.</summary>
@@ -147,6 +154,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         _restTimer = clock.CreateTimer(_ => Rested(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _ctrlTaps = new CtrlTaps(desktop);
         _selectionSigns = new SelectionSigns(desktop);
+        _boxes = new BoxDrags(desktop);
         _copies = new ReadingAppCopies(desktop, Log);
         _panel = new ReadingPanel(desktop, settings, OnPanelClosed, HandOver);
         _highlight = new ReadingHighlight(desktop);
@@ -220,6 +228,9 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
 
     private sealed record TranslationAsked(TranslateRequest Request) : Asked;
 
+    /// <summary>One line in place of a Translation, with no model call: the text can't be copied, or a box holds none (a notice's kind, <see cref="ExplainEvent"/>).</summary>
+    private sealed record LineAsked(string Kind) : Asked;
+
     /// <summary>A Lookup or a Translation on show in the panel.</summary>
     /// <param name="Window">The reading app's window it was read in.</param>
     /// <param name="App">The reading app it was read in.</param>
@@ -242,6 +253,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         // Ctrl, maybe the first of Ctrl twice: the window in front is known by the second.
         if (e.Down && CtrlTaps.IsCtrl(e.Key) && _desktop.WindowInFront() is { } front) LookAtProcess(front.ProcessId);
         if (_ctrlTaps.OnKey(e)) CtrlTwice();
+        if (_boxes.OnKey(e)) return HookAnswer.Swallow;
         var answer = _panel.OnKey(e);
         if (answer == HookAnswer.LetThrough) _selectionSigns.OnKey(e);
         return answer;
@@ -282,7 +294,7 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         var words = AppText.In(_settings.Choices.Now);
         var said = !on ? words.DictionaryModeOff : _settings.Switches.Paused ? words.DictionaryModeOnButPaused : words.DictionaryModeOn;
         var at = pointer ?? (_desktop.PlaceOf(front.Window) is { } place
-            ? new ScreenPoint(place.Left + place.Width / 2, place.Top + place.Height / 2)
+            ? place.Middle
             : (ScreenPoint?)null);
         if (at is { } shownAt) _desktop.ShowNotice(new PointerNotice(said, words.RightToLeft, shownAt));
         if (!on) _panel.CloseIfOpen();
@@ -299,6 +311,8 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     public HookAnswer OnMouse(MouseEvent e)
     {
         _pointer = e.Point;
+        // A swallowed press dragged on is a box: its outline follows the pointer.
+        if (e.Action == MouseAction.Move && _press is { } held) _boxes.Moved(held.Spot.Point, e.Point);
         // A click or the wheel between taps of Ctrl, or with Ctrl held, makes no Ctrl twice.
         if (e.Action is not (MouseAction.Move or MouseAction.LeftUp or MouseAction.RightUp or MouseAction.MiddleUp)) _ctrlTaps.Forget();
         NoteForRest(e);
@@ -313,8 +327,9 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             // A press on the panel is the panel's, with Ctrl held or not: its page has it, and may drag the panel by it.
             case MouseAction.LeftDown when !_panel.Holds(e.Point) && CtrlClickAt(e.Point) is { } press:
                 LetGo(Interlocked.Exchange(ref _firstClick, null));
-                // A press whose release never came: its picture is let go.
+                // A press whose release never came: its picture is let go, and its box with it.
                 if (_press is { } unreleased) LetGo(unreleased.Spot);
+                _boxes.End();
                 _press = press;
                 return HookAnswer.Swallow;
 
@@ -331,8 +346,12 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             case MouseAction.LeftUp when _press is { } press:
                 // The release of a swallowed press is swallowed too, with Ctrl still down or not.
                 _press = null;
+                var cancelled = _boxes.End();
                 var clickedAt = Stopwatch.GetTimestamp();
-                HandOver(() => StartAtAsync(press.Spot, () => press.BookTitle, Trigger.CtrlClick, clickedAt, press.Selected));
+                // A press dragged far enough is a box; one cancelled with Esc starts nothing.
+                if (cancelled) LetGo(press.Spot);
+                else if (BoxDrags.Between(press.Spot.Point, e.Point) is { } box) HandOver(() => StartBoxAsync(press.Spot, box, () => press.BookTitle, clickedAt));
+                else HandOver(() => StartAtAsync(press.Spot, () => press.BookTitle, Trigger.CtrlClick, clickedAt, press.Selected));
                 return HookAnswer.Swallow;
         }
         // All else is the panel's to hear, and reaches the programs as it would without the dictionary.
@@ -624,6 +643,51 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Starts the Translation of the text in a box the reader dragged round it, holding Ctrl;
+    /// a box with no text read in it gets one line in the panel. A box never starts a Lookup.
+    /// Starting nothing, it closes the panel, as a Ctrl+click does.
+    /// </summary>
+    /// <param name="box">The box, on the screen.</param>
+    private async Task StartBoxAsync(Spot spot, ScreenRect box, Func<Task<string?>> bookTitle, long clickedAt)
+    {
+        var started = false;
+        try
+        {
+            started = await TryStartBoxAsync(spot, box, bookTitle, clickedAt);
+        }
+        finally
+        {
+            if (!started) _panel.CloseIfOpen();
+        }
+    }
+
+    /// <summary>
+    /// Reads the box's part of the window's picture taken at the press, as a click's (enlarged as
+    /// its text height needs), joins its lines as printed, and starts its Translation; false when it starts none.
+    /// </summary>
+    private async Task<bool> TryStartBoxAsync(Spot spot, ScreenRect box, Func<Task<string?>> bookTitle, long clickedAt)
+    {
+        using var taken = await spot.Picture;
+        var around = new TextBox(box.Left, box.Top, box.Right, box.Bottom);
+        var clicked = new ClickedText(around, around, around);
+        var text = "";
+        if (taken is not null && box.Intersection(taken.Picture.Place) is { } area)
+        {
+            var timer = Stopwatch.StartNew();
+            var picture = taken.Picture;
+            var scale = TextRecognition.ScaleIn(picture, area, TextHeightIn(spot.Window));
+            var lines = await _text.ReadBoxAsync(picture, area, scale);
+            NoteTextHeight(spot.Window, lines);
+            text = PrintedText.Paragraphs(lines, _spelling is { } spelling ? spelling.Knows : null);
+            Log($"{spot.App.Name}: read a box of {area.Width}×{area.Height} ×{scale} in {timer.ElapsedMilliseconds} ms, {lines.Count} lines, {text.Length} characters");
+            // As wide as the column of text it is in, as for a selection.
+            clicked = clicked with { Column = Widened(around, TextRecognition.AreaAround(picture, area.Middle, null).Column) };
+        }
+        if (!text.Any(PrintedText.IsLatinLetter)) return Show(new LineAsked(ExplainEvent.NoTextInBox), spot.Window, spot.App, clicked, clickedAt);
+        return await TranslateAsync(spot, text, clicked, bookTitle, clickedAt);
+    }
+
     /// <summary>The word pointed at and its sentence, as read in a reading app's window, and where they are on the screen.</summary>
     /// <param name="Clicked">Where its word, sentence and column are on the screen.</param>
     /// <param name="Read">Where the words of its sentence are, to light up its Expression.</param>
@@ -644,7 +708,13 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         if (await TextAtAsync(spot) is { } text)
         {
             if (selected is not null && await SelectionClickedAsync(spot, selected) is { } selection)
-                return await TranslateAsync(spot, SelectedText.FromWord(selection.Text), ClickedSelection(spot, selection.Places, taken), bookTitle, clickedAt);
+            {
+                if (SelectedText.IsMoreThanOneWord(selection.Text))
+                    return await TranslateAsync(spot, SelectedText.FromWord(selection.Text), ClickedSelection(spot, selection.Places, taken), bookTitle, clickedAt);
+                // Only a picture: the panel says its text can't be copied, and how to draw a box round it.
+                if (IsOnlyPictures(selection.Text))
+                    return Show(new LineAsked(ExplainEvent.CantBeCopied), spot.Window, spot.App, ClickedSelection(spot, selection.Places, taken), clickedAt);
+            }
             pointed = FindInText(spot, text, taken);
         }
         else
@@ -654,8 +724,10 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
                 && OnSelectionColour(spot, pointed, taken))
             {
                 // On a selection: what it holds is taken as a copy would take it.
-                // A copy with no text starts nothing (yet: ticket 10 gives it a line in the panel).
-                if (await _copies.CopyAsync(spot.Window, spot.App.Name) is not { } copied || copied.Trim().Length == 0) return false;
+                if (await _copies.CopyAsync(spot.Window, spot.App.Name) is not { } copy) return false;
+                // Refused, or only a picture: the panel says so, and how to draw a box round the text instead.
+                if (copy.Text is not { } copied || copied.Trim().Length == 0)
+                    return Show(new LineAsked(ExplainEvent.CantBeCopied), spot.Window, spot.App, pointed.Clicked, clickedAt);
                 if (spot.App.IsKindle) copied = WithoutKindleCitation(spot, copied);
                 // One word is a Lookup of the word under the point, as on a web page. So is a copy
                 // without the word clicked: a selection elsewhere (on a page turned away from), and
@@ -710,17 +782,15 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     }
 
     /// <summary>
-    /// The selection of more than one word a Ctrl+click is in, in a document whose program gives
-    /// it (Word), when it does so in time; null when the click is on no such selection.
+    /// The selection a Ctrl+click is in, in a document whose program gives it (Word), when it
+    /// does so in time; null when the click is on no selection.
     /// </summary>
     private async Task<DocumentSelection?> SelectionClickedAsync(Spot spot, SelectedAtPress selected)
     {
         if (selected.InDocument is null) return null;
         try
         {
-            return await selected.InDocument.WaitAsync(TextWait) is { HoldsPoint: true } selection && SelectedText.IsMoreThanOneWord(selection.Text)
-                ? selection
-                : null;
+            return await selected.InDocument.WaitAsync(TextWait) is { HoldsPoint: true } selection ? selection : null;
         }
         catch (TimeoutException)
         {
@@ -728,6 +798,12 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
             return null;
         }
     }
+
+    /// <summary>What Word gives for a picture while it is selected: the stand-in for an object. Not selected, it gives none.</summary>
+    private const char PictureInWord = '\uFFFC';
+
+    /// <summary>Whether Word's selection is pictures and no text.</summary>
+    private static bool IsOnlyPictures(string selected) => selected.Contains(PictureInWord) && !selected.Any(char.IsLetterOrDigit);
 
     /// <summary>
     /// Where the selection clicked is: its places on the screen, as far as they are known, for
@@ -796,6 +872,16 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
     private static TextBox Widened(TextBox paragraph, ScreenRect column) =>
         paragraph with { Left = Math.Min(paragraph.Left, column.Left), Right = Math.Max(paragraph.Right, column.Right) };
 
+    /// <summary>The text height last read in a window; null before any was read there.</summary>
+    private double? TextHeightIn(DesktopWindow window) => _textHeights.TryGetValue(window.Window, out var height) ? height : null;
+
+    /// <summary>The text height read in a window, for its next reading: the middle of its words' heights. None read, it stays as it was.</summary>
+    private void NoteTextHeight(DesktopWindow window, IReadOnlyList<ReadLine> lines)
+    {
+        if (lines.SelectMany(line => line.Words).Select(word => word.Box.Height).Order().ToList() is { Count: > 0 } heights)
+            _textHeights[window.Window] = heights[heights.Count / 2];
+    }
+
     /// <summary>
     /// The word at a spot and its sentence, read off the window's picture; null when there is no
     /// word there (empty space, a picture), or Windows gave no picture.
@@ -805,11 +891,9 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         if (taken is null) return null;
         var timer = Stopwatch.StartNew();
         var picture = taken.Picture;
-        var (area, scale, textColumn) = TextRecognition.AreaAround(
-            picture, spot.Point, _textHeights.TryGetValue(spot.Window.Window, out var height) ? height : null);
+        var (area, scale, textColumn) = TextRecognition.AreaAround(picture, spot.Point, TextHeightIn(spot.Window));
         var lines = await _text.ReadAsync(picture, area, scale);
-        if (lines.SelectMany(line => line.Words).Select(word => word.Box.Height).Order().ToList() is { Count: > 0 } heights)
-            _textHeights[spot.Window.Window] = heights[heights.Count / 2];
+        NoteTextHeight(spot.Window, lines);
 
         var found = PrintedText.Find(lines, spot.Point, _spelling is { } spelling ? spelling.Knows : null);
         Log($"{spot.App.Name}, {trigger}: read the text ×{scale} in {timer.ElapsedMilliseconds} ms, {lines.Count} lines, word {found?.Word ?? "(none)"}");
@@ -878,6 +962,13 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
                 _highlight.NewLookupComes();
                 _panel.OpenTranslation(shown.Id, clickedAt, window, place, clicked);
                 reply = why is not null ? ExplainEvent.NoticeReply(why) : _lookups.TranslateAsync(translation.Request, shown.Reading.Token);
+                break;
+            case LineAsked line:
+                // Where a Translation would show, with nothing lit up.
+                _highlight.NewLookupComes();
+                _panel.OpenTranslation(shown.Id, clickedAt, window, place, clicked);
+                Log($"{app.Name}: the line {line.Kind}");
+                reply = ExplainEvent.NoticeReply(why ?? line.Kind);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(asked));

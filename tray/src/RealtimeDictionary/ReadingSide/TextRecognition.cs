@@ -78,20 +78,53 @@ public sealed class TextRecognition
         return (column with { Left = left, Right = left + widest }, scale, column);
     }
 
+    /// <summary>
+    /// How much the text in a box the reader dragged is enlarged before it is read: as the ink of
+    /// its lines says, else as the text height last read in its window, else ×3; never past what
+    /// Windows' text recognition takes.
+    /// </summary>
+    /// <param name="box">A part of the picture's place on the screen.</param>
+    /// <param name="textHeight">The height text recognition read last in this window's text; null before any.</param>
+    public static int ScaleIn(ScreenPicture picture, ScreenRect box, double? textHeight)
+    {
+        var inkHeight = Columns.Around(picture, box.Middle, box).InkHeight;
+        var scale = ScaleFor(inkHeight is { } ink ? ink / InkPerTextHeight : textHeight);
+        while (scale > 1 && Math.Max(box.Width, box.Height) * scale > OcrEngine.MaxImageDimension) scale--;
+        return scale;
+    }
+
+    /// <summary>
+    /// How much page is put round a box the reader dragged before it is read, in the enlarged
+    /// picture's pixels: text recognition reads nothing in a box drawn tight round a word.
+    /// </summary>
+    private const int BoxMargin = 40;
+
     /// <summary>The lines read in a part of the picture, with their boxes on the screen.</summary>
-    public async Task<IReadOnlyList<ReadLine>> ReadAsync(ScreenPicture picture, ScreenRect area, int scale)
+    public Task<IReadOnlyList<ReadLine>> ReadAsync(ScreenPicture picture, ScreenRect area, int scale) => ReadAsync(picture, area, scale, margin: 0);
+
+    /// <summary>
+    /// The lines read in a box the reader dragged, with their boxes on the screen: the box's part
+    /// of the picture alone, with some of the page's own colour round it, so the text at its edges
+    /// is read as well as text in the open.
+    /// </summary>
+    public Task<IReadOnlyList<ReadLine>> ReadBoxAsync(ScreenPicture picture, ScreenRect box, int scale) => ReadAsync(picture, box, scale, BoxMargin);
+
+    /// <summary>The lines read in a part of the picture, enlarged, with their boxes on the screen.</summary>
+    /// <param name="margin">How much of the part's commonest edge colour is put round it, in the enlarged picture's pixels.</param>
+    private async Task<IReadOnlyList<ReadLine>> ReadAsync(ScreenPicture picture, ScreenRect area, int scale, int margin)
     {
         var part = Rectangle.Intersect(
             new Rectangle(area.Left - picture.Place.Left, area.Top - picture.Place.Top, area.Width, area.Height),
             new Rectangle(0, 0, picture.Pixels.Width, picture.Pixels.Height));
         if (part.Width <= 0 || part.Height <= 0) return [];
 
-        using var enlarged = new Bitmap(part.Width * scale, part.Height * scale, PixelFormat.Format32bppArgb);
+        using var enlarged = new Bitmap(part.Width * scale + 2 * margin, part.Height * scale + 2 * margin, PixelFormat.Format32bppArgb);
         using (var drawing = Graphics.FromImage(enlarged))
         {
+            if (margin > 0) drawing.Clear(EdgeColour(picture.Pixels, part));
             drawing.InterpolationMode = scale == 1 ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic;
             drawing.PixelOffsetMode = PixelOffsetMode.Half;
-            drawing.DrawImage(picture.Pixels, new Rectangle(0, 0, enlarged.Width, enlarged.Height), part, GraphicsUnit.Pixel);
+            drawing.DrawImage(picture.Pixels, new Rectangle(margin, margin, part.Width * scale, part.Height * scale), part, GraphicsUnit.Pixel);
         }
 
         using var bitmap = SoftwareBitmapOf(enlarged);
@@ -99,8 +132,30 @@ public sealed class TextRecognition
         var left = picture.Place.Left + part.Left;
         var top = picture.Place.Top + part.Top;
         return [.. result.Lines.Select(line => new ReadLine([.. line.Words.Select(word => new ReadWord(word.Text, new TextBox(
-            left + word.BoundingRect.X / scale, top + word.BoundingRect.Y / scale,
-            left + (word.BoundingRect.X + word.BoundingRect.Width) / scale, top + (word.BoundingRect.Y + word.BoundingRect.Height) / scale)))]))];
+            left + (word.BoundingRect.X - margin) / scale, top + (word.BoundingRect.Y - margin) / scale,
+            left + (word.BoundingRect.X + word.BoundingRect.Width - margin) / scale, top + (word.BoundingRect.Y + word.BoundingRect.Height - margin) / scale)))]))];
+    }
+
+    /// <summary>The commonest colour along the edges of a part of a picture: the page's own, round the text in it.</summary>
+    private static Color EdgeColour(Bitmap pixels, Rectangle part)
+    {
+        var counts = new Dictionary<int, int>();
+        void Count(int x, int y)
+        {
+            var colour = pixels.GetPixel(x, y).ToArgb();
+            counts[colour] = counts.GetValueOrDefault(colour) + 1;
+        }
+        for (var x = part.Left; x < part.Right; x++)
+        {
+            Count(x, part.Top);
+            Count(x, part.Bottom - 1);
+        }
+        for (var y = part.Top; y < part.Bottom; y++)
+        {
+            Count(part.Left, y);
+            Count(part.Right - 1, y);
+        }
+        return Color.FromArgb(counts.MaxBy(c => c.Value).Key);
     }
 
     private static SoftwareBitmap SoftwareBitmapOf(Bitmap picture)

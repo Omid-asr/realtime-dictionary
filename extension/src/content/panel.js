@@ -94,6 +94,10 @@ const PANEL_WORDS = {
       offline: 'به اینترنت وصل نیست. کمی بعد دوباره امتحان کنید.',
       // Only a Translation gets it; nothing was asked of the model.
       'too-long': 'این متن برای یک‌بار ترجمه بلند است. بخش کوتاه‌تری را انتخاب کنید.',
+      // Only in a Windows reading app, with nothing asked of the model: the copy of the text
+      // selected brought no text (a locked PDF, a scanned page), and a box the reader dragged held none.
+      'cant-be-copied': 'این متن کپی نمی‌شود. کلید Ctrl را نگه دارید و دور آن کادری بکشید.',
+      'no-text-in-box': 'در این کادر متنی پیدا نشد.',
     },
     // Shown beside the pointed word until the first line of the answer arrives.
     lookingUp: 'در حال یافتن معنی…',
@@ -127,6 +131,8 @@ const PANEL_WORDS = {
       'spend-limit': 'Lookups are stopped until next month.',
       offline: 'Not connected to the internet. Try again in a moment.',
       'too-long': 'This text is too long to translate at once. Select a shorter part.',
+      'cant-be-copied': "This text can't be copied. Hold Ctrl and drag a box around it.",
+      'no-text-in-box': 'No text found in this box.',
     },
     lookingUp: 'Looking up…',
     translating: 'Translating…',

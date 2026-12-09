@@ -35,6 +35,16 @@ public sealed record ExplainEvent
     /// </summary>
     public const string TooLong = "too-long";
 
+    /// <summary>
+    /// A Ctrl+click on text selected in a Windows reading app, whose copy brought no text: the
+    /// reading app refused it (a locked PDF), or it brought only a picture (a scanned page). The
+    /// line says to hold Ctrl and drag a box round the text. Nothing is asked.
+    /// </summary>
+    public const string CantBeCopied = "cant-be-copied";
+
+    /// <summary>A box the reader dragged round text in a Windows reading app, in which no text could be read. Nothing is asked.</summary>
+    public const string NoTextInBox = "no-text-in-box";
+
     public required string Type { get; init; }
 
     /// <summary>On start: whether this Lookup is a repeat, answered from the Notebook.</summary>

@@ -15,6 +15,9 @@ public readonly record struct ScreenRect(int Left, int Top, int Right, int Botto
 
     public bool Contains(ScreenPoint point) => point.X >= Left && point.X < Right && point.Y >= Top && point.Y < Bottom;
 
+    /// <summary>The point in its middle.</summary>
+    public ScreenPoint Middle => new(Left + Width / 2, Top + Height / 2);
+
     /// <summary>The part this and another rectangle share; null when they share none.</summary>
     public ScreenRect? Intersection(ScreenRect other)
     {
@@ -400,6 +403,16 @@ public interface IDesktop
 
     /// <summary>Takes the highlight away. Never waits.</summary>
     void HideHighlight();
+
+    /// <summary>
+    /// Shows the outline of the box the reader drags, round this place of the screen, in place of
+    /// where it stood: a thin line in a window on top of the others that never takes the focus
+    /// and that the mouse goes through. Never waits: the hooks' thread moves it with the pointer.
+    /// </summary>
+    void ShowBox(ScreenRect place);
+
+    /// <summary>Takes the box's outline away. Never waits.</summary>
+    void HideBox();
 
     /// <summary>
     /// Shows a notice by the pointer, in place of one on show, in a window on top of the others

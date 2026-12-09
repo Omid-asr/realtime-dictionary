@@ -296,9 +296,13 @@ public class ReadingAppTranslationTests
     /// <summary>What a copy brings that holds no text: nothing at all (refused, a locked PDF), or only a picture.</summary>
     public static TheoryData<string> CopiesWithNoText => ["nothing", "a picture"];
 
+    /// <summary>
+    /// A copy that is refused (a locked PDF) or brings only a picture (a scanned page): the panel
+    /// says at once, in one line, that the text can't be copied and how to draw a box round it. No model call.
+    /// </summary>
     [ReadsTextTheory]
     [MemberData(nameof(CopiesWithNoText))]
-    public async Task A_copy_with_no_text_starts_nothing_and_the_clipboard_is_put_back(string came)
+    public async Task A_copy_with_no_text_gets_the_line_that_the_text_cant_be_copied_and_the_clipboard_is_put_back(string came)
     {
         var picture = new ClipboardContents([new ClipboardFormat(8, new byte[40])]);   // CF_DIB, a picture's header only
         var (tray, desktop, _) = await FoxitAsync(came == "nothing" ? null : picture);
@@ -306,13 +310,42 @@ public class ReadingAppTranslationTests
         DragAcrossTheSentence(desktop);
 
         var (press, release) = CtrlClickAstrakhan(desktop);
-        await tray.Server.ReadingApps!.WorkDoneAsync();
+        var notice = Assert.Single(await desktop.ReplyAsync(id: 1));
 
         Assert.Equal((HookAnswer.Swallow, HookAnswer.Swallow), (press, release));
-        AssertNothingStarted(tray);
+        Assert.Equal(("notice", "cant-be-copied"), (TypeOf(notice), notice.GetProperty("kind").GetString()));
+        Assert.True(Opened(desktop).GetProperty("translation").GetBoolean());
+        Assert.Empty(tray.Claude.Requests);
+        Assert.Empty(tray.Notebook.Rows("model_call"));
         Assert.Single(desktop.CopiesSent);
         Assert.Equal("a note copied before", desktop.Clipboard.Text);
         Assert.Equal(1, desktop.ClipboardPutBack);
+    }
+
+    /// <summary>
+    /// In Word, the reader selects a picture with text in it (page 6 as Foxit drew it) and
+    /// Ctrl+clicks on it: Word gives no text for a picture, so the panel says at once that the
+    /// text can't be copied, and how to draw a box round it. No model call, nothing copied.
+    /// </summary>
+    [ReadsTextFact]
+    public async Task A_Ctrl_click_on_a_picture_selected_in_Word_gets_the_line_that_the_text_cant_be_copied()
+    {
+        var tray = await TrayUnderTest.StartAsync(desktop: true);
+        await using var _ = tray;
+        var desktop = tray.Desktop!;
+        var document = new FakeDocument(new ScreenPoint(WordPlace.Left + 100, WordPlace.Top + 100)).Picture(1700, 900);
+        desktop.AddWindow("WINWORD.EXE", WordPlace, FakeDesktop.Picture("foxit-page-6.png"), title: "Noble Bachelor - Word", document: document);
+        await PointerOverAsync(tray, WordPlace.Left + 50, WordPlace.Top + 50);
+        document.SelectPicture();
+
+        var (press, release) = CtrlClick(desktop, new ScreenPoint(WordPlace.Left + AstrakhanX, WordPlace.Top + AstrakhanY));
+        var notice = Assert.Single(await desktop.ReplyAsync(id: 1));
+
+        Assert.Equal((HookAnswer.Swallow, HookAnswer.Swallow), (press, release));
+        Assert.Equal(("notice", "cant-be-copied"), (TypeOf(notice), notice.GetProperty("kind").GetString()));
+        Assert.True(Opened(desktop).GetProperty("translation").GetBoolean());
+        Assert.Empty(tray.Claude.Requests);
+        Assert.Empty(desktop.CopiesSent);
     }
 
     /// <summary>The reader selected in Foxit, then went to another program, and Ctrl+clicks Foxit's selection from there.</summary>

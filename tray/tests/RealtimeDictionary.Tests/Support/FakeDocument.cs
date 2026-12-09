@@ -7,13 +7,18 @@ namespace RealtimeDictionary.Tests.Support;
 /// played as Word's own (written down from the real Word in ticket 08): its paragraphs laid out
 /// down the screen from a point, each character as wide as the others, a line broken after a
 /// space before it grows too long, and the paragraph's end mark ("\r", or "\a" in a table cell)
-/// just after its last character. A picture stands among them as a place with no text. Some of
+/// just after its last character. A picture stands among them as a place with no text; but
+/// while it is selected, Word gives it as one stand-in character (U+FFFC), both under the point
+/// and as its selection (written down from the real Word in ticket 10). Some of
 /// its words are a link, which Word opens on a Ctrl+click it gets; and a Ctrl+click it gets
 /// selects the sentence there, as Word does.
 /// </summary>
 public sealed class FakeDocument(ScreenPoint topLeft)
 {
     public const int CharacterWidth = 12, LineHeight = 30;
+
+    /// <summary>What Word gives for a picture while it is selected: the stand-in for an object.</summary>
+    private const char PictureCharacter = '\uFFFC';
 
     /// <summary>How many characters a line holds at most.</summary>
     public const int LongestLine = 80;
@@ -27,7 +32,13 @@ public sealed class FakeDocument(ScreenPoint topLeft)
 
     /// <summary>The stretch of the document's text that is selected; null when nothing is.</summary>
     private (int Start, int Length)? _selected;
+
+    /// <summary>Where the picture the reader selected is drawn; null when no picture is selected.</summary>
+    private ScreenRect? _selectedPicture;
     private readonly Lock _lock = new();
+
+    /// <summary>Where each picture is drawn, in the document's order.</summary>
+    private readonly List<ScreenRect> _pictures = [];
 
     /// <summary>A paragraph, or a picture's: where its text starts in the document's, its text with its end mark, and where each of its characters is drawn.</summary>
     private sealed record Block(int Start, string Text, IReadOnlyList<ScreenRect> Boxes);
@@ -75,6 +86,7 @@ public sealed class FakeDocument(ScreenPoint topLeft)
     public FakeDocument Picture(int width, int height)
     {
         var picture = new ScreenRect(topLeft.X, _nextTop, topLeft.X + width, _nextTop + height);
+        _pictures.Add(picture);
         _blocks.Add(new Block(Text.Length, "\r", [new ScreenRect(picture.Left, picture.Bottom, picture.Left + CharacterWidth, picture.Bottom + LineHeight)]));
         _nextTop += height + LineHeight + ParagraphGap;
         return this;
@@ -94,7 +106,13 @@ public sealed class FakeDocument(ScreenPoint topLeft)
     /// <summary>The reader selects the first time a stretch of text is in the document.</summary>
     public void Select(string text)
     {
-        lock (_lock) _selected = (IndexOf(text), text.Length);
+        lock (_lock) (_selected, _selectedPicture) = ((IndexOf(text), text.Length), null);
+    }
+
+    /// <summary>The reader clicks a picture of the document, which selects it: by default its first.</summary>
+    public void SelectPicture(int which = 0)
+    {
+        lock (_lock) (_selected, _selectedPicture) = (null, _pictures[which]);
     }
 
     private int IndexOf(string text)
@@ -145,6 +163,11 @@ public sealed class FakeDocument(ScreenPoint topLeft)
     public TextAtPoint? TextAt(ScreenPoint point)
     {
         if (Busy > TimeSpan.Zero) Thread.Sleep(Busy);
+        lock (_lock)
+        {
+            if (_selectedPicture is { } picture && picture.Contains(point))
+                return new TextAtPoint($"{PictureCharacter}\r", 0, new PicturePlaces(picture));
+        }
         return CharacterAt(point) is var (block, at) ? new TextAtPoint(block.Text, at, new Places(this, block.Start)) : null;
     }
 
@@ -153,6 +176,7 @@ public sealed class FakeDocument(ScreenPoint topLeft)
     {
         lock (_lock)
         {
+            if (_selectedPicture is { } picture) return new DocumentSelection($"{PictureCharacter}", picture.Contains(point), [picture]);
             if (_selected is not var (start, length) || length == 0) return null;
             var holds = CharacterAt(point) is var (block, at) && block.Start + at >= start && block.Start + at < start + length;
             return new DocumentSelection(Text.Substring(start, length), holds, PlacesOf(start, length));
@@ -171,12 +195,18 @@ public sealed class FakeDocument(ScreenPoint topLeft)
         var text = Text;
         var start = text.LastIndexOfAny(['.', '\r', '\a'], Math.Max(0, inDocument - 1)) + 1;
         var end = text.IndexOfAny(['.', '\r', '\a'], inDocument);
-        lock (_lock) _selected = (start, (end < 0 ? text.Length : end + 1) - start);
+        lock (_lock) (_selected, _selectedPicture) = ((start, (end < 0 ? text.Length : end + 1) - start), null);
     }
 
     /// <summary>The stretches of a paragraph on the screen, as Word's text ranges give them.</summary>
     private sealed class Places(FakeDocument document, int paragraphStart) : IParagraphPlaces
     {
         public IReadOnlyList<ScreenRect> PlacesOf(int start, int length) => document.PlacesOf(paragraphStart + start, length);
+    }
+
+    /// <summary>A selected picture's paragraph on the screen: its stand-in character is the picture.</summary>
+    private sealed class PicturePlaces(ScreenRect picture) : IParagraphPlaces
+    {
+        public IReadOnlyList<ScreenRect> PlacesOf(int start, int length) => start == 0 && length > 0 ? [picture] : [];
     }
 }

@@ -425,6 +425,14 @@ public sealed class FakeDesktop(TimeProvider clock) : IDesktop
 
     public void HideHighlight() => _highlight = null;
 
+    /// <summary>Where the outline of the box the reader drags stands now; null while none is shown.</summary>
+    public ScreenRect? BoxAt => _box?.Value;
+    private volatile StrongBox<ScreenRect>? _box;
+
+    public void ShowBox(ScreenRect place) => _box = new StrongBox<ScreenRect>(place);
+
+    public void HideBox() => _box = null;
+
     /// <summary>Every notice shown by the pointer, in order.</summary>
     public ConcurrentQueue<PointerNotice> Notices { get; } = new();
 
