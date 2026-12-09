@@ -4,7 +4,7 @@
 
 **Blocked by:** none.
 
-**Status:** needs-triage
+**Status:** wontfix
 
 ## What was seen
 
@@ -34,3 +34,10 @@ For 2:
 ## Comments
 
 **2026-12-08, from ticket 08's hand checks in Word.** A panel opened by the sentence can also cover the reader's next word. For "jezail", in a table cell, the panel opened as a card by its sentence, while the panels for the other words opened at the right edge. The card covered the paragraph above, with its link. The next Ctrl+click, on the link, landed on the panel and started nothing, as it should; with the panel closed, the link worked. Ticket 02's rule keeps the clicked paragraph clear, not the ones around it. Why the right edge wasn't taken for the table cell wasn't looked into.
+
+**2026-12-09, triaged: won't fix for now.** The reader wants the Windows app finished before anything else, and none of this stops daily use:
+- **The panel over the Kindle app's menu and card:** left. The reader asked for the panel; Esc or a click elsewhere closes it, and a panel dragged out of the way opens there from then on. Guessing where the Kindle app put its menu would be wrong some of the time, and move the panel where it covers something else.
+- **A word half under the card of the double-click before:** left. The reader can see the word is covered, and the cost is one call that saves nothing. Taking the picture at the second press would put ticket 07's Foxit double-clicks at risk, and needs the real apps checked again.
+- **The panel by a sentence in a Word table cell:** left, for the same reason as the first.
+
+If daily use (step D7) shows any of these often, it comes back in Part G (polish).

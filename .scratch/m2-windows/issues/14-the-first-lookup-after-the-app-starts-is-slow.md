@@ -1,10 +1,22 @@
 # 14: The first Lookup after the app starts is slow
 
-**What to build:** to be settled in triage. The first Lookup after the tray app starts takes far longer to its first words than the ones after it. Ticket 08's hand checks found it again, with no screen read to blame. Spec: [Milestone 2](../spec.md), story 26: "the first words of the answer within about 1.5 s plus the time to read the screen".
+**What to build:** the first Lookup after the tray app starts gets its first words about as fast as the ones after it, in the reading apps and in the browser. The first Lookup after the tray app starts takes far longer to its first words than the ones after it; ticket 08's hand checks found it again, with no screen read to blame. First measure where the time goes, then make it ready while the app starts. Spec: [Milestone 2](../spec.md), story 26: "the first words of the answer within about 1.5 s plus the time to read the screen".
 
 **Blocked by:** none.
 
-**Status:** needs-triage
+**Status:** ready-for-agent
+
+- [ ] **Measured:** with `RTD_READING_LOG=1`, the log gives the time of each step of a Lookup from the click's release: the word read (screen or document), the panel shown, the API key read, the call sent, the model's first words, and the panel's first words. A Lookup from the browser gives the same steps from the request's arrival. The log never gives the key or the book's text.
+- [ ] **Ready at the start:** what the measures show is slow the first time is done once while the app starts, in the background: for example the panel's web view made and kept hidden, the key read, a connection to the model's servers opened, a small picture read by text recognition. No paid call, nothing shown, and the tray icon and the extension's port come up no later than now.
+- [ ] If the log shows the same wait after a long pause (a connection dropped while idle), the connection is kept ready then too, still with no paid call.
+- [ ] **Seam 1:** the start makes no model call (the fake Claude gets nothing until a Lookup), and a Lookup asked while the start's work is still going is answered, not held up or made twice.
+
+## Hand checklist
+
+For the agent, on the real programs (a trial copy, `RTD_READING_LOG=1`):
+
+- [ ] A trial copy just started: the first Lookup in a reading app gets its first words within about 0.5 s of the later ones, and the log shows where the time went before and after.
+- [ ] The same for the first Lookup from the browser after a start.
 
 ## What was seen
 
@@ -31,3 +43,7 @@ A log line at each step of the first Lookup would tell.
 
 - Whether to measure it first, with the log lines above.
 - Whether to warm these up when the app starts, as ticket 04 suggested for the text recognition engine (reading a small picture once at start).
+
+## Comments
+
+**2026-12-09, triaged: ready for the agent.** Both of "To decide": measure first, then warm up at the start. A slow first Lookup is met every time the PC starts, so it matters for daily use. The warm-up must cost nothing: the model is never called for it.
