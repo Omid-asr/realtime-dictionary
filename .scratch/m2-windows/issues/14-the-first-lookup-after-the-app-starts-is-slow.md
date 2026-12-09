@@ -47,3 +47,5 @@ A log line at each step of the first Lookup would tell.
 ## Comments
 
 **2026-12-09, triaged: ready for the agent.** Both of "To decide": measure first, then warm up at the start. A slow first Lookup is met every time the PC starts, so it matters for daily use. The warm-up must cost nothing: the model is never called for it.
+
+**2026-12-09, later, in Part G.** The reader asked to finish the Windows app today. The slow first Lookup doesn't stop daily use (one slow Lookup after each start), so this waits for Part G (polish). It stays ready for the agent as written above.

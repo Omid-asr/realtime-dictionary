@@ -110,7 +110,7 @@ The Meaning Engine, the Notebook, the cost limits, the settings and the panel ar
 72. As a reader, I want the box to be only for Translation, so that a box never starts a Lookup.
 73. As a reader, I want a box too small to be a drag treated as a Ctrl+click, so that a slightly shaky click still works.
 
-**PDFs in Chrome and Edge** (decisions, section 5; the milestone's last ticket)
+**PDFs in Chrome and Edge** (decisions, section 5; the milestone's last ticket). Not built: on 2026-12-09 the reader said it isn't needed (ticket 11). A PDF is read in Foxit or Acrobat.
 
 74. As a reader, I want Ctrl+click on a word in a PDF opened in Chrome's or Edge's own viewer to look it up, so that a paper I opened from a link is a reading place like any other.
 75. As a reader, I want Translation, the "can't be copied" line and the box to work in such a PDF too, so that it gets everything a PDF reader gets.
@@ -205,7 +205,7 @@ The selection-colour rule and the selection signs are settled per tried reading 
 - **A copy** is a simulated Ctrl+C into the reading app, once the reader's own Ctrl is up (or the keys sent account for it), as ticket 19 decided. The reading app must be in front; when the reader Ctrl+clicked a reading app that isn't, the app brings it to the front first, as a plain click would.
 - **Before the copy** the app saves everything on the clipboard; **after it** (whatever came), the app puts it back, marked so that Windows leaves the putting back out of the Win+V history and the cloud clipboard. The reading app's own copy still makes one Win+V entry when the history is on: a known cost, accepted by the user.
 - **"Nothing came"** is judged by the clipboard's sequence number not changing within a short wait, or the new contents holding no text.
-- **The Kindle app** counts copies against a book's copy limit and adds a citation line to a copy; the app takes that line off before translating. A refused copy there gives the "can't be copied" line.
+- **The Kindle app** counts copies against a book's copy limit and adds a citation line to a copy, which names its "Kindle Edition"; the app takes that line off before translating. A refused copy there gives the "can't be copied" line. Once a highlight colour has been chosen, the Kindle app turns every selection of more than one word into a highlight, so a Ctrl+click on it copies nothing: a passage there is translated through the box (ticket 15), which uses none of the copy limit.
 - **Word** is never copied from: its selection comes through UI Automation.
 
 ### The box
@@ -255,6 +255,8 @@ The selection-colour rule and the selection signs are settled per tried reading 
 - **A transparent, click-through, topmost window that never takes focus,** drawn over the OCR boxes of the HIGHLIGHT words (from Word's text ranges in Word), so a split Expression lights up in parts. Cleared by the wheel, the paging keys, closing the panel, a new Lookup, and the reading app's window moving or changing size.
 
 ### PDFs in Chrome and Edge (the last ticket)
+
+Not built: on 2026-12-09 the reader said it isn't needed (ticket 11). What follows is kept as it was settled.
 
 - **The extension tells the tray app**, through a new local API operation from the extension, for each of its browser windows whose active tab shows a PDF in the browser's own viewer: the window's place on the screen, the tab's title and the PDF's address. It sends again whenever that changes (a tab switched, a window moved, the PDF closed), and "none" when no window shows one.
 - **The tray app treats a browser window as a reading app only while it matches such a report.** There it does what it does in any reading app (the picture, OCR, Ctrl+click, double-click, Dictionary Mode, Ctrl twice, copies, the box), with "where it was read" a **web page**: the PDF's address, the tab's title, its website and the browser. Its Lookups are saved under the PDF's title with its website beside it, identified by its address like a web page.

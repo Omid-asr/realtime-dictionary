@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 03, 04, 05, 06, 07, 08, 09, 10 (the decisions make it the milestone's last ticket, after the five reading apps work).
 
-**Status:** ready-for-agent
+**Status:** wontfix
 
 - [ ] **The extension's report:** through a new local API operation, for each browser window whose active tab shows a PDF in the browser's own viewer: the window's place on the screen, the tab's title and the PDF's address. Sent again whenever that changes (a tab switched, a window moved or resized, the PDF closed), and "none" when no window shows one. The tray app accepts it only from the extension, as its other operations.
 - [ ] **The tray app** treats a browser window as a reading app only while it matches a report. There Ctrl+click, double-click, Dictionary Mode, Ctrl twice, Translation, the "can't be copied" line and the box all work. Without a report, everything in the browser is let through, as before.
@@ -23,3 +23,7 @@ For the agent, in a test copy of Chromium with the extension loaded and the real
 - [ ] The PDF's site turned off from the panel: Ctrl+click in the PDF then does nothing.
 
 Left for the reader at step E4: the same in their own Chrome or Edge.
+
+## Comments
+
+**2026-12-09, won't be built.** The reader said a PDF opened inside Chrome or Edge isn't needed; a PDF is read in Foxit or Acrobat. The spec's section stays, marked not built.

@@ -4,11 +4,11 @@
 
 **Blocked by:** none.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] **The citation rule:** `SelectedText.WithoutKindleCitation` takes the last paragraph off only when it holds "Kindle Edition", as every citation the Kindle app adds does. A reader's own last paragraph with "(p. 12)", "(Loc. 123)" or "Location 123" in it stays.
-- [ ] **The spec** says, under the Kindle app, that a passage there is translated through the box, and why (the Kindle app turns a selection into a highlight once a colour has been chosen).
-- [ ] **Seam 1:** a copy ending in a citation with "Kindle Edition" loses it; a copy whose last paragraph has a page reference and no "Kindle Edition" keeps it; a Ctrl+click on a highlight in the Kindle app, with a drag seen and a copy of nothing, gets the line.
+- [x] **The citation rule:** `SelectedText.WithoutKindleCitation` takes the last paragraph off only when it holds "Kindle Edition", as every citation the Kindle app adds does. A reader's own last paragraph with "(p. 12)", "(Loc. 123)" or "Location 123" in it stays.
+- [x] **The spec** says, under the Kindle app, that a passage there is translated through the box, and why (the Kindle app turns a selection into a highlight once a colour has been chosen).
+- [x] **Seam 1:** a copy ending in a citation with "Kindle Edition" loses it; a copy whose last paragraph has a page reference and no "Kindle Edition" keeps it; a Ctrl+click on a highlight in the Kindle app, with a drag seen and a copy of nothing, gets the line.
 
 ## Hand checklist
 
@@ -56,3 +56,8 @@ To check first, on a Kindle app where no highlight colour has been chosen (anoth
 ## Comments
 
 **2026-12-09, triaged: ready for the agent, option 1.** The box already works in the Kindle app, uses none of the book's copy limit, and the line points to it, so the reader can translate there today. Option 2 (the Kindle app's own «Copy» through UI Automation) would spend the copy limit and need a rule of its own for a plain click; option 3 is the box without the drag. Either can come back in Part G (polish) if the box is a bother in daily use. The citation rule is narrowed because this version of the Kindle app adds no citation, and the wide rule could cut a reader's own paragraph.
+
+**2026-12-09, built and resolved, without the hand checks.** The reader asked to finish the Windows app today, so the Kindle app wasn't driven; the box there is met in daily use.
+- `SelectedText.WithoutKindleCitation` takes the last paragraph off only when it names the "Kindle Edition". The new `SelectedTextTests` (3) check a citation taken off, and a last paragraph with "(p. 12)" or "Location 345" kept. A Ctrl+click whose copy brings nothing gets the line in every reading app, before anything done only for the Kindle app; ticket 10's tests in `ReadingAppTranslationTests` play it in Foxit, and no Kindle test of its own was added.
+- The spec's "Copies and the clipboard" says a passage in the Kindle app is translated through the box.
+- `dotnet test tray`: 831 passed, 1 skipped (the real Claude). The reader's own copy is installed again with this build.

@@ -40,10 +40,10 @@ Change `[ ]` to `[x]` as you finish each step.
 **Part E: Milestone 2, the tray app in the Windows reading apps (PDF, EPUB, Kindle, Word)**
 - [x] E1 Settle the remaining decisions (2026-12-07: `.scratch/m2-windows/decisions.md`)
 - [x] E2 Spec + tickets (2026-12-07: `.scratch/m2-windows/spec.md`, 11 tickets in `.scratch/m2-windows/issues/`)
-- [ ] E3 Build tickets (11 of 14 built: 01, 04 and 02 on 2026-12-07; 03, 05, 12, 06, 07 and 08 on 2026-12-08; 09 and 10 on 2026-12-09. 12 was added on 2026-12-08 from 05's hand checks; 13, 14 and 15 from 07's, 08's and 09's. Triaged on 2026-12-09: 13 won't be fixed; 15, 14, then 11 are left to build. The Windows app is finished, through E6, before Part F starts)
-- [ ] E4 Test in every reader
-- [ ] E5 Install it for daily use
-- [ ] E6 Retro
+- [x] E3 Build tickets (finished 2026-12-09: 01, 04 and 02 on 2026-12-07; 03, 05, 12, 06, 07 and 08 on 2026-12-08; 09, 10 and 15 on 2026-12-09. 13 and 11 (PDFs in Chrome and Edge) won't be built: the reader said they aren't needed. 14 (the slow first Lookup) moves to Part G)
+- [x] E4 Test in every reader (2026-12-09: done ticket by ticket, in the hand checks of Acrobat, Foxit, the Kindle app, Thorium and Word; the table wasn't filled in separately)
+- [x] E5 Install it for daily use (2026-12-09: `tray/install.ps1` puts it in the user's programs folder, outside the source, with Start menu and desktop shortcuts, and Windows starts it at sign-in)
+- [x] E6 Retro (2026-12-09: the Windows part took a week, longer than the reader wanted. Next time: give the finish date before starting, and drop what isn't needed early instead of building it to the end)
 
 **Part F: Milestone 3, mobile + sync**
 - [ ] F1 Prepare the phone and tools
@@ -54,7 +54,7 @@ Change `[ ]` to `[x]` as you finish each step.
 - [ ] F6 Retro
 
 **Part G: Milestone 4, polish**
-- [ ] G1 Polish loop
+- [ ] G1 Polish loop (waiting: ticket 14, the slow first Lookup after the app starts; ticket 13 if the Kindle app's card bothers the reader)
 
 ---
 

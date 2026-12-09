@@ -41,8 +41,9 @@ public static partial class SelectedText
 
     /// <summary>
     /// A copy from the Kindle app without the citation it adds to a copy: a last paragraph, after
-    /// a blank line, that names the book's edition or where in it the text is ("Kindle Edition",
-    /// "(p. 12)", "Location 345"). A copy with no such paragraph is given back as it is.
+    /// a blank line, that names the book's "Kindle Edition", as every such citation does. A page or
+    /// a location alone ("(p. 12)", "Location 345") isn't enough: a reader's own last paragraph can
+    /// hold one. A copy with no such paragraph is given back as it is.
     /// </summary>
     public static string WithoutKindleCitation(string copied)
     {
@@ -52,6 +53,6 @@ public static partial class SelectedText
         return KindleCitation().IsMatch(text[(blank + 2)..]) ? text[..blank].TrimEnd() : copied;
     }
 
-    [GeneratedRegex(@"Kindle Edition|\((?:pp?\.|Loc\.|Location)\s*[\d,\-–]+\)|\bLocation\s+[\d,]+", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bKindle Edition\b", RegexOptions.IgnoreCase)]
     private static partial Regex KindleCitation();
 }
