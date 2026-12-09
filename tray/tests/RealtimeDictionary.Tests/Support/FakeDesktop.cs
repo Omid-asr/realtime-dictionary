@@ -60,9 +60,10 @@ public sealed class FakeDesktop(TimeProvider clock) : IDesktop
     /// <param name="asAdministrator">Whether its program runs as administrator, with more rights than the app.</param>
     /// <param name="document">The document it shows, as UI Automation's text pattern gives it (Word's); null for none.</param>
     /// <param name="copies">What a Ctrl+C in it puts on the clipboard; null when its program copies nothing (a locked PDF).</param>
+    /// <param name="copiesInSteps">Whether its program writes a copy in steps, as Acrobat does: it empties the clipboard, and puts its copy there a moment later.</param>
     public FakeWindow AddWindow(
         string programFile, ScreenRect place, string? picture = null, int? processId = null, string? title = null, string? documentName = null,
-        bool asAdministrator = false, FakeDocument? document = null, ClipboardContents? copies = null)
+        bool asAdministrator = false, FakeDocument? document = null, ClipboardContents? copies = null, bool copiesInSteps = false)
     {
         var window = new FakeWindow(_nextHandle++, processId ?? _nextProcess++, programFile, place, picture)
         {
@@ -71,6 +72,7 @@ public sealed class FakeDesktop(TimeProvider clock) : IDesktop
             AsAdministrator = asAdministrator,
             Document = document,
             Copies = copies,
+            CopiesInSteps = copiesInSteps,
         };
         lock (_windows) _windows.Insert(0, window);   // the newest window is in front
         return window;
@@ -380,16 +382,33 @@ public sealed class FakeDesktop(TimeProvider clock) : IDesktop
         return true;
     }
 
+    /// <summary>How long a program that writes a copy in steps takes between them: Acrobat took about 50 ms.</summary>
+    public static readonly TimeSpan CopyStepGap = TimeSpan.FromMilliseconds(60);
+
     /// <summary>
     /// Ctrl+C reaches the window in front: its program copies, as a Ctrl+C of the reader's own
-    /// would, unless a key the reader still holds makes it another shortcut (Ctrl+Shift+C).
+    /// would, unless a key the reader still holds makes it another shortcut (Ctrl+Shift+C). A
+    /// program that copies in steps empties the clipboard first, and puts its copy there a moment later.
     /// </summary>
     public void SendCopy()
     {
         if (WindowInFront() is not { } front) return;
         CopiesSent.Enqueue(front.Window);
         if (new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(IsKeyDown)) return;
-        if (Find(w => w.Handle == front.Window)?.Copies is { } copied) ClipboardChanges(copied, intoHistory: true);
+        if (Find(w => w.Handle == front.Window) is not { Copies: { } copied } window) return;
+        if (!window.CopiesInSteps)
+        {
+            ClipboardChanges(copied, intoHistory: true);
+            return;
+        }
+        ClipboardChanges(ClipboardContents.Nothing, intoHistory: false);
+        // The program's next step on a thread of its own, as a program's own: a thread pool kept busy
+        // by the tests reading pictures mustn't make it late.
+        new Thread(() =>
+        {
+            Thread.Sleep(CopyStepGap);
+            ClipboardChanges(copied, intoHistory: true);
+        }) { IsBackground = true }.Start();
     }
 
     public void PutPanel(ScreenRect place) => _panel = new StrongBox<ScreenRect>(place);
@@ -431,4 +450,7 @@ public sealed record FakeWindow(nint Handle, int ProcessId, string ProgramFile, 
 
     /// <summary>What a Ctrl+C in it puts on the clipboard; null when its program copies nothing (a locked PDF).</summary>
     public ClipboardContents? Copies { get; init; }
+
+    /// <summary>Whether its program writes a copy in steps, as Acrobat does: it empties the clipboard, and puts its copy there a moment later.</summary>
+    public bool CopiesInSteps { get; init; }
 }

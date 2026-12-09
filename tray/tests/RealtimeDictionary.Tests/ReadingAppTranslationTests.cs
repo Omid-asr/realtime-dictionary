@@ -103,14 +103,16 @@ public class ReadingAppTranslationTests
     /// </summary>
     /// <param name="copies">What a Ctrl+C in Foxit puts on the clipboard; null for nothing.</param>
     /// <param name="selected">Where the selection's colour is, in the picture's pixels; by default the sentence's lines.</param>
+    /// <param name="copiesInSteps">Whether a Ctrl+C writes the copy in steps, as Acrobat does.</param>
     private static async Task<(TrayUnderTest Tray, FakeDesktop Desktop, FakeWindow Foxit)> FoxitAsync(
-        ClipboardContents? copies, Color? colour = null, Rectangle[]? selected = null)
+        ClipboardContents? copies, Color? colour = null, Rectangle[]? selected = null, bool copiesInSteps = false)
     {
         var tray = await TrayUnderTest.StartAsync(desktop: true);
         var desktop = tray.Desktop!;
         desktop.CopiedByTheReader(CopiedBefore);
         var picture = SelectedPictures.Of("foxit-page-6.png", colour ?? SelectedPictures.SelectionBlue, selected ?? AstrakhanSentenceLines);
-        var foxit = desktop.AddWindow("FoxitPDFReader.exe", Place, picture, title: "Sherlock Holmes - Foxit PDF Reader", copies: copies);
+        var foxit = desktop.AddWindow(
+            "FoxitPDFReader.exe", Place, picture, title: "Sherlock Holmes - Foxit PDF Reader", copies: copies, copiesInSteps: copiesInSteps);
         await PointerOverAsync(tray, Place.Left + 400, Place.Top + 400);
         return (tray, desktop, foxit);
     }
@@ -139,6 +141,29 @@ public class ReadingAppTranslationTests
         Assert.Equal("a note copied before", desktop.Clipboard.Text);
         Assert.Equal(["a note copied before", AstrakhanSentence], desktop.ClipboardHistory.Select(c => c.Text));
         Assert.Empty(tray.Notebook.Rows("lookup"));
+    }
+
+    /// <summary>
+    /// Acrobat writes a copy in steps: it empties the clipboard, and puts its text there about
+    /// 50 ms later. The copy is read once the last step is done, and the clipboard is put back after it.
+    /// </summary>
+    [ReadsTextFact]
+    public async Task A_copy_written_in_steps_is_translated_and_the_clipboard_put_back_after_its_last_step()
+    {
+        var (tray, desktop, _) = await FoxitAsync(ClipboardContents.OfText(AstrakhanSentence), copiesInSteps: true);
+        await using var _ = tray;
+        tray.Claude.PlayBack(InPersian);
+        DragAcrossTheSentence(desktop);
+
+        CtrlClickAstrakhan(desktop);
+        var reply = await desktop.ReplyAsync(id: 1);
+
+        Assert.True(Opened(desktop).GetProperty("translation").GetBoolean());
+        Assert.Equal([("IN PERSIAN", InPersian)], LinesIn(reply));
+        Assert.Equal($"<page_title>Sherlock Holmes</page_title>\n<text>\n{AstrakhanSentence}\n</text>", ReadersTurn(tray, 0));
+        // Well after the copy's last step, what the reader copied before is still back.
+        await Task.Delay(FakeDesktop.CopyStepGap * 3);
+        Assert.Equal("a note copied before", desktop.Clipboard.Text);
     }
 
     /// <summary>The ways a reader selects text, each in Foxit, before the Ctrl+click.</summary>

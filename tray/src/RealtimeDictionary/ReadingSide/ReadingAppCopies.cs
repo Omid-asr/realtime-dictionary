@@ -12,8 +12,16 @@ internal sealed class ReadingAppCopies(IDesktop desktop, Action<string> log)
     /// <summary>How long the reader's keys are waited for: Ctrl, held for the click, is let go a moment after it. Past it, there is no copy.</summary>
     private static readonly TimeSpan KeysWait = TimeSpan.FromSeconds(2);
 
-    /// <summary>How long a reading app is given to put its copy on the clipboard: past it, nothing came.</summary>
+    /// <summary>How long a reading app is given to put its copy on the clipboard: past it, nothing came. A copy still being written once it came is given as long again to finish.</summary>
     private static readonly TimeSpan CopyWait = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// How long the clipboard stays as it is before a copy is taken as done. A reading app may
+    /// write its copy in steps: Acrobat empties the clipboard, puts its text there about 50 ms
+    /// later, and more formats just after. Read at its first step, the copy would hold no text,
+    /// and the clipboard put back would be written over by the next.
+    /// </summary>
+    private static readonly TimeSpan CopyQuiet = TimeSpan.FromMilliseconds(150);
 
     /// <summary>How often the keys and the clipboard are looked at again while waited for.</summary>
     private static readonly TimeSpan LookEvery = TimeSpan.FromMilliseconds(15);
@@ -46,6 +54,7 @@ internal sealed class ReadingAppCopies(IDesktop desktop, Action<string> log)
             }
             desktop.SendCopy();
             var came = await WaitAsync(() => desktop.ClipboardSequence != sequence, CopyWait);
+            if (came) await WaitUntilQuietAsync();
             var text = came ? desktop.ReadClipboard()?.Text : null;
             log($"{app}: copied in {waiting.ElapsedMilliseconds} ms: {(!came ? "nothing came" : text is null ? "no text" : $"{text.Length} characters")}");
             return text;
@@ -54,6 +63,25 @@ internal sealed class ReadingAppCopies(IDesktop desktop, Action<string> log)
         {
             if (!desktop.PutBackClipboard(before)) log($"{app}: the clipboard couldn't be put back");
         }
+    }
+
+    /// <summary>
+    /// Waits until the clipboard has stayed as it is for <see cref="CopyQuiet"/>, or for at most
+    /// another <see cref="CopyWait"/>: a copy still being written past it is read as it then is.
+    /// </summary>
+    private Task WaitUntilQuietAsync()
+    {
+        var quiet = System.Diagnostics.Stopwatch.StartNew();
+        var last = desktop.ClipboardSequence;
+        return WaitAsync(() =>
+        {
+            if (desktop.ClipboardSequence is var now && now != last)
+            {
+                last = now;
+                quiet.Restart();
+            }
+            return quiet.Elapsed >= CopyQuiet;
+        }, CopyWait);
     }
 
     /// <summary>Waits until something is so, or a time has passed; false when it never came.</summary>

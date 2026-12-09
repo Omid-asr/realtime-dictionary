@@ -651,12 +651,12 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         {
             pointed = await ReadPictureAsync(spot, taken, trigger);
             if (pointed is not null && taken is not null && selected is { SeenInWindow: true } && !GivesItsText(spot.App)
-                && SelectionColours.IsUnder(taken.Picture, pointed.Clicked.Word, pointed.Clicked.Column))
+                && OnSelectionColour(spot, pointed, taken))
             {
                 // On a selection: what it holds is taken as a copy would take it.
                 // A copy with no text starts nothing (yet: ticket 10 gives it a line in the panel).
                 if (await _copies.CopyAsync(spot.Window, spot.App.Name) is not { } copied || copied.Trim().Length == 0) return false;
-                if (spot.App.IsKindle) copied = SelectedText.WithoutKindleCitation(copied);
+                if (spot.App.IsKindle) copied = WithoutKindleCitation(spot, copied);
                 // One word is a Lookup of the word under the point, as on a web page. So is a copy
                 // without the word clicked: a selection elsewhere (on a page turned away from), and
                 // the colour clicked the reader's own highlight.
@@ -687,6 +687,26 @@ public sealed class ReadingAppLookups : IHookListener, IAsyncDisposable
         if (!Show(new LookupAsked(request, pointed.Read), spot.Window, spot.App, pointed.Clicked, clickedAt)) return false;
         _lookedUpLast = word;
         return true;
+    }
+
+    /// <summary>
+    /// A Kindle copy without its citation. The reading log gets the citation taken off, to show
+    /// what one looks like, and never the book's text, as for every copy.
+    /// </summary>
+    private string WithoutKindleCitation(Spot spot, string copied)
+    {
+        var without = SelectedText.WithoutKindleCitation(copied);
+        if (ReferenceEquals(without, copied)) Log($"{spot.App.Name}: no citation found in the copy");
+        else Log($"{spot.App.Name}: citation taken off: \"{copied.ReplaceLineEndings("\n").TrimEnd()[without.Length..].Trim().ReplaceLineEndings("⏎")}\"");
+        return without;
+    }
+
+    /// <summary>Whether the word clicked sits on a selection's colour, written in the reading log.</summary>
+    private bool OnSelectionColour(Spot spot, Pointed pointed, Taken taken)
+    {
+        var on = SelectionColours.IsUnder(taken.Picture, pointed.Clicked.Word, pointed.Clicked.Column);
+        Log($"{spot.App.Name}: a selection seen; \"{pointed.Word}\" {(on ? "is" : "isn't")} on a selection's colour");
+        return on;
     }
 
     /// <summary>
